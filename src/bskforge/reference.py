@@ -272,6 +272,12 @@ def generate_markdown() -> str:
     """Render the full scenario-format field reference as Markdown."""
     schema = _schema()
     root_props = schema["properties"]
+    repeatable = [
+        k for k, prop in root_props.items() if _type_name(prop).startswith("array")
+    ]
+    repeatables = ", ".join(f"`[[{k}]]`" for k in repeatable[:-1])
+    if repeatables:
+        repeatables += f" and `[[{repeatable[-1]}]]`"
     out = [
         "# `bskforge` scenario format reference",
         "",
@@ -281,8 +287,7 @@ def generate_markdown() -> str:
         "",
         "Top-level tables: "
         + ", ".join(f"`[{k}]`" for k in root_props)
-        + " (`[[spacecraft]]`, `[[comm_links]]` and `[[formations]]` "
-        "are repeatable).",
+        + f" ({repeatables} are repeatable).",
         "",
         "| table | type | description |",
         "| --- | --- | --- |",

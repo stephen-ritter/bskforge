@@ -17,6 +17,7 @@ from bskforge.schema.comm import CommLinkConfig
 from bskforge.schema.custom import CustomSection
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
+from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
 from bskforge.schema.monte_carlo import MonteCarloSection
 from bskforge.schema.simulation import SimulationSection
@@ -30,16 +31,18 @@ class ScenarioConfig(ScenarioModel):
     """Root of a ``bskforge`` scenario document.
 
     Top-level tables: ``[simulation]``, ``[world]``, ``[environment]``,
-    ``[[spacecraft]]`` (repeatable), ``[logging]``, ``[visualization]``,
-    ``[[camera]]`` (repeatable), ``[[store]]`` (repeatable). A scenario may
-    inherit defaults from another file via ``extends = "base.toml"``
-    (resolved by :mod:`bskforge.loader`).
+    ``[[spacecraft]]`` (repeatable), ``[[ground_station]]`` (repeatable),
+    ``[logging]``, ``[visualization]``, ``[[camera]]`` (repeatable),
+    ``[[store]]`` (repeatable). A scenario may inherit defaults from
+    another file via ``extends = "base.toml"`` (resolved by
+    :mod:`bskforge.loader`).
     """
 
     simulation: SimulationSection = Field(default_factory=SimulationSection)
     world: WorldSection = Field(default_factory=WorldSection)
     environment: EnvironmentSection | None = None
     spacecraft: list[SpacecraftSection] = Field(default_factory=list)
+    ground_station: list[GroundStationEntry] = Field(default_factory=list)
     comm_links: list[CommLinkConfig] = Field(default_factory=list)
     formations: list[FormationConfig] = Field(default_factory=list)
     logging: LoggingSection = Field(default_factory=LoggingSection)
@@ -106,6 +109,17 @@ class ScenarioConfig(ScenarioModel):
         if len(formation_names) != len(set(formation_names)):
             dupes = sorted({n for n in formation_names if formation_names.count(n) > 1})
             raise ValueError(f"duplicate formation names: {', '.join(dupes)}")
+        station_names = [station.name for station in self.ground_station]
+        if len(station_names) != len(set(station_names)):
+            dupes = sorted({n for n in station_names if station_names.count(n) > 1})
+            raise ValueError(f"duplicate ground station names: {', '.join(dupes)}")
+        for sc in self.spacecraft:
+            unknown = [s for s in sc.ground_stations if s not in station_names]
+            if unknown:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: ground_stations {unknown} are "
+                    "not [[ground_station]] names"
+                )
         for form in self.formations:
             missing = [m for m in form.members if m not in names]
             if missing:

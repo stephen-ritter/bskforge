@@ -68,6 +68,29 @@ Multiple vehicles are declared with additional `[[spacecraft]]` tables; global
 `[world]` / `[environment]` defaults can be overridden per vehicle. Scenario
 files can inherit from another file with `extends = "base.toml"`.
 
+## Ground stations
+
+A ground station is a place on the central body, not a part of a craft: declare
+it once in the top-level `[[ground_station]]` registry and let vehicles
+REFERENCE it by name. Two vehicles naming one site share it; naming a station
+that does not exist is a load error. Each referenced site becomes one Basilisk
+`groundLocation` computing an access verdict per referencing vehicle (union of
+elevations above `min_elevation`). Without `[world.spice]` a sidereal planet
+feed gives the analytic world a real spin, so ground tracks move. See
+[`examples/ground_access.toml`](examples/ground_access.toml).
+
+```toml
+[[ground_station]]
+name = "equator"
+lat = 0.0
+long = 0.0
+min_elevation = 5.0
+
+[[spacecraft]]
+name = "overhead"
+ground_stations = ["equator"]
+```
+
 ## The `[custom]` escape hatch
 
 Anything the domain sections do not model yet is still expressible: the
@@ -131,6 +154,7 @@ Every example is executed by the test suite:
 | `momentum_management.toml` | thruster and MTB momentum dumping, RW null-space |
 | `guidance_laws.toml` | `velocityPoint`/`hillPoint` guidance with rateServo/mrpPD |
 | `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet) |
+| `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access verdicts |
 | `comm_links.toml` | ground-station downlink + crosslink RF link budgets |
 | `relay_chain.toml` | crosslink → downlink relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |

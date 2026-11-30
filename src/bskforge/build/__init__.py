@@ -19,6 +19,7 @@ from bskforge.build.disturbances import build_disturbances
 from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
+from bskforge.build.ground import build_ground_stations
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
 from bskforge.build.world import build_world
@@ -38,7 +39,8 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     Phases, in order: custom tasks → world → spacecraft → environment →
     disturbances → effectors → sensors → FSW → custom modules → custom
-    connections → recorders → custom events → visualization → cameras.
+    connections → formations → comm links → ground stations → recorders →
+    custom events → visualization → cameras.
 
     Args:
         config: Validated scenario configuration.
@@ -85,6 +87,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     custom.build_custom_connections(ctx)
     build_formations(ctx)
     build_comm_links(ctx)
+    build_ground_stations(ctx)
     recorders.build_recorders(ctx)
     custom.build_custom_events(ctx)
     custom.apply_simulation_options(ctx)

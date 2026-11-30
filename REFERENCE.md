@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[custom]`, `[monte_carlo]` (`[[spacecraft]]`, `[[comm_links]]` and `[[formations]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[custom]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]` and `[[store]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[world]` | `WorldSection` |  |
 | `[environment]` | `EnvironmentSection` / `null` |  |
 | `[spacecraft]` | array[table] |  |
+| `[ground_station]` | array[table] |  |
 | `[comm_links]` | array[`type` ∈ {`crosslink`, `downlink`}] |  |
 | `[formations]` | array[table] |  |
 | `[logging]` | `LoggingSection` |  |
@@ -131,6 +132,7 @@ Planet shadow model: [environment.eclipse].
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
 | `viz` | `SpacecraftViz` |  |  |  |
+| `ground_stations` | array[str] |  |  |  |
 
 ### `[spacecraft.hub]`
 Rigid-body hub properties: [spacecraft.hub].
@@ -490,6 +492,17 @@ Per-vehicle Vizard appearance hints: [spacecraft.viz].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `model_key` | str / `null` | `None` |  |  |
+
+## `[[ground_station]]`
+One [[ground_station]] registry row.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `lat` | float |  | ✅ | Latitude [deg] |
+| `long` | float |  | ✅ | East longitude [deg] |
+| `elevation` | float | `0.0` |  | Elevation [m] |
+| `min_elevation` | float | `0.0` |  | Min access elevation [deg] |
+| `name` | str |  | ✅ | Unique station name |
 
 ## `[[comm_links]]` — `downlink`
 Spacecraft-to-ground RF link: type = "downlink".

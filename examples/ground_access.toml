@@ -1,0 +1,53 @@
+# Ground-segment access: the `[[ground_station]]` registry.
+#
+# A station is a place on the planet, declared once and REFERENCED by
+# the vehicles that can contact it. `equator` sits under `overhead` at
+# epoch; `gainer` starts ~40 deg behind the site's western horizon and
+# crosses into access (AOS) a few minutes into the run, while `overhead`
+# sails out of sight. `solo` is declared but referenced by nobody — a
+# legal, inert site for a future mission. Without `[world.spice]` the
+# central body gets a sidereal spin, so ground tracks actually move.
+
+[simulation]
+name = "ground-access"
+duration = 900.0
+
+[world]
+central_body = "earth"
+
+[[ground_station]]
+name = "equator"
+lat = 0.0
+long = 0.0
+elevation = 0.0
+min_elevation = 5.0
+
+[[ground_station]]
+name = "solo"
+lat = 40.0
+long = -105.0
+min_elevation = 10.0
+
+[[spacecraft]]
+name = "overhead"
+ground_stations = ["equator"]
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 6978137.0
+e = 0.0
+i = 0.0
+trueAnomaly = 0.0
+
+[[spacecraft]]
+name = "gainer"
+ground_stations = ["equator"]
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 6978137.0
+e = 0.0
+i = 0.0
+trueAnomaly = 320.0

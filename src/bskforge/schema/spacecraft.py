@@ -99,6 +99,9 @@ class SpacecraftSection(ScenarioModel):
         environment: Per-vehicle override of the global ``[environment]``.
         logging: Recorder switches for this vehicle.
         viz: Per-vehicle Vizard hints.
+        ground_stations: Names of ``[[ground_station]]`` entries this
+            vehicle can contact; empty means the vehicle references no
+            site. A reference names a site the world computes access for.
     """
 
     name: str
@@ -113,6 +116,7 @@ class SpacecraftSection(ScenarioModel):
     environment: EnvironmentSection | None = None
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)
     viz: SpacecraftViz = Field(default_factory=SpacecraftViz)
+    ground_stations: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:

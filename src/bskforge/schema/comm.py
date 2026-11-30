@@ -58,9 +58,11 @@ class GroundStationConfig(ScenarioModel):
     """
 
     lat: float = Field(ge=-90, le=90, description="Latitude [deg]")
-    long: float = Field(description="East longitude [deg]")
+    long: float = Field(ge=-180, le=180, description="East longitude [deg]")
     elevation: float = Field(0.0, description="Elevation [m]")
-    min_elevation: float = Field(0.0, description="Min access elevation [deg]")
+    min_elevation: float = Field(
+        0.0, ge=-90, le=90, description="Min access elevation [deg]"
+    )
 
 
 class DownlinkConfig(ScenarioModel):

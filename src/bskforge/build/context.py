@@ -93,6 +93,8 @@ class SimContext:
         bundles: Per-vehicle bundles keyed by vehicle name.
         grav_factory: The shared ``gravBodyFactory``.
         central_body: ``BodyData`` of the central gravitating body.
+        ground_access_msgs: ``AccessMsg`` per ``(station, vehicle)`` pair,
+            filled by the ground-station phase; empty without a registry.
     """
 
     def __init__(self, config: ScenarioConfig) -> None:
@@ -113,6 +115,8 @@ class SimContext:
         self.env_msgs: dict[tuple[str, str], Any] = {}
         self.eclipse: Any = None
         self.scenario_recorders: list[RecorderSpec] = []
+        self.ground_access_msgs: dict[tuple[str, str], Any] = {}
+        self._ground_planet_msg: Any = None
         self.viz: Any = None
 
         self._create_processes()
