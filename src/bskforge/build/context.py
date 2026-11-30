@@ -116,7 +116,7 @@ class SimContext:
         self.eclipse: Any = None
         self.scenario_recorders: list[RecorderSpec] = []
         self.ground_access_msgs: dict[tuple[str, str], Any] = {}
-        self._ground_planet_msg: Any = None
+        self._planet_feed_msg: Any = None
         self.viz: Any = None
 
         self._create_processes()
@@ -272,3 +272,35 @@ class SimContext:
         static = messaging.SpicePlanetStateMsg()
         static.write(payload)
         return static
+
+    def rotating_planet_msg(self) -> Any:
+        """Return a planet-state message that SPINS.
+
+        For readers that need a ground track: stations, and the RF ends
+        mounted on them.
+
+        SPICE-driven worlds hand over their ephemeris message. An analytic
+        world publishes the sidereal feed on first request, once per
+        scenario, so every station in the graph stands on the same rotating
+        planet.
+
+        Deliberately NOT :meth:`central_state_msg`. That one hands a parked
+        placeholder to consumers that never asked for a rotating world, and
+        switching it would move worlds nobody declared. A site fed by the
+        placeholder does not drift: its antenna's phase centre collapses to
+        the planet's centre and its horizon reads ``NaN``, while the link
+        budget still reports a self-consistent, constant, wrong number.
+
+        Returns:
+            The ``SpicePlanetStateMsg`` readers subscribe to for access and
+            RF geometry.
+        """
+        key = self.config.world.central_body.lower()
+        msg = self.planet_state_msgs.get(key)
+        if msg is not None:
+            return msg
+        if self._planet_feed_msg is None:
+            from bskforge.build.world import publish_planet_feed
+
+            self._planet_feed_msg = publish_planet_feed(self)
+        return self._planet_feed_msg

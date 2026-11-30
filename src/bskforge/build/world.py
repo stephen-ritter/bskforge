@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
+from math import cos, sin
 from typing import Any
 
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import simIncludeGravBody
 from Basilisk.utilities.supportDataTools.dataFetcher import (
     DataFile,
@@ -176,3 +178,72 @@ def _create_body(factory: Any, body_cfg: GravityBody) -> Any:
         return body
     factory_method = getattr(factory, FACTORY_METHODS[body_cfg.name])
     return factory_method()
+
+
+#: Sidereal spin given to an analytic central body [rad/s].
+SIDEREAL_RATE_RAD_S = 7.2921159e-5
+
+
+class AnalyticPlanetFeed(sysModel.SysModel):
+    """Publish a rotating central-body state (origin, sidereal 3-rotation).
+
+    An attribute of the WORLD, not of the ground segment: anything that
+    needs a spinning planet on an ephemeris-free world reads the message
+    this module writes, so one planet has one state per scenario.
+
+    Attributes:
+        out_msg: The ``SpicePlanetStateMsg`` destination readers subscribe to.
+        omega: Spin rate about the body's third axis [rad/s].
+    """
+
+    def __init__(self, out_msg: Any, omega: float) -> None:
+        """Store the destination message and the spin rate."""
+        super().__init__()
+        self.out_msg = out_msg
+        self.omega = omega
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Write the epoch-aligned state so readers start clean."""
+        payload = self._payload(CurrentSimNanos)
+        self.out_msg.write(payload, CurrentSimNanos, self.moduleID)
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Write the sidereal state for the current sim time."""
+        payload = self._payload(CurrentSimNanos)
+        self.out_msg.write(payload, CurrentSimNanos, self.moduleID)
+
+    def _payload(self, CurrentSimNanos: int) -> Any:
+        """Build the planet payload at ``CurrentSimNanos``."""
+        theta = self.omega * CurrentSimNanos * 1e-9
+        cos_t, sin_t = cos(theta), sin(theta)
+        payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+        # J20002Pfix maps inertial components into planet-fixed components:
+        # a 3-rotation by the sidereal angle, rows nested as the payload
+        # matrix expects.
+        payload.J20002Pfix = [
+            [cos_t, sin_t, 0.0],
+            [-sin_t, cos_t, 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+        payload.J20002Pfix_dot = [
+            [-self.omega * sin_t, self.omega * cos_t, 0.0],
+            [-self.omega * cos_t, -self.omega * sin_t, 0.0],
+            [0.0, 0.0, 0.0],
+        ]
+        payload.PositionVector = [0.0, 0.0, 0.0]
+        payload.VelocityVector = [0.0, 0.0, 0.0]
+        return payload
+
+
+def publish_planet_feed(ctx: SimContext) -> Any:
+    """Create the sidereal feed for an ephemeris-free central body, once.
+
+    Returns:
+        The ``SpicePlanetStateMsg`` every rotating-planet reader subscribes to.
+    """
+    out = messaging.SpicePlanetStateMsg()
+    feed = AnalyticPlanetFeed(out, SIDEREAL_RATE_RAD_S)
+    feed.ModelTag = "analyticPlanetFeed"
+    ctx.add_dyn(feed)
+    ctx.register_tag(feed.ModelTag, feed)
+    return out
