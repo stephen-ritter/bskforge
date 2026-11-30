@@ -11,7 +11,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[environment]` | `EnvironmentSection` / `null` |  |
 | `[spacecraft]` | array[table] |  |
 | `[ground_station]` | array[table] |  |
-| `[comm_links]` | array[`type` ∈ {`crosslink`, `downlink`}] |  |
+| `[comm_links]` | array[`type` ∈ {`crosslink`}] |  |
 | `[formations]` | array[table] |  |
 | `[logging]` | `LoggingSection` |  |
 | `[visualization]` | `VisualizationSection` |  |
@@ -133,6 +133,7 @@ Planet shadow model: [environment.eclipse].
 | `logging` | `SpacecraftLogging` |  |  |  |
 | `viz` | `SpacecraftViz` |  |  |  |
 | `ground_stations` | array[str] |  |  |  |
+| `link` | array[table] |  |  |  |
 
 ### `[spacecraft.hub]`
 Rigid-body hub properties: [spacecraft.hub].
@@ -493,47 +494,25 @@ Per-vehicle Vizard appearance hints: [spacecraft.viz].
 | --- | --- | --- | --- | --- |
 | `model_key` | str / `null` | `None` |  |  |
 
-## `[[ground_station]]`
-One [[ground_station]] registry row.
+### `[[spacecraft.link]]`
+One [[spacecraft.link]] tie: this craft's end of a site link.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
-| `lat` | float |  | ✅ | Latitude [deg] |
-| `long` | float |  | ✅ | East longitude [deg] |
-| `elevation` | float | `0.0` |  | Elevation [m] |
-| `min_elevation` | float | `0.0` |  | Min access elevation [deg] |
-| `name` | str |  | ✅ | Unique station name |
+| `station` | str |  | ✅ | [[ground_station]] name |
+| `min_cnr_db` | float / `null` | `None` |  | Electrical gate [dB] |
+| `antenna` | `AntennaConfig` |  |  |  |
+| `pointing_loss` | bool | `False` |  |  |
+| `atmos_att` | bool | `False` |  |  |
 
-## `[[comm_links]]` — `downlink`
-Spacecraft-to-ground RF link: type = "downlink".
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `type` | str | `'downlink'` |  |  |
-| `name` | str |  | ✅ |  |
-| `transmitter` | str |  | ✅ | Transmitting spacecraft name |
-| `ground_station` | `GroundStationConfig` |  | ✅ |  |
-| `tx_antenna` | `AntennaConfig` |  |  |  |
-| `rx_antenna` | `AntennaConfig` |  |  |  |
-
-### `[comm_links.ground_station]`
-A site on the central body (groundLocation.GroundLocation).
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `lat` | float |  | ✅ | Latitude [deg] |
-| `long` | float |  | ✅ | East longitude [deg] |
-| `elevation` | float | `0.0` |  | Elevation [m] |
-| `min_elevation` | float | `0.0` |  | Min access elevation [deg] |
-
-### `[comm_links.tx_antenna]`
+### `[spacecraft.link.antenna]`
 One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `frequency` | float | `8400000000.0` |  | Center frequency [Hz] |
 | `bandwidth` | float | `20000000.0` |  | Bandwidth [Hz] |
-| `directivity_db` | float | `20.0` |  | Directivity [dB] |
+| `directivity_db` | float | `20.0` |  | Directivity [dB]; the module needs > 9 |
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
@@ -542,14 +521,26 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `ambient_temperature` | float / `null` | `None` |  |  |
 
-### `[comm_links.rx_antenna]`
+## `[[ground_station]]`
+One [[ground_station]] registry row.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ | Unique station name |
+| `lat` | float |  | ✅ | Latitude [deg] |
+| `long` | float |  | ✅ | East longitude [deg] |
+| `elevation` | float | `0.0` |  | Elevation [m] |
+| `min_elevation` | float | `0.0` |  | Min access elevation [deg] |
+| `antenna` | `AntennaConfig` / `null` | `None` |  |  |
+
+### `[ground_station.antenna]`
 One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `frequency` | float | `8400000000.0` |  | Center frequency [Hz] |
 | `bandwidth` | float | `20000000.0` |  | Bandwidth [Hz] |
-| `directivity_db` | float | `20.0` |  | Directivity [dB] |
+| `directivity_db` | float | `20.0` |  | Directivity [dB]; the module needs > 9 |
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
@@ -577,7 +568,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | --- | --- | --- | --- | --- |
 | `frequency` | float | `8400000000.0` |  | Center frequency [Hz] |
 | `bandwidth` | float | `20000000.0` |  | Bandwidth [Hz] |
-| `directivity_db` | float | `20.0` |  | Directivity [dB] |
+| `directivity_db` | float | `20.0` |  | Directivity [dB]; the module needs > 9 |
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
@@ -593,7 +584,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | --- | --- | --- | --- | --- |
 | `frequency` | float | `8400000000.0` |  | Center frequency [Hz] |
 | `bandwidth` | float | `20000000.0` |  | Bandwidth [Hz] |
-| `directivity_db` | float | `20.0` |  | Directivity [dB] |
+| `directivity_db` | float | `20.0` |  | Directivity [dB]; the module needs > 9 |
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |

@@ -3,9 +3,12 @@
 # states recorded alongside the two RF links.
 #
 # `deputy` and `relay` fly in tandem 0.5 degrees of RAAN apart; the
-# crosslink tracks their slant range, the downlink (X-band) hands the
-# data to Boulder, CO, and the formation block averages the group and
-# reports each deputy's offset in the relay's Hill frame.
+# crosslink tracks their slant range, `relay`'s tie to Boulder, CO budgets
+# the X-band downlink, and the formation block averages the group and
+# reports each deputy's offset in the relay's Hill frame. The station is a
+# registry entry, so the horizon and the antenna that decide its links are
+# one declaration; `deputy` references the same site without a tie, which
+# means it gets a verdict and no radio.
 
 [simulation]
 name = "relay-chain"
@@ -25,8 +28,30 @@ central = true
 [[world.gravities]]
 name = "sun"
 
+[[ground_station]]
+name = "boulder"
+lat = 40.0069       # Boulder, Colorado
+long = -105.2649
+elevation = 1655.0
+min_elevation = 5.0
+
+[ground_station.antenna]
+frequency = 8.4e9
+directivity_db = 40.0
+tx_power = 20.0
+
 [[spacecraft]]
 name = "relay"
+ground_stations = ["boulder"]
+
+[[spacecraft.link]]
+station = "boulder"
+min_cnr_db = 3.0
+
+[spacecraft.link.antenna]
+frequency = 8.4e9
+tx_power = 100.0
+directivity_db = 30.0
 
 [spacecraft.orbit]
 type = "elements"
@@ -60,26 +85,6 @@ directivity_db = 25.0
 [comm_links.rx_antenna]
 frequency = 8.4e9
 directivity_db = 25.0
-
-[[comm_links]]
-name = "down"
-type = "downlink"
-transmitter = "relay"
-
-[comm_links.ground_station]
-lat = 40.0069       # Boulder, Colorado
-long = -105.2649
-elevation = 1655.0
-min_elevation = 5.0
-
-[comm_links.tx_antenna]
-frequency = 8.4e9       # X-band
-tx_power = 100.0
-directivity_db = 30.0
-
-[comm_links.rx_antenna]
-frequency = 8.4e9
-directivity_db = 40.0
 
 [[formations]]
 name = "chain"

@@ -59,3 +59,4 @@ def build_ground_stations(ctx: SimContext) -> None:
             ctx.add_scenario_recorder(f"gs_{station.name}.{vehicle}.access", msg)
         ctx.add_dyn(module)
         ctx.register_tag(module.ModelTag, module)
+        ctx.ground_station_mods[station.name] = module

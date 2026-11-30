@@ -6,18 +6,34 @@
 #
 #  See LICENSE for full terms.
 
-"""Comm build phase: RF antennas and link budgets between vehicles."""
+"""Comm build phases: RF antennas, link budgets, and ties to a site.
+
+Two surfaces, one module, because both end in the same Basilisk pair:
+``[[comm_links]]`` radios two craft to each other, ``[[spacecraft.link]]``
+radios a craft to a site the ``[[ground_station]]`` registry already
+placed. The site phase therefore runs FIRST: a tie budgets against the
+``GroundLocation`` the registry built, never a second module at the same
+coordinates. One place, one horizon, one phase centre - the graph says out
+loud what the document says on paper.
+
+Direction is worth naming once, because a consumer has to pick: the craft's
+antenna enters the budget as antenna 1 (state TX) and the site's as
+antenna 2 (state RX), so ``getCNR2()`` is the downlink ratio as the site
+receives it while ``getCNR1()`` stays 0 - the module's sentinel for "this
+end is not a receiver", not a measurement of a quiet link.
+"""
 
 from __future__ import annotations
 
-from math import radians
 from typing import Any
 
 from Basilisk.architecture import messaging
-from Basilisk.simulation import groundLocation, linkBudget, simpleAntenna
+from Basilisk.simulation import linkBudget, simpleAntenna
 
 from bskforge.build.context import SimContext
-from bskforge.schema.comm import AntennaConfig
+from bskforge.errors import BuildError
+from bskforge.schema.comm import AntennaConfig, CrosslinkConfig
+from bskforge.schema.ground import GroundStationEntry
 
 _ANTENNA_STATE = {
     "tx": simpleAntenna.ANTENNA_TX,
@@ -26,40 +42,109 @@ _ANTENNA_STATE = {
 
 
 def build_comm_links(ctx: SimContext) -> None:
-    """Build every ``[[comm_links]]`` entry and record its link budget."""
+    """Build every ``[[comm_links]]`` crosslink and record its link budget."""
     for link in ctx.config.comm_links:
+        if not isinstance(link, CrosslinkConfig):
+            continue  # the "downlink" tombstone refuses to load; nothing to build
         tx = _make_antenna(ctx, f"{link.name}_tx", link.tx_antenna, "tx")
         _mount_on_vehicle(ctx, tx, link.transmitter)
-        if link.type == "downlink":
-            station = groundLocation.GroundLocation()
-            station.ModelTag = f"{link.name}_station"
-            station.planetRadius = float(ctx.central_body.radEquator)
-            station.specifyLocation(
-                radians(link.ground_station.lat),
-                radians(link.ground_station.long),
-                link.ground_station.elevation,
+        rx = _make_antenna(ctx, f"{link.name}_rx", link.rx_antenna, "rx")
+        _mount_on_vehicle(ctx, rx, link.receiver)
+        # Crosslinks keep the module's own defaults: they have no schema
+        # surface for the loss switches yet, and inventing one for a link
+        # nobody has complained about is how defaults get decided twice.
+        _make_budget(ctx, link.name, tx, rx, pointing_loss=True, atmos_att=False)
+
+
+def build_station_links(ctx: SimContext) -> None:
+    """Build every ``[[spacecraft.link]]`` tie against its declared site.
+
+    Runs after the ground-station phase, because a tie budgets against the
+    site's own ``GroundLocation``. Declares NOTHING when no vehicle ties:
+    no antenna, no budget, no recorder, so a scenario that never speaks of
+    RF keeps the graph - and the trajectory digests - it had before ties
+    existed.
+
+    Args:
+        ctx: Build context, with the registry's stations already built.
+
+    Raises:
+        BuildError: A tie names a site the station phase did not build, or
+            a site with no RF end (normally refused at load).
+    """
+    sites: dict[str, Any] = {}
+    for vehicle, bundle in ctx.bundles.items():
+        for tie in bundle.config.link:
+            module = ctx.ground_station_mods.get(tie.station)
+            if module is None:
+                raise BuildError(
+                    f"spacecraft {vehicle!r}: tie to {tie.station!r} found no "
+                    "GroundLocation; the station phase builds sites before "
+                    "ties are wired"
+                )
+            entry = _registry_entry(ctx, tie.station)
+            if entry.antenna is None:
+                raise BuildError(
+                    f"ground station {tie.station!r}: a tie needs its RF end; "
+                    "declare [ground_station.antenna]"
+                )
+            site_antenna = sites.get(tie.station)
+            if site_antenna is None:
+                # One RF end per site, shared by every craft that ties to it:
+                # the site has one antenna whatever the traffic does.
+                site_antenna = _make_antenna(
+                    ctx, f"gs_{tie.station}_antenna", entry.antenna, "rx"
+                )
+                site_antenna.groundStateInMsg.subscribeTo(
+                    module.currentGroundStateOutMsg
+                )
+                ctx.add_scenario_recorder(
+                    f"gs_{tie.station}.antenna", site_antenna.antennaOutMsg
+                )
+                sites[tie.station] = site_antenna
+            craft_antenna = _make_antenna(
+                ctx, f"{vehicle}_{tie.station}_tx", tie.antenna, "tx"
             )
-            station.minimumElevation = radians(link.ground_station.min_elevation)
-            station.planetInMsg.subscribeTo(ctx.central_state_msg())
-            station.addSpacecraftToModel(ctx.bundles[link.transmitter].sc.scStateOutMsg)
-            ctx.add_dyn(station)
-            ctx.register_tag(station.ModelTag, station)
-            rx = _make_antenna(ctx, f"{link.name}_rx", link.rx_antenna, "rx")
-            rx.groundStateInMsg.subscribeTo(station.currentGroundStateOutMsg)
-        else:
-            rx = _make_antenna(ctx, f"{link.name}_rx", link.rx_antenna, "rx")
-            _mount_on_vehicle(ctx, rx, link.receiver)
-        budget = linkBudget.LinkBudget()
-        budget.ModelTag = f"{link.name}_linkBudget"
-        budget.antennaInPayload_1.subscribeTo(tx.antennaOutMsg)
-        budget.antennaInPayload_2.subscribeTo(rx.antennaOutMsg)
-        ctx.add_dyn(budget)
-        ctx.register_tag(budget.ModelTag, budget)
-        ctx.add_scenario_recorder(f"{link.name}.link", budget.linkBudgetOutPayload)
-        ctx.add_scenario_recorder(f"{link.name}.rx", rx.antennaOutMsg)
-        if link.type == "downlink":
-            station = ctx.modules_by_tag[f"{link.name}_station"]
-            ctx.add_scenario_recorder(f"{link.name}.access", station.accessOutMsgs[0])
+            _mount_on_vehicle(ctx, craft_antenna, vehicle)
+            tag = f"{vehicle}_{tie.station}"
+            ctx.link_budgets[(tie.station, vehicle)] = _make_budget(
+                ctx,
+                tag,
+                craft_antenna,
+                site_antenna,
+                pointing_loss=tie.pointing_loss,
+                atmos_att=tie.atmos_att,
+            )
+
+
+def _registry_entry(ctx: SimContext, name: str) -> GroundStationEntry:
+    """Return the registry row for ``name`` (validation already proved it)."""
+    for entry in ctx.config.ground_station:
+        if entry.name == name:
+            return entry
+    raise BuildError(f"ground station {name!r} is not a [[ground_station]] row")
+
+
+def _make_budget(
+    ctx: SimContext,
+    tag: str,
+    transmit: Any,
+    receive: Any,
+    *,
+    pointing_loss: bool,
+    atmos_att: bool,
+) -> Any:
+    """Wire one ``LinkBudget`` between two antennas and record it."""
+    budget = linkBudget.LinkBudget()
+    budget.ModelTag = f"{tag}_linkBudget"
+    budget.pointingLoss = pointing_loss
+    budget.atmosAtt = atmos_att
+    budget.antennaInPayload_1.subscribeTo(transmit.antennaOutMsg)
+    budget.antennaInPayload_2.subscribeTo(receive.antennaOutMsg)
+    ctx.add_dyn(budget)
+    ctx.register_tag(budget.ModelTag, budget)
+    ctx.add_scenario_recorder(f"{tag}.link", budget.linkBudgetOutPayload)
+    return budget
 
 
 def _make_antenna(

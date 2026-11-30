@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from Basilisk.simulation import groundLocation, linkBudget, simpleAntenna
 
 from bskforge.errors import BuildError, ConfigError, UnsupportedError
 from bskforge.loader import load_scenario, validate_scenario
@@ -265,13 +266,19 @@ class TestRun:
                     "chain.barycenter",
                     "chain.rel_deputy",
                     "feed.link",
-                    "down.link",
-                    "down.access",
+                    "relay_boulder.link",
+                    "gs_boulder.relay.access",
                 },
             ),
             (
                 "comm_links.toml",
-                {"down.link", "down.access", "xlink.link", "relay.state"},
+                {
+                    "relay_boulder.link",
+                    "gs_boulder.antenna",
+                    "gs_boulder.relay.access",
+                    "xlink.link",
+                    "relay.state",
+                },
             ),
             (
                 "monte_carlo.toml",
@@ -1392,6 +1399,56 @@ def _comm_config(links: list[dict], *, world: dict | None = None) -> dict:
     return scenario
 
 
+def _tie_config(
+    ties: dict[str, dict] | None = None, *, site: dict | None = None
+) -> dict:
+    """Two equatorial craft at 7000 km, one equatorial site, and craft ties.
+
+    The site sits on the equator because that is what an equatorial orbit
+    passes over, so the default document has a real arc to budget. The
+    reference list says which horizons the world computes; ``ties`` says
+    which craft actually has a radio to that site.
+
+    Args:
+        ties: vehicle name -> ``[[spacecraft.link]]`` body. Empty builds a
+            site with no radio anywhere.
+        site: the ``[[ground_station]]`` row; pass one to bend a law.
+
+    Returns:
+        A scenario document with no ``[world]`` section at all: an analytic
+        world, no ephemerides.
+    """
+    if site is None:
+        site = {
+            "name": "mesa",
+            "lat": 0.0,
+            "long": -105.0,
+            "elevation": 1655.0,
+            "min_elevation": 5.0,
+            "antenna": {"directivity_db": 40.0, "tx_power": 20.0},
+        }
+    if ties is None:
+        ties = {"a": {"station": "mesa", "antenna": {"directivity_db": 10.0}}}
+
+    def sc(name: str, raan: float) -> dict:
+        mine = [tie for vehicle, tie in ties.items() if vehicle == name]
+        return {
+            "name": name,
+            "orbit": {
+                "type": "elements",
+                "elements": {"a": 7000e3, "e": 0.0, "i": 0.0, "raan": raan},
+            },
+            "ground_stations": sorted({t["station"] for t in mine}),
+            "link": mine,
+        }
+
+    return {
+        "simulation": {"name": "ties", "duration": 300.0},
+        "ground_station": [site],
+        "spacecraft": [sc("a", 0.0), sc("b", 1.0)],
+    }
+
+
 class TestCommLinks:
     """RF link chains: antennas, ground station and the link budget."""
 
@@ -1420,46 +1477,115 @@ class TestCommLinks:
         assert set(link["antennaState2"].to_numpy()[1:]) == {1.0}
         assert np.all(link["CNR2"].to_numpy() >= 0.0)
 
-    def test_downlink_geometry_and_access(self):
-        config = validate_scenario(
-            _comm_config(
-                [
-                    {
-                        "name": "gs",
-                        "type": "downlink",
-                        "transmitter": "a",
-                        "ground_station": {
-                            "lat": 40.0069,
-                            "long": -105.2649,
-                            "elevation": 1655.0,
-                        },
-                    }
-                ],
-                world=SPICE_WORLD,
-            )
-        )
-        result = ScenarioRunner(config).run(duration=300.0)
-        link = result.frames["gs.link"]
+    def test_tie_budgets_the_downlink_without_ephemerides(self):
+        """A station needs no kernels: the registry world spins its planet."""
+        result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
+        link = result.frames["a_mesa.link"]
         dist = link["distance"].to_numpy()[1:]
         assert np.isfinite(dist).all()
         assert np.all(dist > 0.0)
-        # the slant range stays inside the chord through the Earth shell
         assert np.all(dist < 2.0 * 7000e3)
-        access = result.frames["gs.access"]
-        assert set(access["hasAccess"].to_numpy()).issubset({0.0, 1.0})
-        rx = result.frames["gs.rx"]
-        assert np.allclose(rx["frequency"].to_numpy()[1:], 8.4e9)
+        site = result.frames["gs_mesa.antenna"]
+        assert np.allclose(site["frequency"].to_numpy()[1:], 8.4e9)
+        # One site, one module: the horizon's own slant range and the RF
+        # phase centre agree, so a link cannot describe a different ground
+        # than the one it lands on.
+        slant = result.frames["gs_mesa.a.access"]["slantRange"].to_numpy()[1:]
+        agreed = np.isfinite(slant) & (slant > 0.0)
+        assert agreed.any()
+        assert np.max(np.abs(dist[agreed] - slant[agreed])) < 5.0
 
-    def test_downlink_requires_spice(self):
-        with pytest.raises(ConfigError, match="spice"):
+    def test_margin_is_arithmetic_a_consumer_can_redo(self):
+        """CNR is LINEAR, and it is EIRP + G_rx - FSPL - noise, to the digit.
+
+        The yard gates a link on this number, so it has to be reproducible
+        from what the graph publishes - not a value a consumer is asked to
+        trust. Everything below comes out of the recorders.
+        """
+        result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
+        link = result.frames["a_mesa.link"]
+        cnr = link["CNR2"].to_numpy()[1:]
+        # pointing loss defaults off: no tick may report the sentinel
+        assert np.all(cnr > 0.0)
+        # the craft's end transmits, so its own CNR is the module's "not a
+        # receiver" marker - a number that must never be read as a measurement
+        assert np.all(link["CNR1"].to_numpy()[1:] == 0.0)
+        site = result.frames["gs_mesa.antenna"]
+        lam = 299792458.0 / 8.4e9
+        eirp = 10 * np.log10(100.0) + 10 * np.log10(0.95) + 10.0  # 100 W, 0.95, 10 dBi
+        gain_site = site["DdB"].to_numpy()[1:] + 10 * np.log10(
+            site["eta_r"].to_numpy()[1:]
+        )
+        fspl = 20 * np.log10(4 * np.pi * link["distance"].to_numpy()[1:] / lam)
+        noise_dbw = 10 * np.log10(site["P_N"].to_numpy()[1:])
+        predicted = eirp + gain_site - fspl - noise_dbw
+        gap = float(np.max(np.abs(predicted - 10 * np.log10(cnr))))
+        assert gap < 1e-6, f"the margin is not reproducible: {gap:.3g} dB"
+
+    def test_one_site_two_ties_one_module(self):
+        """Two craft at one site: one place, one antenna, two budgets."""
+        built = ScenarioRunner(
+            validate_scenario(
+                _tie_config(
+                    {
+                        "a": {"station": "mesa", "antenna": {"directivity_db": 10.0}},
+                        "b": {"station": "mesa", "antenna": {"directivity_db": 20.0}},
+                    }
+                )
+            )
+        ).build()
+        mods = list(built.context.modules_by_tag.values())
+        assert (
+            len([m for m in mods if isinstance(m, groundLocation.GroundLocation)]) == 1
+        )
+        assert len([m for m in mods if isinstance(m, simpleAntenna.SimpleAntenna)]) == 3
+        assert len([m for m in mods if isinstance(m, linkBudget.LinkBudget)]) == 2
+        assert sorted(built.context.link_budgets) == [("mesa", "a"), ("mesa", "b")]
+
+    def test_a_reference_without_a_radio_builds_no_rf(self):
+        """Naming a site computes a horizon; only a tie buys a radio."""
+        built = ScenarioRunner(validate_scenario(_tie_config(ties={}))).build()
+        tags = built.context.modules_by_tag
+        assert "gs_mesa" in tags
+        assert not [t for t in tags if "antenna" in t or "linkBudget" in t]
+        assert built.context.link_budgets == {}
+
+    def test_directivity_below_the_model_bound_is_refused(self):
+        """No omni antenna exists here: the module's 9 dB floor is a law.
+
+        Both ends meet it, because a site is as unable to be omni as a
+        craft is - and the refusal is a load error naming the field, not a
+        Basilisk throw halfway through the build.
+        """
+        with pytest.raises(ConfigError, match="directivity_db"):
+            validate_scenario(
+                _tie_config(
+                    {"a": {"station": "mesa", "antenna": {"directivity_db": 9.0}}}
+                )
+            )
+        with pytest.raises(ConfigError, match="directivity_db"):
+            validate_scenario(
+                _tie_config(
+                    site={
+                        "name": "mesa",
+                        "lat": 0.0,
+                        "long": 0.0,
+                        "antenna": {"directivity_db": 4.0},
+                    }
+                )
+            )
+
+    def test_old_downlink_shape_names_the_new_surface(self):
+        """The deleted shape refuses to load with a map, not a mystery."""
+        with pytest.raises(ConfigError, match=r"\[\[spacecraft\.link\]\]"):
             validate_scenario(
                 _comm_config(
                     [
                         {
-                            "name": "gs",
+                            "name": "old_relay",
                             "type": "downlink",
                             "transmitter": "a",
-                            "ground_station": {"lat": 0.0, "long": 0.0},
+                            "ground_station": {"lat": 40.0, "long": -105.0},
                         }
                     ]
                 )

@@ -76,7 +76,10 @@ REFERENCE it by name. Two vehicles naming one site share it; naming a station
 that does not exist is a load error. Each referenced site becomes one Basilisk
 `groundLocation` computing an access verdict per referencing vehicle (union of
 elevations above `min_elevation`). Without `[world.spice]` a sidereal planet
-feed gives the analytic world a real spin, so ground tracks move. See
+feed gives the analytic world a real spin, so ground tracks move — a station
+needs no ephemerides of its own. (`[world.spice]` is still mandatory for any
+`[[world.gravities]]` body that is not the centre: a third body without
+ephemerides is a NaN that every vehicle it pulls inherits.) See
 [`examples/ground_access.toml`](examples/ground_access.toml).
 
 ```toml
@@ -90,6 +93,49 @@ min_elevation = 5.0
 name = "overhead"
 ground_stations = ["equator"]
 ```
+
+A reference alone is a complete statement: the horizon is computed and no radio
+enters the graph. Talking to a site is a second declaration, and it belongs on
+the craft — a `[[spacecraft.link]]` **tie** names the site and carries this
+craft's antenna and the carrier-to-noise ratio its receiver needs.
+
+```toml
+[ground_station.antenna]        # the site's one RF end
+directivity_db = 40.0
+tx_power = 20.0
+
+[[spacecraft]]
+name = "overhead"
+ground_stations = ["equator"]   # which horizons the world computes for it
+
+[[spacecraft.link]]             # which radio path this craft has
+station = "equator"
+min_cnr_db = 3.0
+
+[spacecraft.link.antenna]
+directivity_db = 20.0
+tx_power = 100.0
+```
+
+The split is the physics, not a style choice: `min_elevation` is the only
+horizon because a horizon is a fact about the terrain at the site, while the
+fade is a fact about gain, power, bandwidth and noise temperature — so two craft
+at one site share the horizon and go quiet at different moments, without anyone
+typing a second horizon. `LinkBudget` is instantiated per antenna pair, which is
+why the tie hangs off the craft and one `GroundLocation` serves every craft that
+references it.
+
+Basilisk reports the ratio; bskforge never compares it. `min_cnr_db` is carried
+so a consumer that gates a link can decide with the number the world computed.
+Two readings to know before you gate anything: **CNR is linear** (losses are
+dB), and **`0` is a sentinel** — the module returns it for an invalid link and
+for an end that is not a receiver, so the craft's own `CNR1` on a downlink is
+permanently 0 and is not a measurement of a quiet link. There is also no omni
+antenna in this model: directivity at or below 9 dB is refused, which puts the
+widest beam the module can describe near 68°, so a body-mounted antenna that is
+not aimed loses an enormous amount on paper. `pointing_loss` is therefore off by
+default, and `atmos_att` too — the fade near the horizon is priced once by the
+site's floor, not twice.
 
 ## The `[custom]` escape hatch
 
@@ -155,8 +201,8 @@ Every example is executed by the test suite:
 | `guidance_laws.toml` | `velocityPoint`/`hillPoint` guidance with rateServo/mrpPD |
 | `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet) |
 | `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access verdicts |
-| `comm_links.toml` | ground-station downlink + crosslink RF link budgets |
-| `relay_chain.toml` | crosslink → downlink relay chain with formation states |
+| `comm_links.toml` | station tie + crosslink RF link budgets |
+| `relay_chain.toml` | crosslink → station-tie relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
 | `monte_carlo.toml` | dispersed initial states (`bskforge mc`) |

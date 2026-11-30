@@ -91,6 +91,22 @@ class TestValidation:
         with pytest.raises(ConfigError, match="requires facets"):
             validate_scenario(data)
 
+    def test_third_body_needs_ephemerides(self):
+        """A gravity body that is not the centre is placed by SPICE.
+
+        Without kernels its position is NaN and the vehicles it pulls
+        inherit that - silently, mid-flight, three modules downstream.
+        """
+        data = minimal_scenario()
+        data["world"] = {
+            "central_body": "earth",
+            "gravities": [{"name": "earth", "central": True}, {"name": "sun"}],
+        }
+        with pytest.raises(ConfigError, match=r"sun.*ephemerides"):
+            validate_scenario(data)
+        data["world"]["spice"] = {"enabled": True}
+        validate_scenario(data)
+
     def test_custom_gravity_body_requires_mu(self):
         data = minimal_scenario()
         data["world"] = {
@@ -141,6 +157,21 @@ def test_examples_validate(example: Path):
 class TestGeneratedReference:
     """bskforge reference: schema-derived field documentation."""
 
+    def test_removed_shapes_are_not_advertised(self):
+        """A tombstone parses only to refuse, so the docs must not sell it.
+
+        The reference is generated from the schema, and the schema keeps
+        ``type = "downlink"`` precisely so the loader can name the new
+        surface - so the generator needs to know that a model whose name
+        says ``Removed`` is documentation poison.
+        """
+        from bskforge.reference import generate_markdown
+
+        md = generate_markdown()
+        assert "`type` ∈ {`crosslink`}" in md
+        comm_section = md.split("## `[[comm_links]]`")[1].split("\n## ")[0]
+        assert "downlink" not in comm_section
+
     def test_markdown_covers_sections_and_unions(self):
         from bskforge.reference import generate_markdown
 
@@ -149,7 +180,7 @@ class TestGeneratedReference:
         for heading in (
             "## `[simulation]`",
             "## `[[spacecraft]]`",
-            "## `[[comm_links]]` — `downlink`",
+            "## `[[comm_links]]` — `crosslink`",
             "## `[[formations]]`",
             "## `[monte_carlo]`",
             "### `[[spacecraft.effectors]]` — `reactionWheels`",

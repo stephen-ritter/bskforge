@@ -16,6 +16,7 @@ from pydantic import Field, field_validator, model_validator
 
 from bskforge.schema.attitude import AttitudeConfig
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3
+from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.effectors import (
     DisturbanceConfig,
     EffectorConfig,
@@ -102,6 +103,11 @@ class SpacecraftSection(ScenarioModel):
         ground_stations: Names of ``[[ground_station]]`` entries this
             vehicle can contact; empty means the vehicle references no
             site. A reference names a site the world computes access for.
+        link: One ``[[spacecraft.link]]`` per site this craft talks to
+            radio-wise. A reference says the world computes a horizon for
+            this craft at that site; a tie additionally says there is a
+            radio path to budget, and it is the craft's antenna that makes
+            the fade, so the tie lives here and not at the site.
     """
 
     name: str
@@ -117,6 +123,7 @@ class SpacecraftSection(ScenarioModel):
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)
     viz: SpacecraftViz = Field(default_factory=SpacecraftViz)
     ground_stations: list[str] = Field(default_factory=list)
+    link: list[StationLinkConfig] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:

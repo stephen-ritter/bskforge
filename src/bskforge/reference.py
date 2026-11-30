@@ -47,11 +47,26 @@ def _raw_union(node: dict) -> list[dict]:
     return node.get("anyOf") or node.get("oneOf") or []
 
 
+#: A union member whose schema name starts with this prefix documents a
+#: shape the loader recognises only in order to REFUSE it. The tag parses,
+#: but the reference must not list it as something a document may write.
+REMOVED_PREFIX = "Removed"
+
+
+def _kinds_from_mapping(mapping: dict[str, str]) -> list[str]:
+    """Discriminator tags a writer may use, tombstones excluded."""
+    return sorted(
+        tag
+        for tag, ref in mapping.items()
+        if not str(ref).rsplit("/", 1)[-1].startswith(REMOVED_PREFIX)
+    )
+
+
 def _discriminator_kinds(members: list[dict]) -> list[str]:
     kinds: list[str] = []
     for part in members:
         mapping = (part.get("discriminator") or {}).get("mapping", {})
-        kinds += sorted(mapping)
+        kinds += _kinds_from_mapping(mapping)
     return kinds
 
 
@@ -63,7 +78,7 @@ def _union_kinds(node: dict) -> list[str]:
     model shape; both are accepted here.
     """
     node = _resolve(node) if "$ref" in node else node
-    own = sorted((node.get("discriminator") or {}).get("mapping", {}))
+    own = _kinds_from_mapping((node.get("discriminator") or {}).get("mapping", {}))
     members = node.get("anyOf") or node.get("oneOf") or []
     return own or _discriminator_kinds(members)
 
@@ -102,7 +117,7 @@ def _type_name(node: dict) -> str:
         return f"`{name}`"
     if node.get("type") == "array":
         items = _resolve(node.get("items", {}))
-        kinds = _discriminator_kinds(_raw_union(items)) or sorted(
+        kinds = _discriminator_kinds(_raw_union(items)) or _kinds_from_mapping(
             (items.get("discriminator") or {}).get("mapping", {})
         )
         if kinds:
@@ -187,6 +202,9 @@ def _object_variants(node: dict) -> list[tuple[str, dict]]:
         return []
     pairs = []
     for part in members:
+        ref = part.get("$ref", "")
+        if ref.rsplit("/", 1)[-1].startswith(REMOVED_PREFIX):
+            continue  # a tombstone parses only to refuse; never advertise it
         variant = _resolve(part)
         if variant.get("properties"):
             pairs.append(

@@ -13,7 +13,7 @@ from __future__ import annotations
 from pydantic import Field, PrivateAttr, model_validator
 
 from bskforge.schema.base import ScenarioModel
-from bskforge.schema.comm import CommLinkConfig
+from bskforge.schema.comm import CommLinkConfig, CrosslinkConfig
 from bskforge.schema.custom import CustomSection
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
@@ -66,6 +66,17 @@ class ScenarioConfig(ScenarioModel):
 
     @model_validator(mode="after")
     def _cross_check(self) -> ScenarioConfig:
+        if not self.world.spice.enabled:
+            riders = [body.name for body in self.world.gravities if not body.central]
+            if riders:
+                raise ValueError(
+                    f"world.gravities {riders}: a body that is not the centre is "
+                    "placed by ephemerides, so with no [world.spice] its "
+                    "position is NaN and every vehicle it pulls inherits that. "
+                    "``[world.sun]`` is a different sun: it hands pointing and "
+                    "RF a fixed vector and needs no kernels. Enable SPICE or "
+                    "drop the gravity row."
+                )
         names = [sc.name for sc in self.spacecraft]
         if len(names) != len(set(names)):
             dupes = sorted({n for n in names if names.count(n) > 1})
@@ -113,6 +124,7 @@ class ScenarioConfig(ScenarioModel):
         if len(station_names) != len(set(station_names)):
             dupes = sorted({n for n in station_names if station_names.count(n) > 1})
             raise ValueError(f"duplicate ground station names: {', '.join(dupes)}")
+        station_by_name = {station.name: station for station in self.ground_station}
         for sc in self.spacecraft:
             unknown = [s for s in sc.ground_stations if s not in station_names]
             if unknown:
@@ -120,6 +132,7 @@ class ScenarioConfig(ScenarioModel):
                     f"spacecraft {sc.name!r}: ground_stations {unknown} are "
                     "not [[ground_station]] names"
                 )
+            self._check_ties(sc, station_by_name)
         for form in self.formations:
             missing = [m for m in form.members if m not in names]
             if missing:
@@ -127,29 +140,29 @@ class ScenarioConfig(ScenarioModel):
                     f"formation {form.name!r}: members {missing} are not "
                     "[[spacecraft]] names"
                 )
-        link_names = [link.name for link in self.comm_links]
+        # The "downlink" tombstone raises while parsing, so every link that
+        # reaches here is a crosslink; the narrowing says so.
+        crosslinks = [
+            link for link in self.comm_links if isinstance(link, CrosslinkConfig)
+        ]
+        link_names = [link.name for link in crosslinks]
         if len(link_names) != len(set(link_names)):
             dupes = sorted({n for n in link_names if link_names.count(n) > 1})
             raise ValueError(f"duplicate comm link names: {', '.join(dupes)}")
-        for link in self.comm_links:
+        for link in crosslinks:
             if link.transmitter not in names:
                 raise ValueError(
                     f"comm link {link.name!r}: transmitter {link.transmitter!r} "
                     "is not a [[spacecraft]] name"
                 )
-            if link.type == "crosslink" and link.receiver not in names:
+            if link.receiver not in names:
                 raise ValueError(
                     f"comm link {link.name!r}: receiver {link.receiver!r} "
                     "is not a [[spacecraft]] name"
                 )
-            if link.type == "crosslink" and link.transmitter == link.receiver:
+            if link.transmitter == link.receiver:
                 raise ValueError(
                     f"comm link {link.name!r}: transmitter and receiver must differ"
-                )
-            if link.type == "downlink" and not self.world.spice.enabled:
-                raise ValueError(
-                    f"comm link {link.name!r}: a ground station rides a "
-                    "rotating planet; add a [world.spice] section"
                 )
         if self.monte_carlo is not None:
             for disp in self.monte_carlo.dispersions:
@@ -212,6 +225,48 @@ class ScenarioConfig(ScenarioModel):
                         f"parent = {cam.parent!r}"
                     )
         return self
+
+    def _check_ties(
+        self, sc: SpacecraftSection, station_by_name: dict[str, GroundStationEntry]
+    ) -> None:
+        """Legislate one vehicle's ``[[spacecraft.link]]`` ties against its references.
+
+        A tie names a site the vehicle already references, one tie per
+        site, and that site must have an RF end to budget against. The
+        last rule is not pedantry: an antenna is precisely what decides
+        when a link goes quiet, so inheriting a default one would let the
+        schema schedule a blackout nobody wrote.
+
+        Args:
+            sc: The vehicle whose ties are being checked.
+            station_by_name: The registry, keyed by station name.
+
+        Raises:
+            ValueError: A tie dangles, repeats a site, or lands on a site
+                with no declared antenna.
+        """
+        tied = [tie.station for tie in sc.link]
+        dangling = sorted({s for s in tied if s not in sc.ground_stations})
+        if dangling:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: [[spacecraft.link]] station(s) "
+                f"{dangling} are not in its ground_stations list - a tie "
+                "radios a site the vehicle already references"
+            )
+        again = sorted({s for s in tied if tied.count(s) > 1})
+        if again:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: one [[spacecraft.link]] per site, "
+                f"but {again} is declared more than once"
+            )
+        deaf = [s for s in tied if station_by_name[s].antenna is None]
+        if deaf:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: a tie to {deaf[0]!r} needs the site's "
+                f"RF end - declare [ground_station.antenna] for {deaf[0]!r}. "
+                "Its gain, power and noise temperature decide when the link "
+                "goes quiet, so no default may decide that here"
+            )
 
     def primary_vehicle(self) -> SpacecraftSection:
         """Return the first configured vehicle.

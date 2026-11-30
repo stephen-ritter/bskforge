@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bskforge.build import camera, custom, environment, recorders, viz
-from bskforge.build.comm import build_comm_links
+from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.context import SimContext
 from bskforge.build.disturbances import build_disturbances
 from bskforge.build.effectors import EFFECTOR_BUILDERS
@@ -39,8 +39,9 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     Phases, in order: custom tasks → world → spacecraft → environment →
     disturbances → effectors → sensors → FSW → custom modules → custom
-    connections → formations → comm links → ground stations → recorders →
-    custom events → visualization → cameras.
+    connections → formations → comm links → ground stations → station links
+    → recorders → custom events → visualization → cameras. A station is
+    built before any tie to it, so a site has one module in the graph.
 
     Args:
         config: Validated scenario configuration.
@@ -88,6 +89,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_formations(ctx)
     build_comm_links(ctx)
     build_ground_stations(ctx)
+    build_station_links(ctx)
     recorders.build_recorders(ctx)
     custom.build_custom_events(ctx)
     custom.apply_simulation_options(ctx)
