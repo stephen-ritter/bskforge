@@ -13,7 +13,14 @@ from __future__ import annotations
 from pydantic import Field, PrivateAttr, model_validator
 
 from bskforge.schema.base import ScenarioModel
-from bskforge.schema.comm import CommLinkConfig, CrosslinkConfig
+from bskforge.schema.comm import (
+    ANTENNA_NAME_LIMIT,
+    CommLinkConfig,
+    CrosslinkConfig,
+    craft_antenna_tag,
+    crosslink_tag,
+    site_antenna_tag,
+)
 from bskforge.schema.custom import CustomSection
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
@@ -164,6 +171,17 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"comm link {link.name!r}: transmitter and receiver must differ"
                 )
+            # The module's char[20] antenna-name buffer legislated at load
+            # (see schema/comm.py for the arithmetic; both ends share it).
+            tag = crosslink_tag(link.name, "tx")
+            if len(tag) >= ANTENNA_NAME_LIMIT:
+                raise ValueError(
+                    f"comm link {link.name!r}: its antenna names "
+                    f"({tag!r} and its _rx twin) run {len(tag)} characters, "
+                    f"but SimpleAntenna refuses {ANTENNA_NAME_LIMIT} or more "
+                    "- antenna names ride fixed char[20] message payloads. "
+                    "Shorten the link name"
+                )
         if self.monte_carlo is not None:
             for disp in self.monte_carlo.dispersions:
                 if disp.spacecraft not in names:
@@ -267,6 +285,23 @@ class ScenarioConfig(ScenarioModel):
                 "Its gain, power and noise temperature decide when the link "
                 "goes quiet, so no default may decide that here"
             )
+        # Derived antenna names must fit the module's char[20] name buffer
+        # (schema/comm.py formats them; refusing here is refusing at second
+        # zero - a world that cannot name its radios must not start).
+        for station in sorted(set(tied)):
+            for role, tag in (
+                ("site", site_antenna_tag(station)),
+                ("craft", craft_antenna_tag(sc.name, station)),
+            ):
+                if len(tag) >= ANTENNA_NAME_LIMIT:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: the tie to {station!r} "
+                        f"would name its {role} antenna {tag!r} "
+                        f"({len(tag)} characters), but SimpleAntenna refuses "
+                        f"{ANTENNA_NAME_LIMIT} or more - antenna names ride "
+                        "fixed char[20] message payloads. Shorten the "
+                        "station or vehicle name"
+                    )
 
     def primary_vehicle(self) -> SpacecraftSection:
         """Return the first configured vehicle.

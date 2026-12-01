@@ -1884,3 +1884,31 @@ class TestFuelTank:
         assert "sc1.fuel" not in result.frames, (
             "fuel channel appeared without a declared tank"
         )
+
+
+class TestTieNamingRegression:
+    """The name that killed a yard flight, built green.
+
+    contact_door.toml radios a site named bench_gate - ten characters,
+    every one of them legitimate. v0.11.0 derived the site antenna tag
+    gs_bench_gate_antenna (21) and Basilisk's char[20] name buffer killed
+    the world at init. The shortened pattern must build the same scenario
+    shape, and the RECORDER keeps its long name: frame names are Python
+    keys, not payload buffers, and the yard's readers learned them.
+    """
+
+    def test_ten_character_site_builds_its_rf_end(self) -> None:
+        site = {
+            "name": "bench_gate",
+            "lat": 0.0,
+            "long": -105.0,
+            "elevation": 1655.0,
+            "min_elevation": 5.0,
+            "antenna": {"directivity_db": 40.0, "tx_power": 20.0},
+        }
+        ties = {"a": {"station": "bench_gate", "antenna": {"directivity_db": 10.0}}}
+        config = validate_scenario(_tie_config(site=site, ties=ties))
+        built = ScenarioRunner(config).build()
+        tags = built.context.modules_by_tag
+        assert "gs_bench_gate_ant" in tags, "the site's RF end carries the short tag"
+        assert "a_bench_gate_tx" in tags, "the craft's end names the pair"

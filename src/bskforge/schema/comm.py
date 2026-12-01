@@ -160,3 +160,37 @@ CommLinkConfig = Annotated[
     CrosslinkConfig | RemovedDownlinkConfig,
     Field(discriminator="type"),
 ]
+
+
+# --- Module naming: derived names must survive the module's own buffer -----
+#
+# Basilisk enforces this in fixed C: antenna names ride the message payloads
+# as char[20] arrays (simpleAntenna's setAntennaName refuses length >= 20 -
+# exactly the null-terminator arithmetic: 19 characters plus the \0). A name
+# too long is not cosmetic in C, it is a buffer overrun, so the module's
+# refusal is the physics-adjacent law and the scenarios must obey it. But
+# bskforge DERIVES antenna names from scenario identifiers - station,
+# vehicle, link - so the bound is really a law on the scenario's names, and
+# it belongs at load time, refusing by field name, not a derived string
+# meeting a module guard mid-build (v0.11.0 lost a live yard exactly that
+# way: a site named bench_gate derived a 21-character name and the world
+# died at init). The tags are formatted here, once, so the law below and
+# the build can never disagree about what a derived name looks like: the
+# law checks the very strings the builder will build.
+
+ANTENNA_NAME_LIMIT = 20  # [-] SimpleAntenna refuses names of this length
+
+
+def site_antenna_tag(station: str) -> str:
+    """The site's one RF end, shared by every craft that ties to it."""
+    return f"gs_{station}_ant"
+
+
+def craft_antenna_tag(vehicle: str, station: str) -> str:
+    """The craft's end of a tie; the site names the pair when one craft ties twice."""
+    return f"{vehicle}_{station}_tx"
+
+
+def crosslink_tag(link: str, end: str) -> str:
+    """One crosslink antenna end (``end`` is "tx" or "rx")."""
+    return f"{link}_{end}"

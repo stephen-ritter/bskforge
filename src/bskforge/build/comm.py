@@ -32,7 +32,13 @@ from Basilisk.simulation import linkBudget, simpleAntenna
 
 from bskforge.build.context import SimContext
 from bskforge.errors import BuildError
-from bskforge.schema.comm import AntennaConfig, CrosslinkConfig
+from bskforge.schema.comm import (
+    AntennaConfig,
+    CrosslinkConfig,
+    craft_antenna_tag,
+    crosslink_tag,
+    site_antenna_tag,
+)
 from bskforge.schema.ground import GroundStationEntry
 
 _ANTENNA_STATE = {
@@ -46,9 +52,9 @@ def build_comm_links(ctx: SimContext) -> None:
     for link in ctx.config.comm_links:
         if not isinstance(link, CrosslinkConfig):
             continue  # the "downlink" tombstone refuses to load; nothing to build
-        tx = _make_antenna(ctx, f"{link.name}_tx", link.tx_antenna, "tx")
+        tx = _make_antenna(ctx, crosslink_tag(link.name, "tx"), link.tx_antenna, "tx")
         _mount_on_vehicle(ctx, tx, link.transmitter)
-        rx = _make_antenna(ctx, f"{link.name}_rx", link.rx_antenna, "rx")
+        rx = _make_antenna(ctx, crosslink_tag(link.name, "rx"), link.rx_antenna, "rx")
         _mount_on_vehicle(ctx, rx, link.receiver)
         # Crosslinks keep the module's own defaults: they have no schema
         # surface for the loss switches yet, and inventing one for a link
@@ -93,7 +99,7 @@ def build_station_links(ctx: SimContext) -> None:
                 # One RF end per site, shared by every craft that ties to it:
                 # the site has one antenna whatever the traffic does.
                 site_antenna = _make_antenna(
-                    ctx, f"gs_{tie.station}_antenna", entry.antenna, "rx"
+                    ctx, site_antenna_tag(tie.station), entry.antenna, "rx"
                 )
                 site_antenna.groundStateInMsg.subscribeTo(
                     module.currentGroundStateOutMsg
@@ -103,7 +109,7 @@ def build_station_links(ctx: SimContext) -> None:
                 )
                 sites[tie.station] = site_antenna
             craft_antenna = _make_antenna(
-                ctx, f"{vehicle}_{tie.station}_tx", tie.antenna, "tx"
+                ctx, craft_antenna_tag(vehicle, tie.station), tie.antenna, "tx"
             )
             _mount_on_vehicle(ctx, craft_antenna, vehicle)
             tag = f"{vehicle}_{tie.station}"

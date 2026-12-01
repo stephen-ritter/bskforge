@@ -298,3 +298,94 @@ class TestValidateCli:
         assert "# `bskforge` scenario format reference" in out.read_text()
         assert main(["reference", "--toml"]) == 0
         assert "bskforge scenario template" in capsys.readouterr().out
+
+
+class TestAntennaNaming:
+    """Derived antenna names must fit the module's char[20] name buffer.
+
+    The law, and the flight that found its absence: v0.11.0 named a site's
+    antenna gs_<station>_antenna, a live yard's station was named
+    bench_gate, and the derived 21-character string met SimpleAntenna's
+    setAntennaName at init - the world died before its first tick and a
+    bench flew legs over the corpse. Refusing the SCENARIO by field name
+    at load is the fix; these tests grade the boundary, including the
+    exact station length (12) the shortened pattern buys and the pair-sum
+    (vehicle + station) the craft-side pattern can never escape.
+    """
+
+    @staticmethod
+    def tie_doc(vehicle: str = "a", station: str = "mesa") -> dict:
+        """One site with an RF end, one vehicle tied to it."""
+        return {
+            "simulation": {"name": "ties", "duration": 100.0},
+            "ground_station": [
+                {
+                    "name": station,
+                    "lat": 0.0,
+                    "long": -105.0,
+                    "min_elevation": 5.0,
+                    "antenna": {"directivity_db": 40.0, "tx_power": 20.0},
+                }
+            ],
+            "spacecraft": [
+                {
+                    "name": vehicle,
+                    "ground_stations": [station],
+                    "link": [
+                        {
+                            "station": station,
+                            "antenna": {"directivity_db": 30.0, "tx_power": 100.0},
+                        }
+                    ],
+                }
+            ],
+        }
+
+    def test_boundary_names_load(self) -> None:
+        """19-character names are legal: 12-char site, and the pair sum at 16."""
+        # gs_gate_station_ant is exactly 19: the longest legal site name.
+        validate_scenario(self.tie_doc(vehicle="a", station="gate_station"))
+        # twelve_char_mesa_tx is exactly 19: vehicle and station share the
+        # buffer, and the load law obeys that arithmetic, not folklore.
+        validate_scenario(self.tie_doc(vehicle="twelve_char", station="mesa"))
+
+    def test_site_name_over_the_law_is_refused(self) -> None:
+        """13 characters derive a 20-character site tag: refused, by name."""
+        with pytest.raises(ConfigError, match="site antenna"):
+            validate_scenario(self.tie_doc(station="gate_station_x"))
+
+    def test_pair_sum_over_the_law_is_refused(self) -> None:
+        """A legal site on a too-long vehicle: the craft tag is the bind."""
+        with pytest.raises(ConfigError, match="craft antenna"):
+            validate_scenario(self.tie_doc(vehicle="twelve_chars"))
+
+    def test_long_crosslink_name_is_refused(self) -> None:
+        """A 17-character link name derives <name>_tx at 20: refused."""
+        doc = minimal_scenario(
+            spacecraft=[{"name": "a"}, {"name": "b"}],
+            comm_links=[
+                {
+                    "name": "longcrosslinkname",
+                    "type": "crosslink",
+                    "transmitter": "a",
+                    "receiver": "b",
+                }
+            ],
+        )
+        with pytest.raises(ConfigError, match="antenna names"):
+            validate_scenario(doc)
+
+    def test_boundary_crosslink_name_loads(self) -> None:
+        """16 characters plus _tx is exactly 19: the widest legal link name."""
+        doc = minimal_scenario(
+            spacecraft=[{"name": "a"}, {"name": "b"}],
+            comm_links=[
+                {
+                    "name": "longcrosslinknam",
+                    "type": "crosslink",
+                    "transmitter": "a",
+                    "receiver": "b",
+                }
+            ],
+        )
+        validate_scenario(doc)
