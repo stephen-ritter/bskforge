@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -120,6 +121,15 @@ class SimContext:
         self.link_budgets: dict[tuple[str, str], Any] = {}
         self._planet_feed_msg: Any = None
         self.viz: Any = None
+        # Basilisk ``write()`` copies a payload's FIELD POINTERS, not its
+        # strings: a payload holding a ``PlanetName`` whose owner dies
+        # leaves the message reading freed memory (measured: "\udcf7x"
+        # where "earth" was written). Every payload we write into a static
+        # message is parked here so the message always outlives its author.
+        self._static_payloads: list[Any] = []
+        # And the static messages themselves: a Python-built message
+        # whose proxy is collected has its BUFFER freed under subscribers.
+        self._central_state_msg: dict[str, Any] = {}
 
         self._create_processes()
         self._tasks[DYN_TASK] = DYN_TASK
@@ -229,9 +239,11 @@ class SimContext:
             if spice_msg is not None:
                 self._sun_msg = spice_msg
                 return self._sun_msg
-            payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
-            payload.PositionVector = list(self.config.world.sun.position)
+            payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
+                PositionVector=list(self.config.world.sun.position)
+            )
             msg = messaging.SpicePlanetStateMsg()
+            self._static_payloads.append(payload)
             msg.write(payload)
             self._sun_msg = msg
         return self._sun_msg
@@ -269,10 +281,26 @@ class SimContext:
         msg = self.planet_state_msgs.get(key)
         if msg is not None:
             return msg
-        payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
-        payload.PositionVector = [0.0, 0.0, 0.0]
+        cached = self._central_state_msg.get(key)
+        if cached is not None:
+            return cached
+        # The name is not decoration: Basilisk modules that resolve a
+        # body by SPICE name (eclipse refuses "unrecognized planetSpiceName"
+        # outright) read it, and an analytic Earth is still Earth.
+        name = sys.intern(key)
+        payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
+            PositionVector=[0.0, 0.0, 0.0], PlanetName=name
+        )
         static = messaging.SpicePlanetStateMsg()
+        # Both objects are parked on ctx, and this is the field law of
+        # Basilisk messaging, not belt-and-braces: a message built in
+        # Python whose proxy dies has its buffer FREED (eclipse then reads
+        # the freed name - measured as "\x0b|" where "earth" was written),
+        # and ``write()`` likewise hands out the payload's field memory.
+        # The message lives as long as the world that subscribes to it.
+        self._static_payloads.append((payload, name))
         static.write(payload)
+        self._central_state_msg[key] = static
         return static
 
     def rotating_planet_msg(self) -> Any:

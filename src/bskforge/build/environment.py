@@ -212,22 +212,43 @@ def _sw_payload(value: float) -> Any:
 # --- eclipse -----------------------------------------------------------------
 
 
-def _attach_eclipse(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
-    """Create (once) the shared eclipse module and attach this vehicle."""
+def ensure_eclipse_msg(
+    ctx: SimContext, bundle: SpacecraftBundle, params: dict[str, Any] | None = None
+) -> Any:
+    """Return this vehicle's shadow message, creating the shared module once.
+
+    A consumer that needs the planet's shadow without the scenario having
+    declared ``[environment.eclipse]`` (a power array earns nothing in the
+    dark and must be told when it is dark) calls this instead of building a
+    second shadow module: one place, one penumbra model, one set of books.
+    ``params`` apply only when this call is the module's birth; a declared
+    environment section wins, because its phase ran first.
+    """
+    key = (bundle.config.name, ECLIPSE)
+    existing = ctx.env_msgs.get(key)
+    if existing is not None:
+        return existing
     if ctx.eclipse is None:
         module = eclipse.Eclipse()
         module.ModelTag = "eclipse"
         module.sunInMsg.subscribeTo(ctx.ensure_sun_msg())
         if ctx.central_body is not None:
             module.rEqCustom = float(ctx.central_body.radEquator)
-        apply_params(module, cfg.params, f"eclipse {module.ModelTag!r}")
+        apply_params(module, params or {}, f"eclipse {module.ModelTag!r}")
         ctx.add_dyn(module)
         ctx.register_tag(module.ModelTag, module)
         ctx.eclipse = module
     index = len(ctx.eclipse.positionInMsgs)
     ctx.eclipse.addSpacecraftToModel(bundle.sc.scStateOutMsg)
     ctx.eclipse.addPlanetToModel(ctx.central_state_msg())
-    ctx.env_msgs[(bundle.config.name, ECLIPSE)] = ctx.eclipse.eclipseOutMsgs[index]
+    msg = ctx.eclipse.eclipseOutMsgs[index]
+    ctx.env_msgs[key] = msg
+    return msg
+
+
+def _attach_eclipse(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
+    """Create (once) the shared eclipse module and attach this vehicle."""
+    ensure_eclipse_msg(ctx, bundle, cfg.params)
 
 
 def _signature(cfg: Any, planet: str) -> str:

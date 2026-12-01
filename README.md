@@ -137,6 +137,45 @@ not aimed loses an enormous amount on paper. `pointing_loss` is therefore off by
 default, and `atmos_att` too — the fade near the horizon is priced once by the
 site's floor, not twice.
 
+## Power: `[spacecraft.power]`
+
+A declared power section turns the craft into a budget: one body-mounted
+array earns watts when the sun lights its normal and the planet does not
+shadow it, one battery stores joules and reports its level, and two loads
+spend — a constant housekeeping demand and, when the craft has reaction
+wheels, the wheels' own electrical cost (baseline draw plus torque against
+speed through one efficiency, regen paying back on spin-down).
+
+```toml
+[[spacecraft]]
+name = "budget"
+
+[spacecraft.power]                    # all three blocks carry defaults
+[spacecraft.power.battery]
+capacity_ws = 36000.0                 # joules; W-h math belongs in your TOML
+initial_fraction = 0.8
+
+[spacecraft.power.array]
+nHat_B = [0.0, 0.0, 1.0]              # the build normalizes it
+area_m2 = 4.0
+efficiency = 0.28
+
+[spacecraft.power.loads]
+housekeeping_w = 12.0
+wheels = true                         # each RW gains a power node
+```
+
+Two laws govern the section. **Absence:** no `[spacecraft.power]`, no
+power modules at all — not a module that does nothing, nothing — so a
+scenario that never speaks of watts keeps the graph and the trajectory
+digests it had before power existed. **Read-only:** the budget *watches*
+the mission. Nothing here caps a torque, dims a sensor or stalls a tick;
+a dead battery is a loud recorded fact, and enforcement (load shedding,
+brownout) would arrive as new schema, never smuggled in as a side effect.
+A power craft on a sun-always-up world with no eclipse section still gets
+its shadow: the array needs to know when it is dark, and the world builds
+the same shared penumbra module every other shadow consumer would share.
+
 ## The `[custom]` escape hatch
 
 Anything the domain sections do not model yet is still expressible: the

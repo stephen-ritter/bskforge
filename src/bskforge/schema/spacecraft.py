@@ -25,6 +25,7 @@ from bskforge.schema.effectors import (
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.fsw import FswSection
 from bskforge.schema.orbit import OrbitConfig
+from bskforge.schema.power import PowerSection
 from bskforge.schema.recorder import RecorderConfig
 from bskforge.schema.sensors import CssConstellationConfig, SensorConfig
 from bskforge.schema.visualization import SpacecraftViz
@@ -108,6 +109,9 @@ class SpacecraftSection(ScenarioModel):
             this craft at that site; a tie additionally says there is a
             radio path to budget, and it is the craft's antenna that makes
             the fade, so the tie lives here and not at the site.
+        power: Electrical system - battery, one array, loads. Omitted
+            means NO power modules at all: a craft that never speaks of
+            watts keeps the graph (and the digests) it had before power.
     """
 
     name: str
@@ -120,6 +124,7 @@ class SpacecraftSection(ScenarioModel):
     disturbances: list[DisturbanceConfig] = Field(default_factory=list)
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
+    power: PowerSection | None = None
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)
     viz: SpacecraftViz = Field(default_factory=SpacecraftViz)
     ground_stations: list[str] = Field(default_factory=list)
