@@ -201,14 +201,18 @@ class TestReadOnlyLaw:
             for name in lit.columns
             if any(name.startswith(field) for field in self._UNWRITTEN_AT_T0)
         ]
-        assert len(unwritten) == 6, f"expected both derivative vectors, found {unwritten}"
+        assert len(unwritten) == 6, (
+            f"expected both derivative vectors, found {unwritten}"
+        )
         compared = [name for name in lit.columns if name not in unwritten]
         assert np.array_equal(lit[compared].to_numpy(), bare[compared].to_numpy())
 
         # From the step that writes them onward, the derivatives are state like any
         # other: equal exactly, or the power section moved the craft and said it
         # did not.
-        assert np.array_equal(lit[unwritten].to_numpy()[1:], bare[unwritten].to_numpy()[1:])
+        assert np.array_equal(
+            lit[unwritten].to_numpy()[1:], bare[unwritten].to_numpy()[1:]
+        )
 
 
 class TestRefusals:

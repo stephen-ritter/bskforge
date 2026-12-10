@@ -19,8 +19,9 @@ waits for a renderer.
 """
 
 import pytest
-from bskforge.errors import BuildError
+
 from bskforge.build.viz import recording_path
+from bskforge.errors import BuildError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
 
