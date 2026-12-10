@@ -130,6 +130,7 @@ Planet shadow model: [environment.eclipse].
 | `disturbances` | array[`type` ∈ {`drag`, `gravityGradient`, `solarRadiationPressure`}] |  |  |  |
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
+| `power` | `PowerSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
 | `viz` | `SpacecraftViz` |  |  |  |
 | `ground_stations` | array[str] |  |  |  |
@@ -453,6 +454,44 @@ Planet shadow model: [environment.eclipse].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'penumbra'` |  |  |
+
+### `[spacecraft.power]`
+[spacecraft.power]: the electrical system of one craft.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `battery` | `BatteryConfig` | `{"params": {}, "capacity_ws": 36000.0, "initial_fraction": 0.8}` |  |  |
+| `array` | `ArrayConfig` | `{"params": {}, "nHat_B": [0.0, 0.0, 1.0], "area_m2": 4.0, "efficiency": 0.28}` |  |  |
+| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5}` |  |  |
+
+### `[spacecraft.power.battery]`
+The storage side: [spacecraft.power.battery].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `capacity_ws` | float | `36000.0` |  | capacity [J] |
+| `initial_fraction` | float | `0.8` |  | level at t=0 [-] |
+
+### `[spacecraft.power.array]`
+One body-mounted panel: [spacecraft.power.array].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `nHat_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
+| `area_m2` | float | `4.0` |  | panel area [m^2] |
+| `efficiency` | float | `0.28` |  | conversion efficiency [-] |
+
+### `[spacecraft.power.loads]`
+The spend side: [spacecraft.power.loads].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `housekeeping_w` | float | `12.0` |  | constant bus load [W] |
+| `wheels` | bool | `True` |  |  |
+| `wheel_base_w` | float | `5.0` |  | per-wheel baseline [W] |
+| `wheel_efficiency` | float | `0.5` |  | elec<->mech [-] |
 
 ### `[spacecraft.logging]`
 Per-message recorder switches: [spacecraft.logging].
