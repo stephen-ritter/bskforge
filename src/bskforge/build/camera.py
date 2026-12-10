@@ -6,11 +6,11 @@
 #
 #  See LICENSE for full terms.
 
-"""Camera build phase: Vizard-rendered instruments via the ``camera`` module.
+"""Camera build phase: renderer-fed instruments via the ``camera`` module.
 
 Runs after :func:`bskforge.build.viz.build_viz` (which retains the interface
-handle on the context) and registers each ``[[camera]]`` entry so Vizard
-renders into it. The ordering here is a Basilisk contract, not a style
+handle on the context) and registers each ``[[camera]]`` entry so the renderer
+produces its frames. The ordering here is a Basilisk contract, not a style
 choice: the camera parameters must be set *before* ``addCamMsgToModule``
 (that call allocates an image slot), and ``imageInMsg`` may subscribe only
 *after* it - the slot it subscribes to does not exist until then.
@@ -26,14 +26,14 @@ from bskforge.errors import BuildError
 
 
 def build_cameras(ctx: SimContext) -> None:
-    """Attach each ``[[camera]]`` entry to the Vizard interface.
+    """Attach each ``[[camera]]`` entry to the visualization interface.
 
     Args:
         ctx: Build context whose ``viz`` handle was set by the
             visualization phase.
 
     Raises:
-        BuildError: A camera is configured but no Vizard interface was
+        BuildError: A camera is configured but no visualization interface was
             built (the schema guarantees ``[visualization].enabled`` for a
             non-empty ``[[camera]]``, so this only fires when the interface
             build was skipped for another reason).
@@ -42,7 +42,7 @@ def build_cameras(ctx: SimContext) -> None:
         return
     if ctx.viz is None:
         raise BuildError(
-            "[[camera]] requires the Vizard interface; enable visualization "
+            "[[camera]] needs a renderer: enable [visualization] "
             "and ensure this Basilisk build carries vizInterface support"
         )
 
@@ -64,7 +64,7 @@ def build_cameras(ctx: SimContext) -> None:
             if cam.save_dir is not None:
                 module.saveDir = cam.save_dir
 
-        # Register with Vizard FIRST: this allocates opnavImageOutMsgs[index].
+        # Register with the interface FIRST: allocates opnavImageOutMsgs[index].
         ctx.viz.addCamMsgToModule(module.cameraConfigOutMsg)
         # NOW the slot exists; subscribe the image input to it.
         module.imageInMsg.subscribeTo(ctx.viz.opnavImageOutMsgs[index])

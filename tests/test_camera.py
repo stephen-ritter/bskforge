@@ -6,14 +6,14 @@
 #
 #  See LICENSE for full terms.
 
-"""The Vizard camera: registration order is the contract.
+"""The camera: registration order is the contract.
 
 A ``[[camera]]`` entry is only real if the module landed on a task at the
 render rate, points from the declared vehicle, and subscribed to the image
 slot its own registration allocated - the slot does not exist before
 ``addCamMsgToModule`` runs, so slot count after a build is the machine-
 checkable trace of that ordering. These tests build only: the interface
-waits for a Vizard connection at execution time, and no headless renderer
+waits for a renderer connection at execution time, and no headless renderer
 is assumed on a test box. The capture itself runs when ``BSKFORGE_VIZARD``
 names a Vizard binary, and skips honestly otherwise.
 """
@@ -40,7 +40,7 @@ def camera_scenario(*, enabled=True, store=None, **camera_cfg):
     sc1 = {
         "name": "sc1",
         # The craft must ORBIT the central body, not sit at its default
-        # (0,0,0). Vizard builds orbit lines and ground tracks for every
+        # (0,0,0). The renderer builds orbit lines and ground tracks for every
         # spacecraft at scene init; at the planet's center that geometry
         # is degenerate, scene construction throws, and the renderer
         # never sends a frame (the camera module then blocks its task
@@ -311,5 +311,5 @@ def test_build_cameras_without_interface_raises():
     config = camera_scenario(camera_id=1)
     ctx = SimContext(config)  # processes only; no viz phase ran
     assert ctx.viz is None
-    with pytest.raises(BuildError, match="Vizard interface"):
+    with pytest.raises(BuildError, match="needs a renderer"):
         build_cameras(ctx)

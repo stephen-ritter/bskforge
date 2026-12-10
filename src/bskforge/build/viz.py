@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Visualization build phase: Vizard via ``vizSupport``."""
+"""Visualization build phase: stream world state via ``vizSupport``."""
 
 from __future__ import annotations
 
@@ -51,11 +51,11 @@ def recording_path(requested: str) -> Path:
 
 
 def build_viz(ctx: SimContext) -> None:
-    """Attach the Vizard interface module when visualization is enabled.
+    """Attach the Basilisk ``vizSupport`` module when visualization is enabled.
 
     Vehicles, RW effectors and per-vehicle model-dictionary keys are passed
     as parallel lists. Live streaming additionally registers a clock-sync
-    module so Vizard pacing matches the simulated clock. The interface
+    module so the renderer's pacing matches the simulated clock. The interface
     handle is retained on the context so the camera phase (which runs
     after this one) can register instruments against it.
     """
@@ -65,7 +65,7 @@ def build_viz(ctx: SimContext) -> None:
     if not getattr(vizSupport, "vizFound", False):
         if ctx.config.camera:
             raise BuildError(
-                "[[camera]] frames are rendered by Vizard, but this "
+                "[[camera]] frames come from the renderer, but this "
                 "Basilisk build has no vizInterface support"
             )
         import warnings
@@ -91,7 +91,7 @@ def build_viz(ctx: SimContext) -> None:
         clock.accelFactor = 1.0  # real-time pacing
         ctx.add_dyn(clock)
 
-    # Vizard's patience (the ~35 s message-load timeout) must start
+    # The interface's message-load timeout (~35 s) must start
     # counting when this world starts waiting for it, not when the
     # renderer's container booted. A launcher that runs the renderer
     # beside the world gates it on this sentinel: unlink-then-write so

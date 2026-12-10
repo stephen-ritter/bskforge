@@ -527,7 +527,7 @@ Recorder settings for a single message stream.
 | `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
 
 ### `[spacecraft.viz]`
-Per-vehicle Vizard appearance hints: [spacecraft.viz].
+Per-vehicle scene appearance hints: [spacecraft.viz].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -652,7 +652,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `default_num_points` | int | `1000` |  |  |
 
 ## `[visualization]`
-[visualization]: Vizard live/replay visualization settings.
+[visualization]: stream the world to a renderer, live or recorded.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -663,7 +663,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `no_display` | bool | `False` |  |  |
 
 ## `[[camera]]`
-[[camera]]: an instrument whose image Vizard renders, not computes.
+[[camera]]: an instrument whose image the renderer produces.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |

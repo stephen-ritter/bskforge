@@ -210,7 +210,7 @@ class ScenarioConfig(ScenarioModel):
         if self.camera:
             if not self.visualization.enabled:
                 raise ValueError(
-                    "[[camera]] frames are rendered by Vizard; add a "
+                    "[[camera]] frames come from the renderer; add a "
                     "[visualization] section with enabled = true"
                 )
             cam_ids = [cam.camera_id for cam in self.camera]

@@ -6,7 +6,12 @@
 #
 #  See LICENSE for full terms.
 
-"""Visualization models: ``[visualization]`` (Vizard) and ``[[camera]]``."""
+"""Visualization models: ``[visualization]`` and ``[[camera]]``.
+
+"the renderer" is the separate program that consumes the Basilisk
+``vizInterface`` stream and returns camera frames; Basilisk itself only
+streams state and receives images.
+"""
 
 from __future__ import annotations
 
@@ -19,12 +24,12 @@ from bskforge.schema.base import ScenarioModel
 
 
 class VisualizationSection(ScenarioModel):
-    """``[visualization]``: Vizard live/replay visualization settings.
+    """``[visualization]``: stream the world to a renderer, live or recorded.
 
     Attributes:
         enabled: Attach the Basilisk ``vizInterface`` module.
         live_stream: Stream state in real time (adds a clock-sync module).
-        broadcast_stream: Broadcast messages for listener Vizard instances.
+        broadcast_stream: Broadcast messages for listening renderers.
         save_file: Record the scene stream to this file instead of only
             streaming it, so the flight can be replayed later without the
             world. A name ending in ``.bin`` is written exactly there; any
@@ -32,7 +37,7 @@ class VisualizationSection(ScenarioModel):
             ``<dir>/_VizFiles/<stem>_UnityViz.bin``. Either way the directory
             is created at build time - the module itself opens the path,
             logs an error and carries on with no recording when it cannot.
-        no_display: Run Vizard headless (performance / CI capture).
+        no_display: Run without a display window (headless: CI capture).
     """
 
     enabled: bool = False
@@ -43,10 +48,10 @@ class VisualizationSection(ScenarioModel):
 
 
 class CameraSection(ScenarioModel):
-    """``[[camera]]``: an instrument whose image Vizard renders, not computes.
+    """``[[camera]]``: an instrument whose image the renderer produces.
 
-    The Basilisk ``camera`` module receives frames back from Vizard over
-    the interface channel and lands them on its ``opnavImageOutMsg``.
+    The Basilisk ``camera`` module receives frames back over the interface
+    channel and lands them on its ``opnavImageOutMsg``.
     The wiring order is Basilisk's contract, not a preference: parameters
     must be set before the interface registers the camera, and
     ``imageInMsg`` may subscribe only after registration - the image slot
@@ -54,13 +59,13 @@ class CameraSection(ScenarioModel):
 
     Attributes:
         parent: ModelTag of the spacecraft the camera is mounted on.
-        camera_id: Vizard's identifier for this instrument.
+        camera_id: The renderer's identifier for this instrument.
         render_rate: Seconds between rendered frames.
         sigma_CB: Camera frame C pointing relative to body B, as MRP.
         camera_pos_B: Camera origin in the body frame [m].
         resolution: Rendered image size (width, height) [px].
         field_of_view: Full field of view [rad].
-        sky_box: Vizard skybox name.
+        sky_box: Skybox name for the rendered scene.
         save_images: Write every received frame to disk as PNG.
         save_dir: Saved-image filename prefix (the directory must exist).
         record_rate: The store outlet's cadence door - save one of every
@@ -106,10 +111,10 @@ class CameraSection(ScenarioModel):
 
 
 class SpacecraftViz(ScenarioModel):
-    """Per-vehicle Vizard appearance hints: ``[spacecraft.viz]``.
+    """Per-vehicle scene appearance hints: ``[spacecraft.viz]``.
 
     Attributes:
-        model_key: Vizard model-dictionary key for this vehicle.
+        model_key: Model-dictionary key for this vehicle.
     """
 
     model_key: str | None = None

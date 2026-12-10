@@ -100,7 +100,7 @@ class SpacecraftSection(ScenarioModel):
         fsw: Flight-software stack.
         environment: Per-vehicle override of the global ``[environment]``.
         logging: Recorder switches for this vehicle.
-        viz: Per-vehicle Vizard hints.
+        viz: Per-vehicle scene appearance hints.
         ground_stations: Names of ``[[ground_station]]`` entries this
             vehicle can contact; empty means the vehicle references no
             site. A reference names a site the world computes access for.

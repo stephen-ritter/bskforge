@@ -41,8 +41,8 @@ class GravityBody(PassthroughModel):
             creates a body from an explicit gravitational parameter.
         central: Mark as the central body of the scenario.
         mu: Gravitational parameter for custom bodies.
-        radius: Equatorial radius for custom bodies (Vizard model scaling).
-        model_dictionary_key: Vizard model-dictionary key for this body.
+        radius: Equatorial radius for custom bodies (model scaling).
+        model_dictionary_key: Model-dictionary key for this body.
         grav_order: Spherical-harmonics truncation order; unset keeps the
             point-mass model.
         grav_file: Basilisk support-data grav-file key (e.g. ``"GGM03S"``,
