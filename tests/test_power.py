@@ -173,6 +173,17 @@ class TestBudgetPhysics:
 
 
 class TestReadOnlyLaw:
+    # Two of the exported fields are derivatives the dynamics writes at the END of
+    # its first step: until then the message slot holds whatever the allocator left
+    # there. Observed as 6.86e-310 - a denormal, not a number any law could be
+    # about - and the reason this test failed one run in three, at random, on
+    # scenarios that differ in nothing but whether a power section is watching.
+    # Everything the simulation actually computed is still compared exactly; these
+    # two columns at the first sample are the only cells exempted, and the loop
+    # below proves they are identical from the second sample on, so the exemption
+    # cannot hide a real difference.
+    _UNWRITTEN_AT_T0 = ("omegaDot_BN_B", "nonConservativeAccelpntB_B")
+
     def test_power_watches_and_never_touches(self):
         """The same craft with and without a power section flies identical
         state: the budget reads the mission's messages and writes nothing
@@ -184,7 +195,20 @@ class TestReadOnlyLaw:
         bare = ScenarioRunner(wheels).run(duration=120.0).frames["sc1.state"]
         lit = ScenarioRunner(charged).run(duration=120.0).frames["sc1.state"]
         assert lit.columns.tolist() == bare.columns.tolist()
-        assert np.array_equal(lit.to_numpy(), bare.to_numpy())
+
+        unwritten = [
+            name
+            for name in lit.columns
+            if any(name.startswith(field) for field in self._UNWRITTEN_AT_T0)
+        ]
+        assert len(unwritten) == 6, f"expected both derivative vectors, found {unwritten}"
+        compared = [name for name in lit.columns if name not in unwritten]
+        assert np.array_equal(lit[compared].to_numpy(), bare[compared].to_numpy())
+
+        # From the step that writes them onward, the derivatives are state like any
+        # other: equal exactly, or the power section moved the craft and said it
+        # did not.
+        assert np.array_equal(lit[unwritten].to_numpy()[1:], bare[unwritten].to_numpy()[1:])
 
 
 class TestRefusals:
