@@ -25,7 +25,13 @@ class VisualizationSection(ScenarioModel):
         enabled: Attach the Basilisk ``vizInterface`` module.
         live_stream: Stream state in real time (adds a clock-sync module).
         broadcast_stream: Broadcast messages for listener Vizard instances.
-        save_file: Write a Vizard replay data file at this path.
+        save_file: Record the scene stream to this file instead of only
+            streaming it, so the flight can be replayed later without the
+            world. A name ending in ``.bin`` is written exactly there; any
+            other name follows Basilisk and becomes
+            ``<dir>/_VizFiles/<stem>_UnityViz.bin``. Either way the directory
+            is created at build time - the module itself opens the path,
+            logs an error and carries on with no recording when it cannot.
         no_display: Run Vizard headless (performance / CI capture).
     """
 

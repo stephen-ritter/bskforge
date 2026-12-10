@@ -20,6 +20,36 @@ from bskforge.build.context import DYN_TASK, SimContext
 from bskforge.errors import BuildError
 
 
+def recording_path(requested: str) -> Path:
+    """Where the scene stream will land, with a directory able to hold it.
+
+    ``vizSupport`` takes one string and turns it into a file two different ways:
+    a name ending in ``.bin`` is used exactly as given, while any other name is
+    rewritten to ``<dir>/_VizFiles/<stem>_UnityViz.bin``. Neither branch makes
+    the directory it writes into. ``vizInterface`` opens the path, and on failure
+    logs ``Unable to open file`` at BSK_ERROR and carries on - so a scenario that
+    named a directory that does not exist runs its whole duration and leaves no
+    recording, with one line in a log nobody reads as the only trace.
+
+    Resolving here means the path a scenario asked for is the path that appears,
+    and a path that cannot hold it fails during the build, where the message says
+    what to change.
+    """
+    given = Path(requested)
+    if given.suffix.lower() == ".bin":
+        target = given
+    else:
+        home = given.parent if str(given.parent) not in ("", ".") else Path(".")
+        target = home / "_VizFiles" / f"{given.stem}_UnityViz.bin"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise BuildError(
+            f"cannot create the directory for the scene recording {target}: {exc}"
+        ) from exc
+    return target
+
+
 def build_viz(ctx: SimContext) -> None:
     """Attach the Vizard interface module when visualization is enabled.
 
@@ -54,7 +84,7 @@ def build_viz(ctx: SimContext) -> None:
         "noDisplay": viz_cfg.no_display,
     }
     if viz_cfg.save_file is not None:
-        kwargs["saveFile"] = viz_cfg.save_file
+        kwargs["saveFile"] = str(recording_path(viz_cfg.save_file))
 
     if viz_cfg.live_stream:
         clock = simSynch.ClockSynch()
