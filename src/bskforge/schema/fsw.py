@@ -425,6 +425,42 @@ class RwNullSpaceDesat(PassthroughModel):
 DesaturationConfig = Annotated[RwNullSpaceDesat, Field(discriminator="type")]
 
 
+class PointingDeadbandConfig(PassthroughModel):
+    """``[spacecraft.fsw.deadband]``: pointing that need not fire an effector.
+
+    Two thresholds each for the scalar attitude error and the rate error.
+    Inside the outer pair the law may switch off; inside the inner pair it
+    switches off and stays off until the outer pair is crossed again. The
+    pair is the point: a single threshold makes a vehicle parked near the
+    limit chatter its wheels instead of holding.
+
+    Attributes:
+        inner_att_deg: Scalar attitude error below which control is off.
+        outer_att_deg: Scalar attitude error above which control is on.
+        inner_rate_dps: Scalar rate error below which control is off.
+        outer_rate_dps: Scalar rate error above which control is on.
+    """
+
+    inner_att_deg: float = Field(gt=0, description="inner attitude bound [deg]")
+    outer_att_deg: float = Field(gt=0, description="outer attitude bound [deg]")
+    inner_rate_dps: float = Field(gt=0, description="inner rate bound [deg/s]")
+    outer_rate_dps: float = Field(gt=0, description="outer rate bound [deg/s]")
+
+    @model_validator(mode="after")
+    def _inner_inside_outer(self) -> PointingDeadbandConfig:
+        """Refuse thresholds with no band for the hysteresis to live in."""
+        for label, inner, outer in (
+            ("attitude", self.inner_att_deg, self.outer_att_deg),
+            ("rate", self.inner_rate_dps, self.outer_rate_dps),
+        ):
+            if inner > outer:
+                raise ValueError(
+                    f"deadband: inner {label} bound {inner:g} is outside the "
+                    f"outer {label} bound {outer:g}"
+                )
+        return self
+
+
 class FswSection(PassthroughModel):
     """``[spacecraft.fsw]``: the per-vehicle flight-software stack.
 
@@ -432,6 +468,7 @@ class FswSection(PassthroughModel):
         guidance: Attitude reference generator.
         estimator: Navigation/attitude estimate feeding the control law.
         control: Attitude control law producing a commanded body torque.
+        deadband: Two-level pointing deadband in front of the control law.
         allocation: Maps the commanded torque onto effector device commands.
         momentum_management: Reaction-wheel momentum dumping through
             thrusters or MTBs.
@@ -441,6 +478,17 @@ class FswSection(PassthroughModel):
     guidance: GuidanceConfig | None = None
     estimator: EstimatorConfig | None = None
     control: ControlConfig | None = None
+    deadband: PointingDeadbandConfig | None = None
     allocation: AllocationConfig | None = None
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
+
+    @model_validator(mode="after")
+    def _deadband_needs_a_law(self) -> FswSection:
+        """Refuse a deadband with nothing to switch off."""
+        if self.deadband is not None and self.control is None:
+            raise ValueError(
+                "deadband: a pointing deadband gates a control law, so "
+                "declare [spacecraft.fsw.control] as well"
+            )
+        return self

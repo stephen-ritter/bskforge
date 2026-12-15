@@ -463,9 +463,21 @@ Torque arriving in pulses: type = "torquePulse".
 | `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `simpleNav`, `sunlineSuKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
+| `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
+
+### `[spacecraft.fsw.deadband]`
+[spacecraft.fsw.deadband]: pointing that need not fire an effector.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `inner_att_deg` | float |  | ✅ | inner attitude bound [deg] |
+| `outer_att_deg` | float |  | ✅ | outer attitude bound [deg] |
+| `inner_rate_dps` | float |  | ✅ | inner rate bound [deg/s] |
+| `outer_rate_dps` | float |  | ✅ | outer rate bound [deg/s] |
 
 ### `[spacecraft.environment]`
 [environment]: environment models applied to every vehicle.

@@ -30,6 +30,7 @@ from Basilisk.fswAlgorithms import (
     rateServoFullNonlinear,
     rwMotorTorque,
     rwNullSpace,
+    simpleDeadband,
     sunlineEphem,
     sunlineSuKF,
     sunSafePoint,
@@ -58,6 +59,7 @@ from bskforge.schema.fsw import (
     FswSection,
     InertialUkfEstimator,
     MomentumManagementConfig,
+    PointingDeadbandConfig,
     SunlineSuKFEstimator,
     ThrusterTorqueAllocation,
 )
@@ -92,6 +94,8 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             err_msg = ref_msg
         else:
             err_msg = _build_tracking_error(ctx, bundle, nav_msg, ref_msg)
+        if cfg.deadband is not None:
+            err_msg = _build_deadband(ctx, bundle, cfg.deadband, err_msg)
         ctrl = _build_control(ctx, bundle, cfg.control, err_msg)
         bundle.fsw["control"] = ctrl
         if cfg.allocation is None:
@@ -679,6 +683,24 @@ def _build_tracking_error(
     ctx.register_tag(err.ModelTag, err)
     bundle.fsw["tracking_error"] = err
     return err.attGuidOutMsg
+
+
+def _build_deadband(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: PointingDeadbandConfig, err_msg: Any
+) -> Any:
+    """Zero the tracked error inside the band, so the law commands nothing."""
+    deadband = simpleDeadband.simpleDeadband()
+    deadband.ModelTag = f"{bundle.config.name}_deadband"
+    deadband.innerAttThresh = float(np.radians(cfg.inner_att_deg))
+    deadband.outerAttThresh = float(np.radians(cfg.outer_att_deg))
+    deadband.innerRateThresh = float(np.radians(cfg.inner_rate_dps))
+    deadband.outerRateThresh = float(np.radians(cfg.outer_rate_dps))
+    deadband.guidInMsg.subscribeTo(err_msg)
+    apply_params(deadband, cfg.params, f"deadband {deadband.ModelTag!r}")
+    ctx.add_fsw(deadband)
+    ctx.register_tag(deadband.ModelTag, deadband)
+    bundle.fsw["deadband"] = deadband
+    return deadband.attGuidOutMsg
 
 
 def _build_control(
