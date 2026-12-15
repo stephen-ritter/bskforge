@@ -16,6 +16,7 @@ from bskforge.build import camera, custom, environment, power, recorders, therma
 from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.context import SimContext
 from bskforge.build.disturbances import build_disturbances
+from bskforge.build.downlink import build_downlinks
 from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
@@ -40,7 +41,8 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     Phases, in order: custom tasks → world → spacecraft → environment →
     disturbances → effectors → sensors → FSW → custom modules → custom
     connections → formations → comm links → ground stations → station links
-    → power → thermal → recorders → custom events → visualization → cameras. A
+    → downlinks → power → thermal → recorders → custom events → visualization →
+    cameras. A
     station is built before any tie to it, so a site has one module in the
     graph; power and thermal ride after every module they read (hub state,
     wheels, the shadow) and before the recorders that sample them.
@@ -92,6 +94,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_comm_links(ctx)
     build_ground_stations(ctx)
     build_station_links(ctx)
+    build_downlinks(ctx)
     power.build_power(ctx)
     thermal.build_thermal(ctx)
     recorders.build_recorders(ctx)

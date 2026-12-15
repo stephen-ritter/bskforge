@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[custom]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]` and `[[store]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[custom]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]` and `[[downlinks]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[visualization]` | `VisualizationSection` |  |
 | `[camera]` | array[table] |  |
 | `[store]` | array[table] |  |
+| `[downlinks]` | array[table] |  |
 | `[custom]` | `CustomSection` |  |
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
 
@@ -803,6 +804,21 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `payload` | str | `'cam'` |  |  |
 | `capacity_bytes` | int |  | ✅ | Recorder capacity [bytes]; 0 stores nothing |
 | `capacity_files` | int |  | ✅ | Files the store holds before the oldest makes room |
+
+## `[[downlinks]]`
+One data path leaving a vehicle: [[downlinks]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `parent` | str |  | ✅ |  |
+| `station` | str |  | ✅ |  |
+| `bits_available` | float |  | ✅ | queued data at t=0 [bits] |
+| `bit_rate_request` | float |  | ✅ | bitRateRequest [bit/s] |
+| `packet_size_bits` | float | `256.0` |  | packetSizeBits [bit] |
+| `max_retransmissions` | int | `10` |  | attempts per packet |
+| `remove_on` | ``attempted` / `delivered`` | `'attempted'` |  |  |
+| `rng_seed` | int / `null` | `None` |  |  |
 
 ## `[custom]`
 [custom]: direct Basilisk graph primitives.

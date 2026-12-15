@@ -22,6 +22,7 @@ from bskforge.schema.comm import (
     site_antenna_tag,
 )
 from bskforge.schema.custom import CustomSection
+from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
 from bskforge.schema.ground import GroundStationEntry
@@ -40,7 +41,8 @@ class ScenarioConfig(ScenarioModel):
     Top-level tables: ``[simulation]``, ``[world]``, ``[environment]``,
     ``[[spacecraft]]`` (repeatable), ``[[ground_station]]`` (repeatable),
     ``[logging]``, ``[visualization]``, ``[[camera]]`` (repeatable),
-    ``[[store]]`` (repeatable). A scenario may inherit defaults from
+    ``[[store]]`` (repeatable), ``[[downlinks]]`` (repeatable). A scenario
+    may inherit defaults from
     another file via ``extends = "base.toml"`` (resolved by
     :mod:`bskforge.loader`).
     """
@@ -56,6 +58,7 @@ class ScenarioConfig(ScenarioModel):
     visualization: VisualizationSection = Field(default_factory=VisualizationSection)
     camera: list[CameraSection] = Field(default_factory=list)
     store: list[StoreSection] = Field(default_factory=list)
+    downlinks: list[DownlinkConfig] = Field(default_factory=list)
     custom: CustomSection = Field(default_factory=CustomSection)
     monte_carlo: MonteCarloSection | None = None
 
@@ -205,6 +208,29 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"store {store.payload!r}: parent {store.parent!r} "
                     "is not a [[spacecraft]] name"
+                )
+        ties = {
+            (link.station, craft.name)
+            for craft in self.spacecraft
+            for link in craft.link
+        }
+        downlink_names = [downlink.name for downlink in self.downlinks]
+        if len(downlink_names) != len(set(downlink_names)):
+            dupes = {n for n in downlink_names if downlink_names.count(n) > 1}
+            raise ValueError(
+                "duplicate [[downlinks]] names: " + ", ".join(sorted(dupes))
+            )
+        for downlink in self.downlinks:
+            if downlink.parent not in names:
+                raise ValueError(
+                    f"downlink {downlink.name!r}: parent {downlink.parent!r} "
+                    "is not a [[spacecraft]] name"
+                )
+            if (downlink.station, downlink.parent) not in ties:
+                raise ValueError(
+                    f"downlink {downlink.name!r}: {downlink.parent!r} ties to "
+                    f"no site named {downlink.station!r}; a downlink is "
+                    "traffic on a radio path, so add [[spacecraft.link]]"
                 )
         store_parents = {store.parent for store in self.store}
         if self.camera:
