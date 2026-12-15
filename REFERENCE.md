@@ -131,6 +131,7 @@ Planet shadow model: [environment.eclipse].
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
+| `thermal` | `ThermalSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
 | `viz` | `SpacecraftViz` |  |  |  |
 | `ground_stations` | array[str] |  |  |  |
@@ -538,6 +539,62 @@ The spend side: [spacecraft.power.loads].
 | `wheels` | bool | `True` |  |  |
 | `wheel_base_w` | float | `5.0` |  | per-wheel baseline [W] |
 | `wheel_efficiency` | float | `0.5` |  | elec<->mech [-] |
+
+### `[spacecraft.thermal]`
+[spacecraft.thermal]: what gets hot and what reports it.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `sensors` | array[table] |  |  |  |
+| `motors` | array[table] |  |  |  |
+| `gauges` | array[table] |  |  |  |
+
+### `[[spacecraft.thermal.sensors]]`
+A body-mounted thermal node: [[spacecraft.thermal.sensors]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `initial_temperature_K` | float | `293.15` |  | T_0 [K] |
+| `mass_kg` | float | `0.5` |  | sensorMass [kg] |
+| `specific_heat` | float | `900.0` |  | sensorSpecificHeat [J/kg/K] |
+| `area_m2` | float | `0.04` |  | sensorArea [m^2] |
+| `emissivity` | float | `0.9` |  | sensorEmissivity [-] |
+| `absorptivity` | float | `0.4` |  | sensorAbsorptivity [-] |
+| `normal_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+| `dissipated_power_W` | float | `0.0` |  | sensorPowerDraw [W] |
+
+### `[[spacecraft.thermal.motors]]`
+One wheel's motor heat: [[spacecraft.thermal.motors]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `wheel` | str |  | ✅ |  |
+| `ambient_temperature_K` | float | `293.15` |  | ambientTemperature [K] |
+| `ambient_thermal_resistance_K_per_W` | float | `8.0` |  | ambientThermalResistance [K/W] |
+| `heat_capacity_J_per_K` | float | `20.0` |  | motorHeatCapacity [J/K] |
+| `efficiency` | float | `0.75` |  | efficiency [-] |
+| `initial_temperature_K` | float | `293.15` |  |  |
+
+### `[[spacecraft.thermal.gauges]]`
+A thermometer reporting one node: [[spacecraft.thermal.gauges]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `reads` | str |  | ✅ |  |
+| `noise_sigma_K` | float / `null` | `None` |  |  |
+| `correlation_time_s` | float / `null` | `None` |  |  |
+| `bias_K` | float | `0.0` |  | senBias [K] |
+| `walk_limit_K` | float / `null` | `None` |  | walkBounds [K] |
+| `fault_state` | str | `'nominal'` |  |  |
+| `stuck_value_K` | float / `null` | `None` |  |  |
+| `spike_probability` | float / `null` | `None` |  |  |
+| `spike_amount` | float / `null` | `None` |  |  |
+| `rng_seed` | int / `null` | `None` |  |  |
 
 ### `[spacecraft.logging]`
 Per-message recorder switches: [spacecraft.logging].
