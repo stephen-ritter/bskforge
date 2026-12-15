@@ -267,8 +267,66 @@ class SolarRadiationPressureDisturbance(PassthroughModel):
         return self
 
 
+class ExternalTorqueDisturbance(PassthroughModel):
+    """A push with no actuator behind it: ``type = "externalTorque"``.
+
+    Attributes:
+        name: Disturbance ModelTag; unique within the vehicle.
+        torque_B: Body-frame torque about the center of mass [N*m].
+        force_B: Body-frame force at the center of mass [N].
+    """
+
+    type: Literal["externalTorque"] = "externalTorque"
+    name: str = "externalTorque"
+    torque_B: Vec3 = [0.0, 0.0, 0.0]
+    force_B: Vec3 | None = Field(None, description="External force [N]")
+
+    @model_validator(mode="after")
+    def _check_push(self) -> ExternalTorqueDisturbance:
+        if not any(self.torque_B) and self.force_B is None:
+            raise ValueError(
+                "externalTorque needs torque_B or force_B; a disturbance that "
+                "pushes with nothing is a module that does nothing"
+            )
+        return self
+
+
+class TorquePulseDisturbance(PassthroughModel):
+    """Torque arriving in pulses: ``type = "torquePulse"``.
+
+    The amplitude holds for ``on_ticks`` intervals, then the same
+    amplitude reversed for ``on_ticks`` more, then rests for
+    ``off_ticks``: a cycle that hands the vehicle momentum and takes it
+    back, which is what a repeated deployment slap does.
+
+    Attributes:
+        name: Disturbance ModelTag; unique within the vehicle.
+        amplitude_B: Torque during the pulse, body frame [N*m].
+        interval_s: Length of one tick ``pulseInterval`` [s].
+        on_ticks: Ticks the torque holds each way ``countOnPulse``.
+        off_ticks: Ticks of rest between cycles ``countOff``.
+    """
+
+    type: Literal["torquePulse"] = "torquePulse"
+    name: str = "torquePulse"
+    amplitude_B: Vec3 = [0.0, 0.0, 0.0]
+    interval_s: float = Field(1.0, gt=0, description="pulseInterval [s]")
+    on_ticks: int = Field(1, ge=1, description="countOnPulse [ticks]")
+    off_ticks: int = Field(0, ge=0, description="countOff [ticks]")
+
+    @model_validator(mode="after")
+    def _check_amplitude(self) -> TorquePulseDisturbance:
+        if not any(self.amplitude_B):
+            raise ValueError("torquePulse needs a non-zero amplitude_B")
+        return self
+
+
 DisturbanceConfig = Annotated[
-    GravityGradientDisturbance | DragDisturbance | SolarRadiationPressureDisturbance,
+    GravityGradientDisturbance
+    | DragDisturbance
+    | SolarRadiationPressureDisturbance
+    | ExternalTorqueDisturbance
+    | TorquePulseDisturbance,
     Field(discriminator="type"),
 ]
 """Discriminated disturbance union for ``[[spacecraft.disturbances]]``."""

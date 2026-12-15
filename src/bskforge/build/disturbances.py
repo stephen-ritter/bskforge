@@ -13,8 +13,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from Basilisk.simulation import (
+    ExtPulsedTorque,
     GravityGradientEffector,
     dragDynamicEffector,
+    extForceTorque,
     facetDragDynamicEffector,
     facetSRPDynamicEffector,
     radiationPressure,
@@ -26,8 +28,10 @@ from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.effectors import (
     DragDisturbance,
+    ExternalTorqueDisturbance,
     GravityGradientDisturbance,
     SolarRadiationPressureDisturbance,
+    TorquePulseDisturbance,
 )
 
 DISTURBANCE_BUILDERS: dict[str, Callable[..., None]] = {}
@@ -126,6 +130,39 @@ def _build_srp(
 
 
 _IDENTITY_DCM = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+
+@disturbance_builder("externalTorque")
+def _build_external_torque(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: ExternalTorqueDisturbance
+) -> None:
+    """Attach a constant force and torque that no actuator commanded."""
+    effector = extForceTorque.ExtForceTorque()
+    effector.ModelTag = f"{bundle.config.name}_{cfg.name}"
+    effector.extTorquePntB_B = list(cfg.torque_B)
+    if cfg.force_B is not None:
+        effector.extForce_B = list(cfg.force_B)
+    apply_params(effector, cfg.params, f"disturbance {effector.ModelTag!r}")
+    bundle.sc.addDynamicEffector(effector)
+    ctx.add_dyn(effector)
+    ctx.register_tag(effector.ModelTag, effector)
+
+
+@disturbance_builder("torquePulse")
+def _build_torque_pulse(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: TorquePulseDisturbance
+) -> None:
+    """Attach a bipolar torque pulse train."""
+    effector = ExtPulsedTorque.ExtPulsedTorque()
+    effector.ModelTag = f"{bundle.config.name}_{cfg.name}"
+    effector.pulsedTorqueExternalPntB_B = list(cfg.amplitude_B)
+    effector.pulseInterval = cfg.interval_s
+    effector.countOnPulse = int(cfg.on_ticks)
+    effector.countOff = int(cfg.off_ticks)
+    apply_params(effector, cfg.params, f"disturbance {effector.ModelTag!r}")
+    bundle.sc.addDynamicEffector(effector)
+    ctx.add_dyn(effector)
+    ctx.register_tag(effector.ModelTag, effector)
 
 
 def build_disturbances(ctx: SimContext, bundle: SpacecraftBundle) -> None:

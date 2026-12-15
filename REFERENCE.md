@@ -127,7 +127,7 @@ Planet shadow model: [environment.eclipse].
 | `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `starTracker`}] |  |  |  |
 | `css_constellations` | array[table] |  |  |  |
 | `effectors` | array[`type` ∈ {`mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
-| `disturbances` | array[`type` ∈ {`drag`, `gravityGradient`, `solarRadiationPressure`}] |  |  |  |
+| `disturbances` | array[`type` ∈ {`drag`, `externalTorque`, `gravityGradient`, `solarRadiationPressure`, `torquePulse`}] |  |  |  |
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
@@ -427,6 +427,30 @@ One facet of a faceted SRP geometry.
 | `location_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `diffuse_coeff` | float | `0.2` |  |  |
 | `specular_coeff` | float | `0.5` |  |  |
+
+### `[[spacecraft.disturbances]]` — `externalTorque`
+A push with no actuator behind it: type = "externalTorque".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'externalTorque'` |  |  |
+| `name` | str | `'externalTorque'` |  |  |
+| `torque_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `force_B` | array[float] / `null` | `None` |  | External force [N] |
+
+### `[[spacecraft.disturbances]]` — `torquePulse`
+Torque arriving in pulses: type = "torquePulse".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'torquePulse'` |  |  |
+| `name` | str | `'torquePulse'` |  |  |
+| `amplitude_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `interval_s` | float | `1.0` |  | pulseInterval [s] |
+| `on_ticks` | int | `1` |  | countOnPulse [ticks] |
+| `off_ticks` | int | `0` |  | countOff [ticks] |
 
 ### `[spacecraft.fsw]`
 [spacecraft.fsw]: the per-vehicle flight-software stack.
