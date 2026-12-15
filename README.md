@@ -137,6 +137,18 @@ not aimed loses an enormous amount on paper. `pointing_loss` is therefore off by
 default, and `atmos_att` too — the fade near the horizon is priced once by the
 site's floor, not twice.
 
+A `[[downlinks]]` drain is a consumer of the horizon, not of CNR.
+`DownlinkHandling` reads only a link budget, and a link budget prices the
+distance between two antennas and not the planet standing between them, so the
+builder watches the site's `hasAccess` verdict and holds the drain's
+`bitRateRequest` at zero while the site sits below its `min_elevation` — the
+module's own idle, which reports `linkActive = 0` and removes nothing. The gate
+is on the drain because that is the module Basilisk gives no visibility input
+to; the budget keeps publishing the path it was given, so a quiet ledger next to
+a strong CNR reads as what it is: a site that cannot hear the craft. The gate is
+a Basilisk event, so it runs under `ExecuteSimulation()` — a hand-driven loop of
+`SingleStepProcesses()` checks no events and reports a permanently silent drain.
+
 ## Power: `[spacecraft.power]`
 
 A declared power section turns the craft into a budget: one body-mounted

@@ -18,11 +18,21 @@ assuming it all did is not.
 
 Absence law: no ``[[downlinks]]``, no module. A scenario that never speaks of
 bits keeps the dynamics task it had before downlinks existed.
+
+The site's horizon rules the traffic. ``LinkBudget`` prices the distance between
+two antennas and knows nothing of the planet between them, so the builder holds
+the drain's ``bitRateRequest`` at zero while the site's ``GroundLocation``
+verdict says the vehicle is below the horizon. Zero is the module's own idle -
+it reports ``linkActive = 0`` and removes nothing - so gating needs no extra
+module, and the budget keeps reporting the path it was given.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 from Basilisk.simulation import downlinkHandling, simpleStorageUnit
+from Basilisk.utilities import macros
 
 from bskforge.build.context import SimContext
 from bskforge.errors import BuildError
@@ -73,7 +83,55 @@ def _build_one(ctx: SimContext, cfg: DownlinkConfig) -> None:
     ctx.register_tag(queue.ModelTag, queue)
     ctx.add_dyn(drain)
     ctx.register_tag(drain.ModelTag, drain)
+    _horizon_gate(ctx, cfg, drain)
     ctx.add_scenario_recorder(f"{cfg.parent}.{cfg.name}", drain.downlinkOutMsg)
+
+
+def _horizon_gate(
+    ctx: SimContext,
+    cfg: DownlinkConfig,
+    drain: downlinkHandling.DownlinkHandling,
+) -> None:
+    """Hold the drain idle while the declared site cannot see the declaring vehicle.
+
+    The gate watches the ``GroundLocation`` access verdict for this pair and mirrors it
+    onto the module's ``bitRateRequest``: the declared rate while the site is up, zero
+    while it is not. It is watched rather than wired because ``DownlinkHandling`` reads
+    only a link budget, and a link budget has no horizon; a Basilisk event is the one
+    supported way to read one module's state and set another's between steps.
+    """
+    access = ctx.ground_access_msgs.get((cfg.station, cfg.parent))
+    if access is None:
+        raise BuildError(
+            f"downlink {cfg.name!r}: site {cfg.station!r} publishes no access "
+            f"verdict for {cfg.parent!r}; the ground phase builds verdicts "
+            "before ties are wired"
+        )
+    name = f"{cfg.parent}_{cfg.name}_horizon"
+    declared = float(cfg.bit_rate_request)
+    read_access = access.addSubscriber()
+    open_now = False
+
+    def verdict_changed(_sim: Any) -> bool:
+        """True while the drain's state disagrees with the site's verdict."""
+        return bool(read_access().hasAccess) != open_now
+
+    def match_verdict(_sim: Any) -> None:
+        """Put the drain's rate in agreement with the verdict, and keep watching."""
+        nonlocal open_now
+        open_now = bool(read_access().hasAccess)
+        drain.setBitRateRequest(declared if open_now else 0.0)
+        ctx.sim.setEventActivity(name, True)
+
+    drain.setBitRateRequest(0.0)
+    ctx.sim.createNewEvent(
+        name,
+        macros.sec2nano(float(ctx.config.simulation.dt.dynamics)),
+        eventActive=True,
+        conditionFunction=verdict_changed,
+        actionFunction=match_verdict,
+        exactRateMatch=False,
+    )
 
 
 __all__ = ["build_downlinks"]

@@ -21,6 +21,11 @@ versus delivered. The declared seed matters here for the same reason it
 matters on an instrument: packet loss is drawn at random, and two links
 sharing a seed lose packets in step.
 
+The site's horizon rules the path. Basilisk's link budget prices the distance
+between two antennas and not the planet between them, so the builder holds the
+requested rate at zero while the site's own verdict says the vehicle is below
+its elevation floor.
+
 Omitted means no module: a scenario that never speaks of bits keeps the
 graph and the digests it had before downlinks existed.
 """
