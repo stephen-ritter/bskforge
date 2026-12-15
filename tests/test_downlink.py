@@ -24,6 +24,7 @@ import pytest
 from bskforge.errors import ConfigError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner, ScenarioRunResult
+from bskforge.stepping import step_processes
 
 
 def document(
@@ -253,6 +254,24 @@ class TestHorizonGate:
         assert lit == pytest.approx(5.0e6), "the site in view was gated"
         assert dark == pytest.approx(0.0), "a dark site took its neighbour's traffic"
         assert row(frames["a.late"], "availableDataBits")[-1] == pytest.approx(5.0e6)
+
+    def test_a_rig_that_scans_the_plant_itself_gates_too(self):
+        """Events ride on a hand-stepped scan, so a lockstep harness is not exempt."""
+        doc = document([queued_science()], site_long=30.0)
+        doc["simulation"]["dt"] = {"dynamics": 0.5}
+        context = ScenarioRunner(validate_scenario(doc)).build().context
+        drain = context.modules_by_tag["a_science"]
+        read = drain.downlinkOutMsg.addSubscriber()
+        context.sim.InitializeSimulation()
+        for scan in range(1, 601):
+            step_processes(context.sim)
+            if scan == 300:
+                assert drain.getBitRateRequest() == pytest.approx(0.0), (
+                    "open while dark"
+                )
+                assert read().cumulativeDeliveredBits == pytest.approx(0.0)
+        assert drain.getBitRateRequest() == pytest.approx(2.0e6), "never opened"
+        assert read().cumulativeDeliveredBits == pytest.approx(5.0e6)
 
 
 class TestByteLedger:

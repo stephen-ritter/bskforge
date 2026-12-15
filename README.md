@@ -146,8 +146,12 @@ module's own idle, which reports `linkActive = 0` and removes nothing. The gate
 is on the drain because that is the module Basilisk gives no visibility input
 to; the budget keeps publishing the path it was given, so a quiet ledger next to
 a strong CNR reads as what it is: a site that cannot hear the craft. The gate is
-a Basilisk event, so it runs under `ExecuteSimulation()` — a hand-driven loop of
-`SingleStepProcesses()` checks no events and reports a permanently silent drain.
+a Basilisk event, and Basilisk checks events only inside `ExecuteSimulation()` —
+`ScenarioRunner.run()` calls it, and a harness that drives the plant itself uses
+`bskforge.step_processes(sim)` instead of `TotalSim.SingleStepProcesses()`, which
+is the same scan with the event pass added. Hand-stepped without it, the drain
+never opens and the ledger is silent for a reason that has nothing to do with the
+horizon.
 
 ## Power: `[spacecraft.power]`
 
