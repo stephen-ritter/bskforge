@@ -53,6 +53,25 @@ class BatteryConfig(PassthroughModel):
     initial_fraction: float = Field(0.8, ge=0, le=1, description="level at t=0 [-]")
 
 
+class PowerMonitorConfig(PassthroughModel):
+    """A second set of bus books: ``[spacecraft.power.monitor]``.
+
+    A monitor sums the same nodes the battery integrates and keeps its own
+    running total. It is not an instrument with a datasheet: it carries no
+    error model of any kind, and it does not know the pack's size - its
+    message reports ``storageCapacity = -1``, so a capacity number comes
+    from the declared battery and never from this module.
+
+    Attributes:
+        name: ModelTag suffix for the monitor.
+        initial_charge_J: Level the monitor starts counting from [J]. Two
+            accumulators over one bus differ only by their first reading.
+    """
+
+    name: str = "powerMonitor"
+    initial_charge_J: float = Field(0.0, description="storedCharge_Init [J]")
+
+
 class ArrayConfig(PassthroughModel):
     """One body-mounted panel: ``[spacecraft.power.array]``.
 
@@ -131,11 +150,20 @@ class PowerSection(ScenarioModel):
         array: One body-mounted panel (one per craft in this schema;
             multi-panel birds are a future row, not a future argument).
         loads: Housekeeping sink and wheel loads.
+        monitor: An optional second accumulator over the same nodes.
+            Omitted means no monitor module exists.
     """
 
     battery: BatteryConfig = BatteryConfig()
     array: ArrayConfig = ArrayConfig()
     loads: LoadsConfig = LoadsConfig()
+    monitor: PowerMonitorConfig | None = None
 
 
-__all__ = ["ArrayConfig", "BatteryConfig", "LoadsConfig", "PowerSection"]
+__all__ = [
+    "ArrayConfig",
+    "BatteryConfig",
+    "LoadsConfig",
+    "PowerMonitorConfig",
+    "PowerSection",
+]

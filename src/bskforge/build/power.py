@@ -47,6 +47,7 @@ from typing import Any
 from Basilisk.simulation import (
     ReactionWheelPower,
     simpleBattery,
+    simplePowerMonitor,
     simplePowerSink,
     simpleSolarPanel,
 )
@@ -75,6 +76,8 @@ def build_power(ctx: SimContext) -> None:
             continue
         nodes = _build_nodes(ctx, bundle)
         _build_battery(ctx, bundle, nodes)
+        if section.monitor is not None:
+            _build_monitor(ctx, bundle, nodes)
 
 
 def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
@@ -143,6 +146,20 @@ def _build_battery(ctx: SimContext, bundle: SpacecraftBundle, nodes: list[Any]) 
     apply_params(battery, cfg.battery.params, f"battery {battery.ModelTag!r}")
     ctx.add_dyn(battery, priority=_STORAGE_PRIORITY)
     ctx.register_tag(battery.ModelTag, battery)
+
+
+def _build_monitor(ctx: SimContext, bundle: SpacecraftBundle, nodes: list[Any]) -> None:
+    """Attach a second accumulator over the same power nodes as the battery."""
+    cfg = bundle.config.power
+    assert cfg is not None and cfg.monitor is not None
+    monitor = simplePowerMonitor.SimplePowerMonitor()
+    monitor.ModelTag = f"{bundle.config.name}_{cfg.monitor.name}"
+    monitor.storedCharge_Init = cfg.monitor.initial_charge_J
+    for node in nodes:
+        monitor.addPowerNodeToModel(node.nodePowerOutMsg)
+    apply_params(monitor, cfg.monitor.params, f"power monitor {monitor.ModelTag!r}")
+    ctx.add_dyn(monitor, priority=_STORAGE_PRIORITY)
+    ctx.register_tag(monitor.ModelTag, monitor)
 
 
 def _unit(vector: list[float]) -> list[float]:
