@@ -169,12 +169,12 @@ def _make_antenna(
     ant.setAntennaHpbwRatio(cfg.hpbw_ratio)
     ant.setAntennaP_Tx(cfg.tx_power)
     ant.setAntennaRadEfficiency(cfg.radial_efficiency)
-    ant.setAntennaEquivalentNoiseTemp(cfg.noise_temperature)
+    ant.setAntennaEquivalentNoiseTemp(cfg.noise_temperature_K)
     ant.setAntennaP_Rx(0.0)
     ant.setAntennaPositionBodyFrame(list(cfg.position_B))
     ant.setAntennaOrientationBodyFrame(list(cfg.orientation_B))
-    if cfg.ambient_temperature is not None:
-        ant.setAntennaEnvironmentTemperature(cfg.ambient_temperature)
+    if cfg.ambient_temperature_K is not None:
+        ant.setAntennaEnvironmentTemperature(cfg.ambient_temperature_K)
     state_payload = messaging.AntennaStateMsgPayload()
     state_payload.antennaState = _ANTENNA_STATE[state]
     state_msg = messaging.AntennaStateMsg().write(state_payload)

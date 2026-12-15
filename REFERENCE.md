@@ -607,7 +607,7 @@ A body-mounted thermal node: [[spacecraft.thermal.sensors]].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `name` | str |  | ✅ |  |
-| `initial_temperature_K` | float | `293.15` |  | T_0 [K] |
+| `initial_temperature_C` | float | `20.0` |  | T_0 [deg C] |
 | `mass_kg` | float | `0.5` |  | sensorMass [kg] |
 | `specific_heat` | float | `900.0` |  | sensorSpecificHeat [J/kg/K] |
 | `area_m2` | float | `0.04` |  | sensorArea [m^2] |
@@ -623,11 +623,11 @@ One wheel's motor heat: [[spacecraft.thermal.motors]].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `wheel` | str |  | ✅ |  |
-| `ambient_temperature_K` | float | `293.15` |  | ambientTemperature [K] |
-| `ambient_thermal_resistance_K_per_W` | float | `8.0` |  | ambientThermalResistance [K/W] |
-| `heat_capacity_J_per_K` | float | `20.0` |  | motorHeatCapacity [J/K] |
+| `ambient_temperature_C` | float | `20.0` |  | ambientTemperature [deg C] |
+| `ambient_thermal_resistance_C_per_W` | float | `8.0` |  | ambientThermalResistance [deg C/W] |
+| `heat_capacity_J_per_C` | float | `20.0` |  | motorHeatCapacity [J/deg C] |
 | `efficiency` | float | `0.75` |  | efficiency [-] |
-| `initial_temperature_K` | float | `293.15` |  |  |
+| `initial_temperature_C` | float | `20.0` |  | currentTemperature [deg C] |
 
 ### `[[spacecraft.thermal.gauges]]`
 A thermometer reporting one node: [[spacecraft.thermal.gauges]].
@@ -637,12 +637,12 @@ A thermometer reporting one node: [[spacecraft.thermal.gauges]].
 | `params` | table | `{}` |  |  |
 | `name` | str |  | ✅ |  |
 | `reads` | str |  | ✅ |  |
-| `noise_sigma_K` | float / `null` | `None` |  |  |
+| `noise_sigma_C` | float / `null` | `None` |  | senNoiseStd [deg C] |
 | `correlation_time_s` | float / `null` | `None` |  |  |
-| `bias_K` | float | `0.0` |  | senBias [K] |
-| `walk_limit_K` | float / `null` | `None` |  | walkBounds [K] |
+| `bias_C` | float | `0.0` |  | senBias [deg C] |
+| `walk_limit_C` | float / `null` | `None` |  | walkBounds [deg C] |
 | `fault_state` | str | `'nominal'` |  |  |
-| `stuck_value_K` | float / `null` | `None` |  |  |
+| `stuck_value_C` | float / `null` | `None` |  |  |
 | `spike_probability` | float / `null` | `None` |  |  |
 | `spike_amount` | float / `null` | `None` |  |  |
 | `rng_seed` | int / `null` | `None` |  |  |
@@ -709,10 +709,10 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
-| `noise_temperature` | float | `290.0` |  | System noise temp [K] |
+| `noise_temperature_K` | float | `290.0` |  | T_E [K] |
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
-| `ambient_temperature` | float / `null` | `None` |  |  |
+| `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
 ## `[[ground_station]]`
 One [[ground_station]] registry row.
@@ -737,10 +737,10 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
-| `noise_temperature` | float | `290.0` |  | System noise temp [K] |
+| `noise_temperature_K` | float | `290.0` |  | T_E [K] |
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
-| `ambient_temperature` | float / `null` | `None` |  |  |
+| `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
 ## `[[comm_links]]` — `crosslink`
 Spacecraft-to-spacecraft RF link: type = "crosslink".
@@ -765,10 +765,10 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
-| `noise_temperature` | float | `290.0` |  | System noise temp [K] |
+| `noise_temperature_K` | float | `290.0` |  | T_E [K] |
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
-| `ambient_temperature` | float / `null` | `None` |  |  |
+| `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
 ### `[comm_links.rx_antenna]`
 One RF antenna end of a link (simpleAntenna.SimpleAntenna).
@@ -781,10 +781,10 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `hpbw_ratio` | float | `1.0` |  | HPBW ratio k |
 | `tx_power` | float | `100.0` |  | Transmit power [W] |
 | `radial_efficiency` | float | `0.95` |  |  |
-| `noise_temperature` | float | `290.0` |  | System noise temp [K] |
+| `noise_temperature_K` | float | `290.0` |  | T_E [K] |
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
-| `ambient_temperature` | float / `null` | `None` |  |  |
+| `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
 ## `[[formations]]`
 [[formations]]: a named vehicle group with relative states.

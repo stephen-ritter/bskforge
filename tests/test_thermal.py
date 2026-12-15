@@ -27,7 +27,7 @@ from bskforge.runner import ScenarioRunner
 
 NODE = {
     "name": "panel",
-    "initial_temperature_K": 293.15,
+    "initial_temperature_C": 20.0,
     "mass_kg": 0.5,
     "specific_heat": 900.0,
     "area_m2": 0.04,
@@ -130,7 +130,7 @@ class TestAbsenceLaw:
             {"node": "sc1_panel.temperatureOutMsg"},
         )
         measured = fly(
-            document(thermal=node_and_gauge(noise_sigma_K=5.0)),
+            document(thermal=node_and_gauge(noise_sigma_C=5.0)),
             60.0,
             {"node": "sc1_panel.temperatureOutMsg"},
         )
@@ -140,11 +140,20 @@ class TestAbsenceLaw:
 class TestNodePhysics:
     def test_the_node_starts_where_it_was_declared(self):
         series = fly(
-            document(thermal=with_node(initial_temperature_K=273.15)),
+            document(thermal=with_node(initial_temperature_C=15.5)),
             10.0,
             {"node": "sc1_panel.temperatureOutMsg"},
         )["node"]
-        assert series[1] == pytest.approx(273.15, abs=1e-6)
+        assert series[1] == pytest.approx(15.5, abs=1e-6)
+
+    def test_a_celsius_number_reaches_the_module_unchanged(self):
+        """No offset is applied: Basilisk's thermal modules read Celsius."""
+        series = fly(
+            document(thermal=with_node(initial_temperature_C=-10.0)),
+            10.0,
+            {"node": "sc1_panel.temperatureOutMsg"},
+        )["node"]
+        assert series[1] == pytest.approx(-10.0, abs=1e-6)
 
     def test_the_declared_properties_land_on_the_node(self):
         built = ScenarioRunner(
@@ -171,7 +180,7 @@ class TestGaugeLaws:
 
     def test_a_bias_shifts_every_reading(self):
         series = fly(
-            document(thermal=node_and_gauge(bias_K=3.0)),
+            document(thermal=node_and_gauge(bias_C=3.0)),
             60.0,
             {"node": "sc1_panel.temperatureOutMsg", "gauge": "sc1_therm.tempOutMsg"},
         )
@@ -180,7 +189,7 @@ class TestGaugeLaws:
 
     def test_a_declared_sigma_shows_up_as_scatter(self):
         series = fly(
-            document(thermal=node_and_gauge(noise_sigma_K=2.0)),
+            document(thermal=node_and_gauge(noise_sigma_C=2.0)),
             300.0,
             {"node": "sc1_panel.temperatureOutMsg", "gauge": "sc1_therm.tempOutMsg"},
         )
@@ -191,7 +200,7 @@ class TestGaugeLaws:
     def test_a_correlation_time_makes_the_error_remember(self):
         series = fly(
             document(
-                thermal=node_and_gauge(noise_sigma_K=2.0, correlation_time_s=60.0)
+                thermal=node_and_gauge(noise_sigma_C=2.0, correlation_time_s=60.0)
             ),
             300.0,
             {"node": "sc1_panel.temperatureOutMsg", "gauge": "sc1_therm.tempOutMsg"},
@@ -202,7 +211,7 @@ class TestGaugeLaws:
 
     def test_a_walk_limit_bounds_the_error(self):
         series = fly(
-            document(thermal=node_and_gauge(noise_sigma_K=8.0, walk_limit_K=5.0)),
+            document(thermal=node_and_gauge(noise_sigma_C=8.0, walk_limit_C=5.0)),
             300.0,
             {"node": "sc1_panel.temperatureOutMsg", "gauge": "sc1_therm.tempOutMsg"},
         )
@@ -211,13 +220,13 @@ class TestGaugeLaws:
     def test_a_stuck_probe_reports_one_number(self):
         series = fly(
             document(
-                thermal=node_and_gauge(fault_state="stuck_value", stuck_value_K=310.0)
+                thermal=node_and_gauge(fault_state="stuck_value", stuck_value_C=35.0)
             ),
             60.0,
             {"node": "sc1_panel.temperatureOutMsg", "gauge": "sc1_therm.tempOutMsg"},
         )
-        assert np.all(series["gauge"][1:] == pytest.approx(310.0))
-        assert series["node"][-1] != pytest.approx(310.0)
+        assert np.all(series["gauge"][1:] == pytest.approx(35.0))
+        assert series["node"][-1] != pytest.approx(35.0)
 
     def test_a_frozen_probe_stops_following_the_node(self):
         series = fly(
@@ -241,11 +250,11 @@ class TestGaugeLaws:
         assert series["gauge"][1:] == pytest.approx(2.0 * series["node"][1:], rel=1e-9)
 
     def test_one_seed_reports_one_realization(self):
-        doc = document(thermal=node_and_gauge(noise_sigma_K=2.0, rng_seed=4242))
+        doc = document(thermal=node_and_gauge(noise_sigma_C=2.0, rng_seed=4242))
         first = fly(doc, 60.0, {"gauge": "sc1_therm.tempOutMsg"})["gauge"]
         second = fly(doc, 60.0, {"gauge": "sc1_therm.tempOutMsg"})["gauge"]
         other = fly(
-            document(thermal=node_and_gauge(noise_sigma_K=2.0, rng_seed=99)),
+            document(thermal=node_and_gauge(noise_sigma_C=2.0, rng_seed=99)),
             60.0,
             {"gauge": "sc1_therm.tempOutMsg"},
         )["gauge"]
@@ -257,13 +266,13 @@ class TestGaugeLaws:
             validate_scenario(document(thermal={"gauges": [gauge()]}))
 
     def test_a_correlation_time_without_a_sigma_is_refused(self):
-        with pytest.raises(ConfigError, match="needs noise_sigma_K"):
+        with pytest.raises(ConfigError, match="needs noise_sigma_C"):
             validate_scenario(document(thermal=node_and_gauge(correlation_time_s=30.0)))
 
 
 class TestMotorNode:
     def motor_section(self, **fields) -> dict:
-        motor = {"wheel": "RW0", "efficiency": 0.6, "heat_capacity_J_per_K": 12.0}
+        motor = {"wheel": "RW0", "efficiency": 0.6, "heat_capacity_J_per_C": 12.0}
         motor.update(fields)
         return {"motors": [motor]}
 
@@ -278,7 +287,7 @@ class TestMotorNode:
         doc = document(thermal=self.motor_section(), wheels=True, slewing=True)
         series = fly(doc, 120.0, {"motor": "sc1_RW0_motor.temperatureOutMsg"})["motor"]
         assert np.isfinite(series).all()
-        assert series[1:] == pytest.approx(293.15, abs=1e-9)
+        assert series[1:] == pytest.approx(20.0, abs=1e-9)
 
     def test_the_declared_motor_properties_land(self):
         built = ScenarioRunner(

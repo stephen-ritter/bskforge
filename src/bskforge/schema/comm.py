@@ -47,11 +47,11 @@ class AntennaConfig(ScenarioModel):
         hpbw_ratio: Half-power-beamwidth azimuth/elevation ratio ``k``.
         tx_power: Transmit feed power [W].
         radial_efficiency: Radiation efficiency eta_r [-].
-        noise_temperature: Equivalent system noise temperature [K].
+        noise_temperature_K: Equivalent system noise temperature [K].
         position_B: Antenna phase-centre position in the body frame [m].
         orientation_B: MRP of the antenna frame A relative to the
             equipment body frame the link is mounted in.
-        ambient_temperature: Environment temperature [K]; the module's
+        ambient_temperature_K: Environment temperature [K]; the module's
             own thermal model is used when unset.
     """
 
@@ -63,10 +63,10 @@ class AntennaConfig(ScenarioModel):
     hpbw_ratio: float = Field(1.0, gt=0, description="HPBW ratio k")
     tx_power: float = Field(100.0, ge=0, description="Transmit power [W]")
     radial_efficiency: float = Field(0.95, gt=0, le=1)
-    noise_temperature: float = Field(290.0, gt=0, description="System noise temp [K]")
+    noise_temperature_K: float = Field(290.0, gt=0, description="T_E [K]")
     position_B: Vec3 = [0.0, 0.0, 1.0]
     orientation_B: Vec3 = [0.0, 0.0, 0.0]
-    ambient_temperature: float | None = Field(None)
+    ambient_temperature_K: float | None = Field(None, description="T_Ambient [K]")
 
 
 class StationLinkConfig(ScenarioModel):

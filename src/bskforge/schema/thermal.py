@@ -20,11 +20,21 @@ Omitted means no thermal modules at all — no node, no thermometer — so a
 scenario that never speaks of degrees keeps the graph, the cadence and the
 digests it had before thermal existed.
 
-Units are SI: kelvin, watts, kilograms, joules per kelvin. Sigmas are the
-stationary one-sigma of the reported error, the same convention the sensors
-use: with ``correlation_time_s`` the error remembers, without it the error is
-redrawn every call. Basilisk's own ``senNoiseStd`` is the per-call innovation,
-so the builder converts.
+Temperatures are Celsius because that is what Basilisk's thermal modules
+declare: the payload says ``[Celsius]``, the nodes say ``[C]``, and the gauge's
+bias, noise and stuck value say ``[C]``. The declared number is handed over
+unchanged; RF fields are kelvin, and every field name carries its scale.
+
+``sensorThermal`` radiates ``emissivity * sigma * area * T**4`` against the
+number it is given, so a node at 0 deg C radiates nothing: a node is a
+temperature state with a gauge on it, not a thermal balance. ``motorThermal``
+sheds heat through a resistance, where a Celsius degree and a kelvin are the
+same size.
+
+Sigmas are the stationary one-sigma of the reported error, the same convention
+the sensors use: with ``correlation_time_s`` the error remembers, without it
+the error is redrawn every call. Basilisk's own ``senNoiseStd`` is the per-call
+innovation, so the builder converts.
 """
 
 from __future__ import annotations
@@ -45,7 +55,7 @@ class ThermalNodeConfig(PassthroughModel):
 
     Attributes:
         name: Node name; the gauge's ``reads`` refers to it.
-        initial_temperature_K: Temperature at t=0.
+        initial_temperature_C: Temperature at t=0.
         mass_kg: Node mass.
         specific_heat: Specific heat [J/(kg*K)].
         area_m2: Radiating area.
@@ -56,7 +66,7 @@ class ThermalNodeConfig(PassthroughModel):
     """
 
     name: str
-    initial_temperature_K: float = Field(293.15, gt=0, description="T_0 [K]")
+    initial_temperature_C: float = Field(20.0, gt=-273.15, description="T_0 [deg C]")
     mass_kg: float = Field(0.5, gt=0, description="sensorMass [kg]")
     specific_heat: float = Field(900.0, gt=0, description="sensorSpecificHeat [J/kg/K]")
     area_m2: float = Field(0.04, gt=0, description="sensorArea [m^2]")
@@ -72,25 +82,27 @@ class MotorThermalConfig(PassthroughModel):
     Attributes:
         wheel: Label of the wheel whose state message drives this node; a
             vehicle with no wheel of that name is refused.
-        ambient_temperature_K: Temperature the motor sheds heat toward.
-        ambient_thermal_resistance_K_per_W: Conduction path to ambient.
-        heat_capacity_J_per_K: Motor heat capacity.
+        ambient_temperature_C: Temperature the motor sheds heat toward.
+        ambient_thermal_resistance_C_per_W: Conduction path to ambient.
+        heat_capacity_J_per_C: Motor heat capacity.
         efficiency: Motor efficiency; the losses are what heats it.
-        initial_temperature_K: Temperature at t=0.
+        initial_temperature_C: Temperature at t=0.
     """
 
     wheel: str
-    ambient_temperature_K: float = Field(
-        293.15, gt=0, description="ambientTemperature [K]"
+    ambient_temperature_C: float = Field(
+        20.0, gt=-273.15, description="ambientTemperature [deg C]"
     )
-    ambient_thermal_resistance_K_per_W: float = Field(
-        8.0, gt=0, description="ambientThermalResistance [K/W]"
+    ambient_thermal_resistance_C_per_W: float = Field(
+        8.0, gt=0, description="ambientThermalResistance [deg C/W]"
     )
-    heat_capacity_J_per_K: float = Field(
-        20.0, gt=0, description="motorHeatCapacity [J/K]"
+    heat_capacity_J_per_C: float = Field(
+        20.0, gt=0, description="motorHeatCapacity [J/deg C]"
     )
     efficiency: float = Field(0.75, gt=0, lt=1, description="efficiency [-]")
-    initial_temperature_K: float = Field(293.15, gt=0)
+    initial_temperature_C: float = Field(
+        20.0, gt=-273.15, description="currentTemperature [deg C]"
+    )
 
 
 class TemperatureGaugeConfig(PassthroughModel):
@@ -99,14 +111,14 @@ class TemperatureGaugeConfig(PassthroughModel):
     Attributes:
         name: Gauge ModelTag suffix; unique within the vehicle.
         reads: Name of the node this gauge is attached to.
-        noise_sigma_K: Stationary one-sigma of the reported error [K].
+        noise_sigma_C: Stationary one-sigma of the reported error [deg C].
         correlation_time_s: How long the error remembers [s]; without it the
             error is redrawn every call.
-        bias_K: Fixed offset added to every reading [K].
-        walk_limit_K: Clamp on the error magnitude [K]; unset means unbounded.
+        bias_C: Fixed offset added to every reading [deg C].
+        walk_limit_C: Clamp on the error magnitude [deg C]; unset means unbounded.
         fault_state: ``nominal``, ``stuck_current`` (frozen at the reading
             when the fault was raised), ``stuck_value`` or ``spiking``.
-        stuck_value_K: Reported value under ``"stuck_value"``.
+        stuck_value_C: Reported value under ``"stuck_value"``.
         spike_probability: Chance per call of a spike under ``"spiking"``.
         spike_amount: Factor the reading is multiplied by under ``"spiking"``.
         rng_seed: Error-process RNG seed; two gauges sharing a seed report
@@ -115,12 +127,12 @@ class TemperatureGaugeConfig(PassthroughModel):
 
     name: str
     reads: str
-    noise_sigma_K: float | None = Field(None, ge=0)
+    noise_sigma_C: float | None = Field(None, ge=0, description="senNoiseStd [deg C]")
     correlation_time_s: float | None = Field(None, gt=0)
-    bias_K: float = Field(0.0, description="senBias [K]")
-    walk_limit_K: float | None = Field(None, description="walkBounds [K]")
+    bias_C: float = Field(0.0, description="senBias [deg C]")
+    walk_limit_C: float | None = Field(None, description="walkBounds [deg C]")
     fault_state: str = Field("nominal")
-    stuck_value_K: float | None = Field(None)
+    stuck_value_C: float | None = Field(None)
     spike_probability: float | None = Field(None, ge=0, le=1)
     spike_amount: float | None = Field(None, gt=0)
     rng_seed: int | None = None
@@ -132,15 +144,15 @@ class TemperatureGaugeConfig(PassthroughModel):
                 f"temperature gauge {self.name!r}: fault_state must be one of "
                 + ", ".join(f"``{f}``" for f in GAUGE_FAULTS)
             )
-        if self.correlation_time_s is not None and self.noise_sigma_K is None:
+        if self.correlation_time_s is not None and self.noise_sigma_C is None:
             raise ValueError(
                 f"temperature gauge {self.name!r}: correlation_time_s needs "
-                "noise_sigma_K; nothing is remembered about an error that "
+                "noise_sigma_C; nothing is remembered about an error that "
                 "was never declared"
             )
-        if self.fault_state == "stuck_value" and self.stuck_value_K is None:
+        if self.fault_state == "stuck_value" and self.stuck_value_C is None:
             raise ValueError(
-                f"temperature gauge {self.name!r}: stuck_value needs stuck_value_K"
+                f"temperature gauge {self.name!r}: stuck_value needs stuck_value_C"
             )
         if self.fault_state == "spiking" and self.spike_amount is None:
             raise ValueError(

@@ -76,7 +76,7 @@ def _build_node(
     """Attach one body-mounted thermal node to the hub."""
     node = sensorThermal.SensorThermal()
     node.ModelTag = f"{bundle.config.name}_{cfg.name}"
-    node.T_0 = cfg.initial_temperature_K
+    node.T_0 = cfg.initial_temperature_C
     node.sensorMass = cfg.mass_kg
     node.sensorSpecificHeat = cfg.specific_heat
     node.sensorArea = cfg.area_m2
@@ -110,11 +110,11 @@ def _build_motor(
         )
     motor = motorThermal.MotorThermal()
     motor.ModelTag = f"{bundle.config.name}_{cfg.wheel}_motor"
-    motor.ambientTemperature = cfg.ambient_temperature_K
-    motor.ambientThermalResistance = cfg.ambient_thermal_resistance_K_per_W
-    motor.motorHeatCapacity = cfg.heat_capacity_J_per_K
+    motor.ambientTemperature = cfg.ambient_temperature_C
+    motor.ambientThermalResistance = cfg.ambient_thermal_resistance_C_per_W
+    motor.motorHeatCapacity = cfg.heat_capacity_J_per_C
     motor.efficiency = cfg.efficiency
-    motor.currentTemperature = cfg.initial_temperature_K
+    motor.currentTemperature = cfg.initial_temperature_C
     motor.rwStateInMsg.subscribeTo(
         bundle.rw.effector.rwOutMsgs[labels.index(cfg.wheel)]
     )
@@ -134,18 +134,18 @@ def _build_gauge(
     gauge = tempMeasurement.TempMeasurement()
     gauge.ModelTag = f"{bundle.config.name}_{cfg.name}"
     gauge.tempInMsg.subscribeTo(source.temperatureOutMsg)
-    gauge.senBias = cfg.bias_K
-    if cfg.noise_sigma_K is not None:
+    gauge.senBias = cfg.bias_C
+    if cfg.noise_sigma_C is not None:
         dt = ctx.config.simulation.dt.dynamics
-        phi, innovation = _markov_step(cfg.noise_sigma_K, cfg.correlation_time_s, dt)
+        phi, innovation = _markov_step(cfg.noise_sigma_C, cfg.correlation_time_s, dt)
         gauge.senNoiseStd = innovation
         if phi:
             gauge.setAMatrix([phi])
-    if cfg.walk_limit_K is not None:
-        gauge.walkBounds = cfg.walk_limit_K
+    if cfg.walk_limit_C is not None:
+        gauge.walkBounds = cfg.walk_limit_C
     gauge.faultState = _FAULTS[cfg.fault_state]
-    if cfg.stuck_value_K is not None:
-        gauge.stuckValue = cfg.stuck_value_K
+    if cfg.stuck_value_C is not None:
+        gauge.stuckValue = cfg.stuck_value_C
     if cfg.spike_probability is not None:
         gauge.spikeProbability = cfg.spike_probability
     if cfg.spike_amount is not None:
