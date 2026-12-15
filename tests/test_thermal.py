@@ -47,8 +47,13 @@ WHEELS = {
 }
 
 
-def document(thermal=None, wheels=False, slewing=False) -> dict:
-    """One craft, optionally with wheels, a slew to fly and a thermal section."""
+def document(thermal=None, wheels=False, slewing=False, allocating=False) -> dict:
+    """One craft, optionally with wheels, a slew to fly and a thermal section.
+
+    ``allocating`` routes the control law's torque through the wheel
+    allocation stage; without it the torque acts on the hub directly and no
+    wheel is commanded.
+    """
     craft = {
         "name": "sc1",
         "orbit": {"type": "elements", "elements": {"a": 7000e3}},
@@ -62,32 +67,47 @@ def document(thermal=None, wheels=False, slewing=False) -> dict:
             "guidance": {"type": "inertial3D", "sigma_R0N": [0.0, 0.0, 0.0]},
             "control": {"type": "mrpFeedback", "k": 0.35, "p": 0.25},
         }
+        if allocating:
+            craft["fsw"]["allocation"] = {"type": "rwMotorTorque"}
     if thermal is not None:
         craft["thermal"] = thermal
     return {"simulation": {"duration": 120.0}, "spacecraft": [craft]}
 
 
 def fly(doc: dict, duration: float, read: dict[str, str]) -> dict[str, np.ndarray]:
-    """Fly ``doc`` and return the recorded series named in ``read``.
+    """Fly ``doc`` and return one recorded column of the series named in ``read``.
 
     Args:
         doc: Scenario document.
         duration: Flight time in seconds.
-        read: Maps a series name to ``"tag.messageName"``.
+        read: Maps a series name to ``"tag.messageName"``, optionally with a
+            trailing column (``"tag.msg[0].u_current"``). The column is
+            ``"temperature"`` unless named: every thermal message carries it,
+            the wheel config log does not.
     """
     built = ScenarioRunner(validate_scenario(doc)).build()
     context = built.context
+    columns = {}
     for name, address in read.items():
-        tag, message = address.split(".")
-        context.add_scenario_recorder(
-            name, getattr(context.modules_by_tag[tag], message)
-        )
+        parts = address.split(".")
+        tag, message = parts[0], parts[1]
+        column = parts[2] if len(parts) > 2 else "temperature"
+        if message.endswith("]") and "[" in message:
+            head, index = message[:-1].split("[")
+            message = getattr(context.modules_by_tag[tag], head, None)
+            if message is None:
+                raise KeyError(f"{tag} has no {head}")
+            message = message[int(index)]
+        else:
+            message = getattr(context.modules_by_tag[tag], message)
+        columns[name] = column
+        context.add_scenario_recorder(name, message)
     context.sim.ConfigureStopTime(macros.sec2nano(duration))
     context.sim.InitializeSimulation()
     context.sim.ExecuteSimulation()
     specs = [spec for spec in context.scenario_recorders if spec.key in read]
     return {
-        key: frame["temperature"].to_numpy()
+        key: frame[columns[key]].to_numpy()
         for key, frame in frames_from_recorders(specs).items()
     }
 
@@ -276,18 +296,43 @@ class TestMotorNode:
         motor.update(fields)
         return {"motors": [motor]}
 
-    def test_a_wheel_that_reports_no_torque_keeps_its_motor_cold(self):
-        """``u_current`` is never written by the wheel effector on bsk 2.12.2.
+    def test_a_commanded_wheel_warms_its_motor(self):
+        """The heat is the allocation stage's commanded torque times wheel rate."""
+        doc = document(
+            thermal=self.motor_section(), wheels=True, slewing=True, allocating=True
+        )
+        books = fly(
+            doc,
+            120.0,
+            {
+                "motor": "sc1_RW0_motor.temperatureOutMsg",
+                "log": "sc1_rwEff.rwOutMsgs[0].u_current",
+            },
+        )
+        assert np.abs(books["log"]).max() > 0.0, "the allocation commanded nothing"
+        assert np.isfinite(books["motor"]).all()
+        assert books["motor"][-1] > books["motor"][1]
 
-        ``motorThermal`` computes its heat as ``Omega * u_current`` divided by
-        efficiency, so with that field zero the node stays at ambient while the
-        wheel slews. The node is wired and correct; the loss it would report
-        arrives the day the effector writes its own torque.
+    def test_a_motor_reads_ambient_when_nothing_was_commanded(self):
+        """A control law driving the hub commands no wheel torque at all.
+
+        ``motorThermal`` heats on ``Omega * u_current``, and ``u_current`` is
+        the torque the wheel was told to produce, so a craft without an
+        allocation reports ambient forever. That reading is the truth about
+        the vehicle, not a broken node -- and it is why a motor gauge on a
+        hub-driven craft grades a tautology.
         """
         doc = document(thermal=self.motor_section(), wheels=True, slewing=True)
-        series = fly(doc, 120.0, {"motor": "sc1_RW0_motor.temperatureOutMsg"})["motor"]
-        assert np.isfinite(series).all()
-        assert series[1:] == pytest.approx(20.0, abs=1e-9)
+        books = fly(
+            doc,
+            120.0,
+            {
+                "motor": "sc1_RW0_motor.temperatureOutMsg",
+                "log": "sc1_rwEff.rwOutMsgs[0].u_current",
+            },
+        )
+        assert np.abs(books["log"]).max() == pytest.approx(0.0)
+        assert books["motor"][1:] == pytest.approx(20.0, abs=1e-9)
 
     def test_the_declared_motor_properties_land(self):
         built = ScenarioRunner(

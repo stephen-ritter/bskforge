@@ -79,6 +79,12 @@ class ThermalNodeConfig(PassthroughModel):
 class MotorThermalConfig(PassthroughModel):
     """One wheel's motor heat: ``[[spacecraft.thermal.motors]]``.
 
+    The node heats on the wheel's rate times the torque it was *commanded*
+    (``u_current``), so it is warm only when the control law routes through a
+    wheel allocation stage. A law that drives the hub directly commands no
+    wheel, and the node reads ambient forever: correct for that vehicle, and a
+    gauge on it grades a tautology.
+
     Attributes:
         wheel: Label of the wheel whose state message drives this node; a
             vehicle with no wheel of that name is refused.
