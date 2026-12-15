@@ -165,7 +165,7 @@ def _build_inertial_ukf(
                 f"unknown sensor {name!r}"
             )
         att_msg = messaging.STAttMsg()
-        bridge.pairs.append((entry[0], att_msg))
+        bridge.pairs.append((entry[0], att_msg, _sensor_mount(ctx, bundle, name)))
         st_msg = inertialUKF.STMessage()
         st_msg.stInMsg.subscribeTo(att_msg)
         var = est.measurement_noise**2
@@ -173,7 +173,7 @@ def _build_inertial_ukf(
             var if row == col else 0.0 for row in range(3) for col in range(3)
         ]
         st_structs.append(st_msg)
-    bridge.att_msgs = [att for _, att in bridge.pairs]
+    bridge.att_msgs = [att for _, att, _ in bridge.pairs]
     ukf.STDatasStruct.STMessages = st_structs
     ukf.STDatasStruct.numST = len(st_structs)
     ukf.massPropsInMsg.subscribeTo(bundle.veh_config_msg)
@@ -263,6 +263,20 @@ def _diag_flat_36(*variances: float) -> list[float]:
     return flat
 
 
+def _sensor_mount(ctx: SimContext, bundle: SpacecraftBundle, name: str) -> np.ndarray:
+    """Return the mounting rotation a star tracker reports through.
+
+    The tracker senses along its own axes; the filter needs the body
+    attitude, so the declared rotation composes with the measurement. A
+    sensor that carries no mount reads as aligned.
+    """
+    module = ctx.modules_by_tag.get(f"{bundle.config.name}_{name}")
+    dcm = getattr(module, "dcm_CB", None)
+    if dcm is None:
+        return np.eye(3)
+    return np.asarray(dcm, dtype=float).reshape(3, 3)
+
+
 class _StSensorToAttBridge(sysModel.SysModel):
     """Re-publish star-tracker quaternion outputs as ``STAttMsg``.
 
@@ -274,12 +288,12 @@ class _StSensorToAttBridge(sysModel.SysModel):
     def __init__(self) -> None:
         """Initialize the message pair lists."""
         super().__init__()
-        self.pairs: list[tuple[Any, Any]] = []
+        self.pairs: list[tuple[Any, Any, np.ndarray]] = []
         self.att_msgs: list[Any] = []
 
     def Reset(self, CurrentSimNanos: int) -> None:
         """Write a zero attitude so downstream readers are initialized."""
-        for _, att_msg in self.pairs:
+        for _, att_msg, _ in self.pairs:
             att_msg.write(
                 messaging.STAttMsgPayload(),  # ty: ignore
                 CurrentSimNanos,
@@ -287,15 +301,16 @@ class _StSensorToAttBridge(sysModel.SysModel):
             )
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
-        """Convert every sensor measurement to its MRP message."""
-        for sensor_msg, att_msg in self.pairs:
+        """Convert every sensor measurement to a body-frame MRP."""
+        for sensor_msg, att_msg, mount in self.pairs:
             sensed = sensor_msg.read()
             quat = [float(component) for component in sensed.qInrtl2Case]
             if not any(quat):
                 continue  # sensor has not written yet; keep the reset value
+            c_bn = mount.T @ rbk.EP2C(np.asarray(quat))
             payload = messaging.STAttMsgPayload()  # ty: ignore
             payload.timeTag = sensed.timeTag
-            payload.MRP_BdyInrtl = [float(component) for component in rbk.EP2MRP(quat)]
+            payload.MRP_BdyInrtl = [float(component) for component in rbk.C2MRP(c_bn)]
             att_msg.write(payload, CurrentSimNanos, self.moduleID)
 
 
