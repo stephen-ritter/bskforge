@@ -172,7 +172,12 @@ Coarse sun sensor: type = "coarseSunSensor".
 | `boresight_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `fov_deg` | float | `30.0` |  | Half-angle FOV [deg] |
 | `noise_sigma` | float / `null` | `None` |  | Output noise sigma [-] |
+| `correlation_time_s` | float / `null` | `None` |  | Error correlation time [s] |
 | `bias` | float / `null` | `None` |  | Output bias [-] |
+| `scale` | float / `null` | `None` |  | scaleFactor [1] |
+| `max_output` | float / `null` | `None` |  | maxOutput [-] |
+| `fault_state` | ``nominal` / `off` / `stuck_current` / `stuck_max` / `stuck_random` / `random`` | `'nominal'` |  |  |
+| `fault_noise_sigma` | float / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.sensors]]` — `starTracker`
@@ -185,7 +190,8 @@ Star tracker: type = "starTracker".
 | `name` | str | `'st'` |  |  |
 | `sigma_SB` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `noise_sigma` | float / `null` | `None` |  | Random-walk sigma [rad] |
-| `white_noise` | float / `null` | `None` |  | White-noise sigma [rad] |
+| `white_noise` | float / `null` | `None` |  | Stationary error sigma [rad] |
+| `correlation_time_s` | float / `null` | `None` |  | Error correlation time [s] |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.sensors]]` — `imuSensor`
@@ -201,6 +207,15 @@ Inertial measurement unit: type = "imuSensor".
 | `accel_bias` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `gyro_walk` | array[float] / `null` | `None` |  | Gyro random walk |
 | `accel_walk` | array[float] / `null` | `None` |  | Accel random walk |
+| `gyro_noise_sigma` | float / `null` | `None` |  | Stationary gyro error sigma [rad/s] |
+| `accel_noise_sigma` | float / `null` | `None` |  | Stationary accel error sigma [m/s^2] |
+| `gyro_correlation_time_s` | float / `null` | `None` |  | Gyro correlation time [s] |
+| `accel_correlation_time_s` | float / `null` | `None` |  | Accel correlation time [s] |
+| `gyro_scale` | array[float] / `null` | `None` |  | gyroScale [1] |
+| `accel_scale` | array[float] / `null` | `None` |  | accelScale [1] |
+| `gyro_limit` | float / `null` | `None` |  | senRotMax [rad/s] |
+| `accel_limit` | float / `null` | `None` |  | senTransMax [m/s^2] |
+| `rng_seed` | int / `null` | `None` |  | Error-process RNG seed |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.sensors]]` — `magnetometer`
@@ -213,8 +228,15 @@ Magnetometer: type = "magnetometer".
 | `name` | str | `'magnetometer'` |  |  |
 | `sigma_SB` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `noise_sigma` | float / `null` | `None` |  | Noise sigma [T] |
+| `correlation_time_s` | float / `null` | `None` |  | Error correlation time [s] |
 | `bias` | array[float] / `null` | `None` |  | Sensor bias [T] |
-| `saturate` | bool | `False` |  |  |
+| `scale` | float / `null` | `None` |  | scaleFactor [1] |
+| `output_limit` | float / `null` | `None` |  | +/- clamp [T] |
+| `fault_state` | ``nominal` / `stuck_current` / `stuck_value` / `spiking`` | `'nominal'` |  |  |
+| `stuck_value` | array[float] / `null` | `None` |  | stuckValue [T] |
+| `spike_probability` | float / `null` | `None` |  |  |
+| `spike_amount` | float / `null` | `None` |  | spikeAmount [1] |
+| `axis` | int / `null` | `None` |  | Sensor axis the fault is applied to |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.sensors]]` — `gpsReceiver`

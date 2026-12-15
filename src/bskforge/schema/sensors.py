@@ -25,8 +25,15 @@ class CoarseSunSensorConfig(PassthroughModel):
         name: Sensor ModelTag; unique within the vehicle.
         boresight_B: Unit boresight direction ``nHat_B`` in the body frame.
         fov_deg: Half-angle field of view.
-        noise_sigma: White-noise standard deviation on the cosine output.
+        noise_sigma: Stationary sigma on the cosine output: redrawn every
+            call, or remembered across calls with ``correlation_time_s``.
+        correlation_time_s: Error memory ``tau`` [s]; needs ``noise_sigma``.
         bias: Additive sensor bias on the cosine output.
+        scale: Scale factor ``scaleFactor`` (1 is nominal).
+        max_output: Upper output ``maxOutput``; a cosine above it is clipped.
+        fault_state: Failure applied from the start of the run; a sensor
+            stuck at maximum reports a cosine of one.
+        fault_noise_sigma: Sigma of the readings under ``"random"``.
     """
 
     type: Literal["coarseSunSensor"] = "coarseSunSensor"
@@ -34,8 +41,26 @@ class CoarseSunSensorConfig(PassthroughModel):
     boresight_B: Vec3 = [1.0, 0.0, 0.0]
     fov_deg: float = Field(30.0, gt=0, description="Half-angle FOV [deg]")
     noise_sigma: float | None = Field(None, ge=0, description="Output noise sigma [-]")
+    correlation_time_s: float | None = Field(
+        None, gt=0, description="Error correlation time [s]"
+    )
     bias: float | None = Field(None, description="Output bias [-]")
+    scale: float | None = Field(None, gt=0, description="scaleFactor [1]")
+    max_output: float | None = Field(None, gt=0, description="maxOutput [-]")
+    fault_state: Literal[
+        "nominal", "off", "stuck_current", "stuck_max", "stuck_random", "random"
+    ] = "nominal"
+    fault_noise_sigma: float | None = Field(None, ge=0)
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _correlation_needs_sigma(self) -> CoarseSunSensorConfig:
+        if self.correlation_time_s is not None and not self.noise_sigma:
+            raise ValueError(
+                "correlation_time_s needs noise_sigma: the correlation time "
+                "says how long the error remembers, the sigma says how much"
+            )
+        return self
 
 
 class StarTrackerConfig(PassthroughModel):
@@ -45,28 +70,58 @@ class StarTrackerConfig(PassthroughModel):
         name: Sensor ModelTag; unique within the vehicle.
         sigma_SB: MRP orientation of sensor frame relative to body frame.
         noise_sigma: Attitude random-walk standard deviation [rad].
-        white_noise: Per-axis measurement noise standard deviation [rad],
-            written into the sensor ``PMatrix``.
+        white_noise: Stationary measurement error sigma [rad]: redrawn every
+            call, or remembered across calls with ``correlation_time_s``.
+        correlation_time_s: Error memory ``tau`` [s]; needs ``white_noise``.
     """
 
     type: Literal["starTracker"] = "starTracker"
     name: str = "st"
     sigma_SB: Vec3 = [0.0, 0.0, 0.0]
     noise_sigma: float | None = Field(None, ge=0, description="Random-walk sigma [rad]")
-    white_noise: float | None = Field(None, ge=0, description="White-noise sigma [rad]")
+    white_noise: float | None = Field(
+        None, ge=0, description="Stationary error sigma [rad]"
+    )
+    correlation_time_s: float | None = Field(
+        None, gt=0, description="Error correlation time [s]"
+    )
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _correlation_needs_sigma(self) -> StarTrackerConfig:
+        if self.correlation_time_s is not None and not self.white_noise:
+            raise ValueError(
+                "correlation_time_s needs white_noise: the correlation time "
+                "says how long the error remembers, the sigma says how much"
+            )
+        return self
 
 
 class ImuSensorConfig(PassthroughModel):
     """Inertial measurement unit: ``type = "imuSensor"``.
+
+    A declared sigma is the stationary one-sigma of the instrument error.
+    Without ``correlation_time_s`` the error is redrawn every call; with one
+    it is a Gauss-Markov bias that remembers, reaching that same sigma
+    whatever the task rate.
 
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
         sigma_PB: MRP orientation of platform frame relative to body frame.
         gyro_bias: Gyro output bias [rad/s].
         accel_bias: Accelerometer output bias [m/s^2].
-        gyro_walk: Gyro random-walk bounds [rad/s^1.5].
-        accel_walk: Accelerometer random-walk bounds [m/s^2.5].
+        gyro_walk: Gyro random-walk bounds [rad/s].
+        accel_walk: Accelerometer random-walk bounds [m/s^2].
+        gyro_noise_sigma: Stationary gyro error sigma [rad/s].
+        accel_noise_sigma: Stationary accelerometer error sigma [m/s^2].
+        gyro_correlation_time_s: Gyro error memory ``tau`` [s].
+        accel_correlation_time_s: Accelerometer error memory ``tau`` [s].
+        gyro_scale: Per-axis gyro scale factor ``gyroScale`` (1 is nominal).
+        accel_scale: Per-axis accelerometer scale factor ``accelScale``.
+        gyro_limit: Gyro output limit ``senRotMax`` [rad/s]; the reading
+            saturates there instead of being reported honestly.
+        accel_limit: Accelerometer output limit ``senTransMax`` [m/s^2].
+        rng_seed: Noise-process seed; a derived constant when omitted.
     """
 
     type: Literal["imuSensor"] = "imuSensor"
@@ -76,7 +131,38 @@ class ImuSensorConfig(PassthroughModel):
     accel_bias: Vec3 = [0.0, 0.0, 0.0]
     gyro_walk: Vec3 | None = Field(None, description="Gyro random walk")
     accel_walk: Vec3 | None = Field(None, description="Accel random walk")
+    gyro_noise_sigma: float | None = Field(
+        None, gt=0, description="Stationary gyro error sigma [rad/s]"
+    )
+    accel_noise_sigma: float | None = Field(
+        None, gt=0, description="Stationary accel error sigma [m/s^2]"
+    )
+    gyro_correlation_time_s: float | None = Field(
+        None, gt=0, description="Gyro correlation time [s]"
+    )
+    accel_correlation_time_s: float | None = Field(
+        None, gt=0, description="Accel correlation time [s]"
+    )
+    gyro_scale: Vec3 | None = Field(None, description="gyroScale [1]")
+    accel_scale: Vec3 | None = Field(None, description="accelScale [1]")
+    gyro_limit: float | None = Field(None, gt=0, description="senRotMax [rad/s]")
+    accel_limit: float | None = Field(None, gt=0, description="senTransMax [m/s^2]")
+    rng_seed: int | None = Field(None, ge=1, description="Error-process RNG seed")
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _correlation_needs_sigma(self) -> ImuSensorConfig:
+        for group, sigma, tau in (
+            ("gyro", self.gyro_noise_sigma, self.gyro_correlation_time_s),
+            ("accel", self.accel_noise_sigma, self.accel_correlation_time_s),
+        ):
+            if tau is not None and sigma is None:
+                raise ValueError(
+                    f"{group}_correlation_time_s needs {group}_noise_sigma: the "
+                    "correlation time says how long the error remembers, the "
+                    "sigma says how much"
+                )
+        return self
 
 
 class MagnetometerConfig(PassthroughModel):
@@ -87,18 +173,50 @@ class MagnetometerConfig(PassthroughModel):
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
         sigma_SB: MRP orientation of sensor frame relative to body frame.
-        noise_sigma: White-noise standard deviation per axis [T].
+        noise_sigma: Stationary field error sigma per axis [T]: redrawn
+            every call, or remembered across calls with ``correlation_time_s``.
+        correlation_time_s: Error memory ``tau`` [s]; needs ``noise_sigma``.
         bias: Additive sensor bias [T].
-        saturate: Clamp output to ``[minOutput, maxOutput]``.
+        scale: Scale factor ``scaleFactor`` (1 is nominal).
+        output_limit: Symmetric output limit [T]; the reading is clipped
+            there, which is what a saturating probe actually reports.
+        fault_state: Failure applied to every axis unless ``axis`` narrows it.
+        stuck_value: Value reported under ``"stuck_value"`` [T].
+        spike_probability: Chance per call of a spike under ``"spiking"``.
+        spike_amount: Factor the reading is multiplied by under
+            ``"spiking"`` (``spikeAmount``).
+        axis: Single sensor axis (0, 1 or 2) the fault is applied to.
     """
 
     type: Literal["magnetometer"] = "magnetometer"
     name: str = "magnetometer"
     sigma_SB: Vec3 = [0.0, 0.0, 0.0]
     noise_sigma: float | None = Field(None, ge=0, description="Noise sigma [T]")
+    correlation_time_s: float | None = Field(
+        None, gt=0, description="Error correlation time [s]"
+    )
     bias: Vec3 | None = Field(None, description="Sensor bias [T]")
-    saturate: bool = False
+    scale: float | None = Field(None, gt=0, description="scaleFactor [1]")
+    output_limit: float | None = Field(None, gt=0, description="+/- clamp [T]")
+    fault_state: Literal["nominal", "stuck_current", "stuck_value", "spiking"] = (
+        "nominal"
+    )
+    stuck_value: Vec3 | None = Field(None, description="stuckValue [T]")
+    spike_probability: float | None = Field(None, gt=0, le=1)
+    spike_amount: float | None = Field(None, gt=0, description="spikeAmount [1]")
+    axis: int | None = Field(
+        None, ge=0, le=2, description="Sensor axis the fault is applied to"
+    )
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _correlation_needs_sigma(self) -> MagnetometerConfig:
+        if self.correlation_time_s is not None and not self.noise_sigma:
+            raise ValueError(
+                "correlation_time_s needs noise_sigma: the correlation time "
+                "says how long the error remembers, the sigma says how much"
+            )
+        return self
 
 
 class GpsReceiverConfig(PassthroughModel):

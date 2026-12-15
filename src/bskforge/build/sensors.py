@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-import zlib
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -61,19 +61,43 @@ def _build_css(
     sensor.ModelTag = f"{bundle.config.name}_{cfg.name}"
     sensor.nHat_B = list(cfg.boresight_B)
     sensor.fov = cfg.fov_deg * macros.D2R
+    dt = ctx.config.simulation.dt.dynamics
+    armed = cfg.fault_state != "nominal" or cfg.fault_noise_sigma is not None
     if cfg.noise_sigma is not None:
-        sensor.senNoiseStd = cfg.noise_sigma
+        phi, innovation = _markov_step(cfg.noise_sigma, cfg.correlation_time_s, dt)
+        sensor.senNoiseStd = innovation
+        if phi:
+            sensor.setAMatrix([[phi]])
+        armed = True
     if cfg.bias is not None:
         sensor.senBias = cfg.bias
+    if cfg.scale is not None:
+        sensor.scaleFactor = cfg.scale
+    if cfg.max_output is not None:
+        sensor.maxOutput = cfg.max_output
+    if cfg.fault_noise_sigma is not None:
+        sensor.faultNoiseStd = cfg.fault_noise_sigma
+    if cfg.fault_state != "nominal":
+        sensor.faultState = _CSS_FAULTS[cfg.fault_state]
     sensor.sunInMsg.subscribeTo(ctx.ensure_sun_msg())
     sensor.stateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     eclipse_msg = ctx.env_msgs.get((bundle.config.name, ECLIPSE))
     if eclipse_msg is not None:
         sensor.sunEclipseInMsg.subscribeTo(eclipse_msg)
     apply_params(sensor, cfg.params, f"sensor {sensor.ModelTag!r}")
-    if cfg.noise_sigma is not None:
+    if armed:
         _seed_rng(sensor)
     _finalize(ctx, bundle, sensor, cfg)
+
+
+_CSS_FAULTS: dict[str, int] = {
+    "off": coarseSunSensor.CSSFAULT_OFF,
+    "stuck_current": coarseSunSensor.CSSFAULT_STUCK_CURRENT,
+    "stuck_max": coarseSunSensor.CSSFAULT_STUCK_MAX,
+    "stuck_random": coarseSunSensor.CSSFAULT_STUCK_RAND,
+    "random": coarseSunSensor.CSSFAULT_RAND,
+}
+"""``CSSFaultState_t`` values addressed by name in ``fault_state``."""
 
 
 @sensor_builder("starTracker")
@@ -89,7 +113,11 @@ def _build_star_tracker(
         sensor.setWalkBounds([cfg.noise_sigma] * 3)
         noisy = True
     if cfg.white_noise is not None:
-        sensor.PMatrix = np.eye(3) * cfg.white_noise
+        dt = ctx.config.simulation.dt.dynamics
+        phi, innovation = _markov_step(cfg.white_noise, cfg.correlation_time_s, dt)
+        sensor.PMatrix = np.eye(3) * innovation
+        if phi:
+            sensor.setAMatrix(np.eye(3) * phi)
         noisy = True
     if noisy:
         _seed_rng(sensor)
@@ -100,24 +128,66 @@ def _build_star_tracker(
 
 @sensor_builder("imuSensor")
 def _build_imu(ctx: SimContext, bundle: SpacecraftBundle, cfg: ImuSensorConfig) -> None:
-    """Instantiate an IMU with platform DCM and gyro/accel biases."""
+    """Instantiate an IMU with platform DCM, biases and error behaviour."""
     sensor = imuSensor.ImuSensor()
     sensor.ModelTag = f"{bundle.config.name}_{cfg.name}"
     sensor.dcm_PB = _sigma_to_dcm(cfg.sigma_PB)
     sensor.senRotBias = list(cfg.gyro_bias)
     sensor.senTransBias = list(cfg.accel_bias)
-    noisy = False
+    dt = ctx.config.simulation.dt.dynamics
+    noisy = cfg.rng_seed is not None
     if cfg.gyro_walk is not None:
         sensor.setWalkBoundsGyro(list(cfg.gyro_walk))
         noisy = True
     if cfg.accel_walk is not None:
         sensor.setWalkBoundsAccel(list(cfg.accel_walk))
         noisy = True
-    if noisy:
-        _seed_rng(sensor)
+    if cfg.gyro_noise_sigma is not None:
+        phi, innovation = _markov_step(
+            cfg.gyro_noise_sigma, cfg.gyro_correlation_time_s, dt
+        )
+        sensor.AMatrixGyro = np.eye(3) * phi
+        sensor.PMatrixGyro = np.eye(3) * innovation
+        noisy = True
+    if cfg.accel_noise_sigma is not None:
+        phi, innovation = _markov_step(
+            cfg.accel_noise_sigma, cfg.accel_correlation_time_s, dt
+        )
+        sensor.AMatrixAccel = np.eye(3) * phi
+        sensor.PMatrixAccel = np.eye(3) * innovation
+        noisy = True
+    if cfg.gyro_scale is not None:
+        sensor.gyroScale = list(cfg.gyro_scale)
+    if cfg.accel_scale is not None:
+        sensor.accelScale = list(cfg.accel_scale)
+    if cfg.gyro_limit is not None:
+        sensor.senRotMax = cfg.gyro_limit
+    if cfg.accel_limit is not None:
+        sensor.senTransMax = cfg.accel_limit
     sensor.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     apply_params(sensor, cfg.params, f"sensor {sensor.ModelTag!r}")
+    if noisy:
+        _seed_rng(sensor, cfg.rng_seed)
     _finalize(ctx, bundle, sensor, cfg)
+
+
+def _markov_step(
+    sigma: float, correlation_time_s: float | None, dt: float
+) -> tuple[float, float]:
+    """Return the per-call propagation factor and innovation sigma of a bias.
+
+    Basilisk propagates an instrument error once per module call as
+    ``error = A @ error + P @ normal()``. A declared correlation time
+    ``tau`` makes the error remember, with ``A = exp(-dt/tau)`` and the
+    innovation scaled as ``sigma * sqrt(1 - A^2)`` so the stationary sigma
+    stays the declared one at any task rate. Without ``tau`` the error is
+    redrawn each call, which is what a sensor without a declared error
+    model does today.
+    """
+    if correlation_time_s is None:
+        return 0.0, sigma
+    phi = math.exp(-dt / correlation_time_s)
+    return phi, sigma * math.sqrt(max(0.0, 1.0 - phi * phi))
 
 
 @sensor_builder("magnetometer")
@@ -134,17 +204,45 @@ def _build_magnetometer(
     sensor = magnetometer.Magnetometer()
     sensor.ModelTag = f"{bundle.config.name}_{cfg.name}"
     sensor.dcm_SB = _sigma_to_dcm(cfg.sigma_SB)
+    dt = ctx.config.simulation.dt.dynamics
+    armed = cfg.fault_state != "nominal"
     if cfg.noise_sigma is not None:
-        sensor.senNoiseStd = [cfg.noise_sigma] * 3
+        phi, innovation = _markov_step(cfg.noise_sigma, cfg.correlation_time_s, dt)
+        sensor.senNoiseStd = [innovation] * 3
+        if phi:
+            sensor.setAMatrix(np.eye(3) * phi)
+        armed = True
     if cfg.bias is not None:
         sensor.senBias = list(cfg.bias)
-    sensor.applySaturation = cfg.saturate  # ty: ignore[invalid-assignment]
+    if cfg.scale is not None:
+        sensor.scaleFactor = cfg.scale
+    if cfg.output_limit is not None:
+        sensor.minOutput = -cfg.output_limit
+        sensor.maxOutput = cfg.output_limit
+    if cfg.stuck_value is not None:
+        sensor.stuckValue = list(cfg.stuck_value)
+    if cfg.spike_probability is not None:
+        sensor.spikeProbability = [cfg.spike_probability] * 3
+    if cfg.spike_amount is not None:
+        sensor.spikeAmount = [cfg.spike_amount] * 3
+    if cfg.fault_state != "nominal":
+        axes = range(3) if cfg.axis is None else [cfg.axis]
+        for axis in axes:
+            sensor.setFaultState(axis, _MAGNETOMETER_FAULTS[cfg.fault_state])
     sensor.magInMsg.subscribeTo(field_msg)
     sensor.stateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     apply_params(sensor, cfg.params, f"sensor {sensor.ModelTag!r}")
-    if cfg.noise_sigma is not None:
+    if armed:
         _seed_rng(sensor)
     _finalize(ctx, bundle, sensor, cfg)
+
+
+_MAGNETOMETER_FAULTS: dict[str, int] = {
+    "stuck_current": magnetometer.MAG_FAULT_STUCK_CURRENT,
+    "stuck_value": magnetometer.MAG_FAULT_STUCK_VALUE,
+    "spiking": magnetometer.MAG_FAULT_SPIKING,
+}
+"""``MagFaultState_t`` values addressed by name in ``fault_state``."""
 
 
 @sensor_builder("gpsReceiver")
@@ -266,14 +364,15 @@ def build_css_constellations(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         bundle.css_clusters[cluster_cfg.name] = (constellation, const_msg)
 
 
-def _seed_rng(sensor: Any) -> None:
-    """Enable a sensor's internal noise generator with a stable seed.
+def _seed_rng(sensor: Any, seed: int | None = None) -> None:
+    """Pin the realization of a sensor's noise process.
 
-    Basilisk sensor modules only apply noise when ``RNGSeed`` is non-zero;
-    seeding from the ModelTag keeps runs reproducible across processes.
+    Basilisk ships every sensor module with the same non-zero ``RNGSeed``,
+    so instruments of one type draw the same luck unless the scenario says
+    otherwise; an omitted seed leaves the module's own value alone.
     """
-    if sensor.RNGSeed == 0:
-        sensor.RNGSeed = zlib.crc32(sensor.ModelTag.encode()) % 2**31
+    if seed is not None:
+        sensor.RNGSeed = int(seed)
 
 
 def _sensor_output_message(sensor: Any, type_name: str) -> Any:
