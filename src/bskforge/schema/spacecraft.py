@@ -28,6 +28,7 @@ from bskforge.schema.orbit import OrbitConfig
 from bskforge.schema.power import PowerSection
 from bskforge.schema.recorder import RecorderConfig
 from bskforge.schema.sensors import CssConstellationConfig, SensorConfig
+from bskforge.schema.structure import HingeConfig
 from bskforge.schema.thermal import ThermalSection
 from bskforge.schema.visualization import SpacecraftViz
 
@@ -97,6 +98,7 @@ class SpacecraftSection(ScenarioModel):
         sensors: Sensor payload list.
         css_constellations: CSS groups feeding sunline estimators.
         effectors: Control effector list.
+        hinge: Hinged appendages, each a flexible structure element.
         disturbances: Environmental disturbance effectors.
         fsw: Flight-software stack.
         environment: Per-vehicle override of the global ``[environment]``.
@@ -124,6 +126,7 @@ class SpacecraftSection(ScenarioModel):
     sensors: list[SensorConfig] = Field(default_factory=list)
     css_constellations: list[CssConstellationConfig] = Field(default_factory=list)
     effectors: list[EffectorConfig] = Field(default_factory=list)
+    hinge: list[HingeConfig] = Field(default_factory=list)
     disturbances: list[DisturbanceConfig] = Field(default_factory=list)
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
@@ -136,7 +139,7 @@ class SpacecraftSection(ScenarioModel):
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:
-        for group in (self.sensors, self.effectors):
+        for group in (self.sensors, self.effectors, self.hinge):
             names = [
                 getattr(item, "name", None) or getattr(item, "type", "")
                 for item in group

@@ -53,6 +53,9 @@ def build_recorders(ctx: SimContext) -> None:
         for sensor_name, (msg, rec_cfg) in bundle.sensor_msgs.items():
             _record(ctx, bundle, f"{name}.{sensor_name}", msg, rec_cfg)
 
+        for hinge_name, (msg, rec_cfg) in bundle.hinge_msgs.items():
+            _record(ctx, bundle, f"{name}.{hinge_name}", msg, rec_cfg)
+
         if bundle.estimator_msg is not None:
             _record(
                 ctx,

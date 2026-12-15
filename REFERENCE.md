@@ -128,6 +128,7 @@ Planet shadow model: [environment.eclipse].
 | `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `starTracker`}] |  |  |  |
 | `css_constellations` | array[table] |  |  |  |
 | `effectors` | array[`type` ∈ {`mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
+| `hinge` | array[table] |  |  |  |
 | `disturbances` | array[`type` ∈ {`drag`, `externalTorque`, `gravityGradient`, `solarRadiationPressure`, `torquePulse`}] |  |  |  |
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
@@ -376,6 +377,33 @@ A single magnetic torque bar.
 | `name` | str / `null` | `None` |  |  |
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `max_dipole` | float | `0.12` |  | Peak dipole [A*m^2] |
+
+### `[[spacecraft.hinge]]`
+One hinged appendage: [[spacecraft.hinge]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `mass_kg` | float |  | ✅ | mass of the hinged body [kg] |
+| `hinge_location_B` | array[float] |  |  | r_HB_B [m] |
+| `sigma_HB` | array[float] |  |  | MRP hinge/body [-] |
+| `com_distance_m` | float | `0.0` |  | hinge-to-CoM [m] along s1 |
+| `inertia_kg_m2` | array[float] |  |  | diagonal of IPntS_S [kg m^2] |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | hinge k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | hinge c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `angle_ref_deg` | float | `0.0` |  | thetaRef [deg] |
+| `recorder` | `RecorderConfig` |  |  |  |
+
+### `[spacecraft.hinge.recorder]`
+Recorder settings for a single message stream.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `True` |  |  |
+| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
 
 ### `[[spacecraft.disturbances]]` — `gravityGradient`
 Gravity-gradient torque: type = "gravityGradient".
