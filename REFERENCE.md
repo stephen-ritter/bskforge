@@ -844,7 +844,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | --- | --- | --- | --- | --- |
 | `parent` | str |  | ✅ |  |
 | `payload` | str | `'cam'` |  |  |
-| `capacity_bytes` | int |  | ✅ | Recorder capacity [bytes]; 0 stores nothing |
+| `capacity_bytes` | int |  | ✅ | Recorder capacity [bytes] |
 | `capacity_files` | int |  | ✅ | Files the store holds before the oldest makes room |
 
 ## `[[downlinks]]`

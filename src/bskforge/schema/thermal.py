@@ -144,8 +144,9 @@ class ThermalSection(ScenarioModel):
         for gauge in self.gauges:
             if gauge.reads not in nodes:
                 raise ValueError(
-                    f"temperature gauge {gauge.reads!r} reads a node that is "
-                    f"not on this spacecraft; declared nodes: {sorted(nodes)}"
+                    f"temperature gauge {gauge.name!r} reads {gauge.reads!r}, "
+                    f"which is not on this spacecraft; declared nodes: "
+                    f"{sorted(nodes)}"
                 )
         dupes = {n for n in nodes if nodes.count(n) > 1}
         if dupes:

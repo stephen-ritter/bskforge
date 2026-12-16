@@ -152,7 +152,7 @@ def _format_validation_error(
                 else ""
             )
             message = f"unknown key {unknown!r}{hint}"
-        elif err["type"] == "union_tag_invalid" or err["type"] == "literal_error":
+        elif err["type"] in {"union_tag_invalid", "literal_error"}:
             message = _with_value_hint(err)
         lines.append(f"  {location}: {message}")
     return "\n".join(lines)

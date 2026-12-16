@@ -28,7 +28,7 @@ def build_custom_tasks(ctx: SimContext) -> None:
         process = ctx.ensure_process(task_cfg.process, task_cfg.process_priority)
         task = ctx.sim.CreateNewTask(task_cfg.name, macros.sec2nano(task_cfg.rate))
         process.addTask(task)
-        ctx._tasks[task_cfg.name] = task_cfg.name
+        ctx.register_task(task_cfg.name)
 
 
 def build_custom_modules(ctx: SimContext) -> None:

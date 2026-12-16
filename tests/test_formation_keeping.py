@@ -328,7 +328,7 @@ def test_a_hold_that_needs_torque_off_the_pulse_set_is_refused() -> None:
         validate_scenario(_pair(deputy_fsw=stack))
 
 
-def test_no_translation_row_builds_no_hold(held_frames: dict) -> None:
+def test_no_translation_row_builds_no_hold() -> None:
     """Without a translation row no hold modules or recorders are built."""
     document = _pair()
     del document["spacecraft"][1]["fsw"]["translation"]

@@ -61,6 +61,6 @@ def build_cameras(ctx: SimContext) -> None:
         process.addTask(
             ctx.sim.CreateNewTask(task_name, macros.sec2nano(cam.render_rate))
         )
-        ctx._tasks[task_name] = task_name
+        ctx.register_task(task_name)
         ctx.add_to_task(task_name, module)
         ctx.register_tag(module.ModelTag, module)

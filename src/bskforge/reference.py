@@ -14,6 +14,7 @@ as a Markdown field reference or a commented TOML template.
 
 from __future__ import annotations
 
+import functools
 import json
 
 from bskforge.schema.root import ScenarioConfig
@@ -22,6 +23,7 @@ from bskforge.schema.root import ScenarioConfig
 SCHEMA_VERSION = 2
 
 
+@functools.cache
 def _schema() -> dict:
     return ScenarioConfig.model_json_schema()
 
@@ -329,7 +331,6 @@ def generate_toml_template() -> str:
     lines: list[str] = ["# bskforge scenario template (generated)", ""]
 
     def emit(key: str, prop: dict, path: str, depth: int) -> None:
-        node = _resolve(prop)
         pad = "  " * depth
         doc = _summary(prop.get("description"))
         kind = _type_name(prop).replace("`", "")

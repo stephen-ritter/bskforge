@@ -30,9 +30,7 @@ class StoreSection(ScenarioModel):
 
     parent: str
     payload: str = "cam"
-    capacity_bytes: int = Field(
-        gt=0, description="Recorder capacity [bytes]; 0 stores nothing"
-    )
+    capacity_bytes: int = Field(gt=0, description="Recorder capacity [bytes]")
     capacity_files: int = Field(
         gt=0, description="Files the store holds before the oldest makes room"
     )

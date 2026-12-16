@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from bskforge.build.context import RecorderSpec
+from bskforge.schema.root import ScenarioConfig
 
 _NS_TO_S = 1e-9
 
@@ -54,7 +55,7 @@ def _cumulative_impulse(frame: pd.DataFrame) -> np.ndarray:
 
 
 def hold_frames(
-    frames: dict[str, pd.DataFrame], config: Any
+    frames: dict[str, pd.DataFrame], config: ScenarioConfig
 ) -> dict[str, pd.DataFrame]:
     """Add each holding vehicle's station-keeping budget as ``<name>.hold``.
 

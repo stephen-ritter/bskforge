@@ -23,7 +23,7 @@ import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import hillFrameRelativeControl
 
-from bskforge.build.context import SimContext, SpacecraftBundle
+from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.fsw import _build_firing_logic, ensure_trans_msg
 from bskforge.errors import BuildError
 from bskforge.schema.fsw import ThrusterTorqueAllocation
@@ -148,6 +148,7 @@ class HoldController(sysModel.SysModel):
         if not self._engaged:
             self._force_N = np.zeros(3)
             self._forces = np.zeros(MAX_PULSES)
+            self._applied = np.zeros(3)
             return
         force = np.array(self.demand_msg.read().forceRequestInertial, dtype=float)
         magnitude = float(np.linalg.norm(force))
@@ -177,6 +178,7 @@ class HoldController(sysModel.SysModel):
         if not keep.any():
             # Any command now would overshoot; fire nothing this tick.
             self._forces = np.zeros(MAX_PULSES)
+            self._applied = np.zeros(3)
             return
         if not np.array_equal(keep, np.ones_like(keep)):
             trimmed = np.zeros_like(magnitudes)
@@ -213,8 +215,8 @@ def build_translations(ctx: SimContext) -> None:
     Must run after ``[[formations]]``, which creates the Hill-frame converters.
     """
     for bundle in ctx.bundles.values():
-        section = bundle.config.fsw if bundle.config.fsw is not None else None
-        cfg = section.translation if section is not None else None
+        fsw = bundle.config.fsw
+        cfg = fsw.translation if fsw is not None else None
         if cfg is None:
             continue
         _build_hold(ctx, bundle, cfg)
@@ -242,8 +244,10 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
     bundle.fsw["translation"] = controller
 
     directions = moments = thrusts = None
+    floor = 0.0
     if cfg.authority == "pulses":
         directions, moments, thrusts = _set_geometry(bundle)
+        floor = _declared_floor(bundle)
 
     estimator = bundle.fsw.get("estimator")
     if estimator is None:
@@ -265,14 +269,13 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
         directions=directions,
         moments=moments,
         thrusts=thrusts,
-        min_floor=_declared_floor(bundle) if cfg.authority == "pulses" else 0.0,
+        min_floor=floor,
     )
     hold.ModelTag = f"{name}_holdController"
     ctx.add_fsw(hold)
     ctx.register_tag(hold.ModelTag, hold)
 
     if cfg.authority == "pulses":
-        floor = _declared_floor(bundle)
         # Fire threshold is one minimum pulse as a fraction of peak, ``floor / dt``;
         # on and off levels match because hysteresis lives in the position deadband.
         threshold = floor / ctx.config.simulation.dt.fsw
@@ -294,16 +297,14 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
         bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(hold.commanded_msg)
 
     ctx.add_scenario_recorder(
-        f"{name}.hold_demand", controller.forceOutMsg, task="fswTask"
+        f"{name}.hold_demand", controller.forceOutMsg, task=FSW_TASK
     )
-    ctx.add_scenario_recorder(
-        f"{name}.hold_command", hold.commanded_msg, task="fswTask"
-    )
-    ctx.add_scenario_recorder(f"{name}.hold_applied", hold.applied_msg, task="fswTask")
+    ctx.add_scenario_recorder(f"{name}.hold_command", hold.commanded_msg, task=FSW_TASK)
+    ctx.add_scenario_recorder(f"{name}.hold_applied", hold.applied_msg, task=FSW_TASK)
     ctx.add_scenario_recorder(
         f"{name}.hold_pulses",
         on_times_msg if on_times_msg is not None else hold.pulses_msg,
-        task="fswTask",
+        task=FSW_TASK,
     )
 
 
@@ -317,8 +318,8 @@ def _hill_converter(ctx: SimContext, member: str, target: str) -> Any:
         if converter is not None:
             return converter
     raise BuildError(
-        f"spacecraft {member!r}: no [[formations]] row holds it in "
-        f"{target!r}'s Hill frame"
+        f"spacecraft {member!r}: no [[formations]] entry records it "
+        f"relative to {target!r}"
     )
 
 

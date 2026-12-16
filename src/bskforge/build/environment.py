@@ -129,9 +129,7 @@ def _attach_magnetic_field(
             module.ModelTag = f"{planet}_dipole"
             if planet in DIPOLE_PRESET_PLANETS:
                 simSetPlanetEnvironment.centeredDipoleMagField(module, planet)
-            elif cfg.params:
-                pass  # custom body: coefficients must arrive via params
-            else:
+            elif not cfg.params:
                 raise BuildError(
                     f"magnetic_field: no centered-dipole preset for "
                     f"{planet!r}; supply dipole coefficients in params "

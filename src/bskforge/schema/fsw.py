@@ -260,6 +260,15 @@ EstimatorConfig = Annotated[
 
 
 # --- Control ---------------------------------------------------------------
+def _integral_limit(ki: float, explicit: float | None) -> float:
+    """Return ``explicit`` if set, else ``0.2 / ki``; zero when ``ki <= 0``."""
+    if explicit is not None:
+        return explicit
+    if ki <= 0:
+        return 0.0
+    return 2.0 / ki * 0.1
+
+
 class MrpFeedbackControl(PassthroughModel):
     """MRP feedback attitude control: ``type = "mrpFeedback"``.
 
@@ -280,11 +289,7 @@ class MrpFeedbackControl(PassthroughModel):
 
     def resolved_integral_limit(self) -> float:
         """Return the explicit limit, or derive it from ``ki``."""
-        if self.integral_limit is not None:
-            return self.integral_limit
-        if self.ki < 0:
-            return 0.0
-        return 2.0 / self.ki * 0.1
+        return _integral_limit(self.ki, self.integral_limit)
 
 
 class MrpPdControl(PassthroughModel):
@@ -322,11 +327,7 @@ class RateServoControl(PassthroughModel):
 
     def resolved_integral_limit(self) -> float:
         """Return the explicit limit, or derive it from ``ki``."""
-        if self.integral_limit is not None:
-            return self.integral_limit
-        if self.ki <= 0:
-            return 0.0
-        return 2.0 / self.ki * 0.1
+        return _integral_limit(self.ki, self.integral_limit)
 
 
 ControlConfig = Annotated[

@@ -192,15 +192,7 @@ def _summarize(controller: Controller, runs: int, names: list[str]) -> pd.DataFr
         for name in names:
             orbit = custom.get(f"{name}.orbit_final")
             if orbit is not None:
-                (
-                    _t,
-                    a,
-                    e,
-                    inc,
-                    raan,
-                    argp,
-                    nu,
-                ) = orbit[0]
+                _, a, e, inc, raan, argp, nu = orbit[0]
                 row[f"{name}.a"] = a
                 row[f"{name}.e"] = e
                 row[f"{name}.i"] = inc

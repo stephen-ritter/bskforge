@@ -173,6 +173,10 @@ class SimContext:
             raise BuildError(f"unknown task {task_name!r}; defined tasks: {known}")
         self.sim.AddModelToTask(task_name, model, ModelPriority=priority)
 
+    def register_task(self, name: str) -> None:
+        """Make a task created on ``self.sim`` addressable by ``add_to_task``."""
+        self._tasks[name] = name
+
     def ensure_process(self, name: str, priority: int) -> Any:
         """Return the named process, creating it with ``priority`` if missing."""
         if name not in self.processes:

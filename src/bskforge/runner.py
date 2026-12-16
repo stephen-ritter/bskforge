@@ -82,7 +82,7 @@ class ScenarioRunner:
         built = self.build()
         context = built.context
         run_duration = (
-            duration if duration is not None else (self.config.simulation.duration)
+            duration if duration is not None else self.config.simulation.duration
         )
         context.sim.ConfigureStopTime(macros.sec2nano(run_duration))
         context.sim.InitializeSimulation()
@@ -92,7 +92,7 @@ class ScenarioRunner:
             spec for bundle in context.bundles.values() for spec in bundle.recorders
         ]
         recorders += context.scenario_recorders
-        recorders += _custom_recorders(context)
+
         result = ScenarioRunResult(
             config=self.config,
             built=built,
@@ -104,11 +104,6 @@ class ScenarioRunner:
         if export_dir is not None:
             result.to_directory(export_dir, self.config.logging.format)
         return result
-
-
-def _custom_recorders(context: Any) -> list[Any]:
-    """Recorders attached via ``[custom]`` are not modeled; nothing to add."""
-    return []
 
 
 def run_scenario(path: str | Path, **runner_kwargs: Any) -> ScenarioRunResult:

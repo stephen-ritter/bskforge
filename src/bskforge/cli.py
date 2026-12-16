@@ -159,8 +159,6 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_schema(_args: argparse.Namespace) -> int:
-    from bskforge.schema.root import ScenarioConfig
-
     print(json.dumps(ScenarioConfig.model_json_schema(), indent=2))
     return 0
 

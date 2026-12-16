@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from Basilisk.fswAlgorithms import formationBarycenter, hillStateConverter
 
-from bskforge.build.context import SimContext
+from bskforge.build.context import FSW_TASK, SimContext
 from bskforge.build.fsw import ensure_trans_msg
 
 
@@ -31,7 +31,7 @@ def build_formations(ctx: SimContext) -> None:
             ctx.add_fsw(bary)
             ctx.register_tag(bary.ModelTag, bary)
             ctx.add_scenario_recorder(
-                f"{form.name}.barycenter", bary.transOutMsg, task="fswTask"
+                f"{form.name}.barycenter", bary.transOutMsg, task=FSW_TASK
             )
         chief = form.relative_to or form.members[0]
         chief_trans = ensure_trans_msg(ctx, ctx.bundles[chief])
@@ -45,5 +45,5 @@ def build_formations(ctx: SimContext) -> None:
             ctx.add_fsw(conv)
             ctx.register_tag(conv.ModelTag, conv)
             ctx.add_scenario_recorder(
-                f"{form.name}.rel_{member}", conv.hillStateOutMsg, task="fswTask"
+                f"{form.name}.rel_{member}", conv.hillStateOutMsg, task=FSW_TASK
             )

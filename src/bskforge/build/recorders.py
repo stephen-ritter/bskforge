@@ -14,7 +14,13 @@ from typing import Any
 
 from Basilisk.utilities import simHelpers
 
-from bskforge.build.context import RecorderSpec, SimContext, SpacecraftBundle
+from bskforge.build.context import (
+    DYN_TASK,
+    FSW_TASK,
+    RecorderSpec,
+    SimContext,
+    SpacecraftBundle,
+)
 from bskforge.schema.recorder import RecorderConfig
 
 
@@ -63,7 +69,7 @@ def build_recorders(ctx: SimContext) -> None:
                 f"{name}.nav_state",
                 bundle.estimator_msg,
                 RecorderConfig(),
-                task="fswTask",
+                task=FSW_TASK,
             )
 
         if bundle.thruster is not None and bundle.thruster.cmd_src_msg is not None:
@@ -100,7 +106,7 @@ def _record(
     key: str,
     msg: Any,
     cfg: RecorderConfig | None,
-    task: str = "dynamicsTask",
+    task: str = DYN_TASK,
 ) -> None:
     """Create one recorder on ``msg`` and register it for export."""
     if cfg is None or not cfg.enabled:
@@ -113,7 +119,7 @@ def _record(
             ctx.config.logging.default_num_points,
         )
     recorder = msg.recorder(int(sample_time))
-    if task == "dynamicsTask":
+    if task == DYN_TASK:
         ctx.add_dyn(recorder, priority=100)
     else:
         ctx.add_to_task(task, recorder)
