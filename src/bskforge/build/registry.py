@@ -6,14 +6,17 @@
 #
 #  See LICENSE for full terms.
 
-"""Shared builder helpers: validated parameter passthrough."""
+"""Shared builder helpers: builder lookup and validated parameter passthrough."""
 
 from __future__ import annotations
 
 import difflib
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, TypeVar
 
-from bskforge.errors import BuildError
+from bskforge.errors import BuildError, UnsupportedError
+
+B = TypeVar("B")
 
 
 def apply_params(module: Any, params: dict[str, Any], label: str) -> None:
@@ -32,3 +35,17 @@ def apply_params(module: Any, params: dict[str, Any], label: str) -> None:
                 "Basilisk module documentation for this build"
             )
         setattr(module, key, value)
+
+
+def builder_for(builders: Mapping[str, B], kind: str, label: str) -> B:
+    """Return the builder registered for ``kind``.
+
+    Raises:
+        UnsupportedError: No builder handles ``kind``.
+    """
+    builder = builders.get(kind)
+    if builder is None:
+        raise UnsupportedError(
+            f"unknown {label} type {kind!r}; supported: {', '.join(sorted(builders))}"
+        )
+    return builder

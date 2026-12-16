@@ -237,6 +237,13 @@ class SimContext:
         task: str = DYN_TASK,
     ) -> None:
         """Record a scenario-level message (no spacecraft bundle)."""
+        recorder = self.attach_recorder(msg, sample_time, task)
+        self.scenario_recorders.append(RecorderSpec(key=key, recorder=recorder))
+
+    def attach_recorder(
+        self, msg: Any, sample_time: float | None = None, task: str = DYN_TASK
+    ) -> Any:
+        """Schedule a recorder on ``msg``; the default rate spreads the run's points."""
         from Basilisk.utilities import simHelpers
 
         if sample_time is None:
@@ -250,7 +257,7 @@ class SimContext:
             self.add_dyn(recorder, priority=100)
         else:
             self.add_to_task(task, recorder)
-        self.scenario_recorders.append(RecorderSpec(key=key, recorder=recorder))
+        return recorder
 
     def central_state_msg(self) -> Any:
         """Return the central body state: SPICE when available, else static."""

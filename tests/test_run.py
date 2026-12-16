@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from Basilisk.simulation import groundLocation, linkBudget, simpleAntenna
 
+from bskforge.build.context import FSW_TASK
 from bskforge.errors import BuildError, ConfigError, UnsupportedError
 from bskforge.loader import load_scenario, validate_scenario
 from bskforge.montecarlo import run_monte_carlo
@@ -862,48 +863,60 @@ class TestThrustersAndMtb:
         pulses = cmds[[c for c in cmds.columns if c.startswith("OnTime")]].to_numpy()
         assert (pulses > 1e-9).sum() > 0, "thrusters never fired"
 
+    @staticmethod
+    def _thruster_dumping_scenario() -> dict:
+        return {
+            "simulation": {
+                "name": "dump",
+                "duration": 600.0,
+                "dt": {"dynamics": 0.1, "fsw": 1.0},
+            },
+            "spacecraft": [
+                {
+                    "name": "sc1",
+                    "hub": ATT_HUB,
+                    "orbit": {
+                        "type": "elements",
+                        "elements": {"a": 7000e3},
+                    },
+                    "attitude": {"initial": {"sigma_BN": [0.05, -0.05, 0.02]}},
+                    "effectors": [
+                        RW_SET,
+                        {"type": "thrusters", "thrusters": _thruster_set()},
+                    ],
+                    "fsw": {
+                        "estimator": {"type": "simpleNav"},
+                        "guidance": {"type": "inertial3D", "sigma_R0N": [0, 0, 0]},
+                        "control": {
+                            "type": "mrpFeedback",
+                            "k": 3.5,
+                            "p": 30.0,
+                            "ki": -1.0,
+                        },
+                        "allocation": {"type": "rwMotorTorque"},
+                        "momentum_management": {
+                            "type": "thrMomentumDumping",
+                            "hs_min": 10.0,
+                            "max_counter_value": 20,
+                            "rearm_period": 10.0,
+                        },
+                    },
+                }
+            ],
+        }
+
+    def test_dump_rearm_runs_before_the_momentum_module(self):
+        built = ScenarioRunner(
+            validate_scenario(self._thruster_dumping_scenario())
+        ).build()
+        fsw = next(t for t in built.context.sim.TaskList if t.Name == FSW_TASK)
+        tags = [getattr(model, "ModelTag", "") for model in fsw.TaskModels]
+        rearm = tags.index("sc1_thrDumpRearm")
+        desat = tags.index("sc1_thrMomentumManagement")
+        assert rearm < desat, f"FSW order {tags} runs the re-arm after its target"
+
     def test_thruster_momentum_dumping_reduces_wheel_speed(self):
-        config = validate_scenario(
-            {
-                "simulation": {
-                    "name": "dump",
-                    "duration": 600.0,
-                    "dt": {"dynamics": 0.1, "fsw": 1.0},
-                },
-                "spacecraft": [
-                    {
-                        "name": "sc1",
-                        "hub": ATT_HUB,
-                        "orbit": {
-                            "type": "elements",
-                            "elements": {"a": 7000e3},
-                        },
-                        "attitude": {"initial": {"sigma_BN": [0.05, -0.05, 0.02]}},
-                        "effectors": [
-                            RW_SET,
-                            {"type": "thrusters", "thrusters": _thruster_set()},
-                        ],
-                        "fsw": {
-                            "estimator": {"type": "simpleNav"},
-                            "guidance": {"type": "inertial3D", "sigma_R0N": [0, 0, 0]},
-                            "control": {
-                                "type": "mrpFeedback",
-                                "k": 3.5,
-                                "p": 30.0,
-                                "ki": -1.0,
-                            },
-                            "allocation": {"type": "rwMotorTorque"},
-                            "momentum_management": {
-                                "type": "thrMomentumDumping",
-                                "hs_min": 10.0,
-                                "max_counter_value": 20,
-                                "rearm_period": 10.0,
-                            },
-                        },
-                    }
-                ],
-            }
-        )
+        config = validate_scenario(self._thruster_dumping_scenario())
         result = ScenarioRunner(config).run(duration=600.0)
         momentum = _net_wheel_momentum(result.frames["sc1.rw_speeds"], js=0.2)
         start, end = np.linalg.norm(momentum[0]), np.linalg.norm(momentum[-1])

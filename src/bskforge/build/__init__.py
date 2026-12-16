@@ -21,12 +21,12 @@ from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
 from bskforge.build.ground import build_ground_stations
+from bskforge.build.registry import builder_for
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
 from bskforge.build.structure import build_structure
 from bskforge.build.translation import build_translations
 from bskforge.build.world import build_world
-from bskforge.errors import UnsupportedError
 from bskforge.schema.root import ScenarioConfig
 
 
@@ -61,21 +61,13 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
         build_disturbances(ctx, bundle)
         build_structure(ctx, bundle)
         for effector_cfg in bundle.config.effectors:
-            builder = EFFECTOR_BUILDERS.get(effector_cfg.type)
-            if builder is None:
-                raise UnsupportedError(
-                    f"unknown effector type {effector_cfg.type!r}; "
-                    f"supported: {', '.join(sorted(EFFECTOR_BUILDERS))}"
-                )
-            builder(ctx, bundle, effector_cfg)
+            builder_for(EFFECTOR_BUILDERS, effector_cfg.type, "effector")(
+                ctx, bundle, effector_cfg
+            )
         for sensor_cfg in bundle.config.sensors:
-            sensor_builder = SENSOR_BUILDERS.get(sensor_cfg.type)
-            if sensor_builder is None:
-                raise UnsupportedError(
-                    f"unknown sensor type {sensor_cfg.type!r}; supported: "
-                    f"{', '.join(sorted(SENSOR_BUILDERS))}"
-                )
-            sensor_builder(ctx, bundle, sensor_cfg)
+            builder_for(SENSOR_BUILDERS, sensor_cfg.type, "sensor")(
+                ctx, bundle, sensor_cfg
+            )
         build_css_constellations(ctx, bundle)
         build_fsw(ctx, bundle)
 

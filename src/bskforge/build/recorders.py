@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from Basilisk.utilities import simHelpers
-
 from bskforge.build.context import (
     DYN_TASK,
     FSW_TASK,
@@ -111,16 +109,5 @@ def _record(
     """Create one recorder on ``msg`` and register it for export."""
     if cfg is None or not cfg.enabled:
         return
-    sample_time = cfg.sample_time
-    if sample_time is None:
-        sample_time = simHelpers.samplingTime(
-            ctx.stop_time_ns(),
-            ctx.dyn_rate_ns(),
-            ctx.config.logging.default_num_points,
-        )
-    recorder = msg.recorder(int(sample_time))
-    if task == DYN_TASK:
-        ctx.add_dyn(recorder, priority=100)
-    else:
-        ctx.add_to_task(task, recorder)
+    recorder = ctx.attach_recorder(msg, cfg.sample_time, task)
     bundle.recorders.append(RecorderSpec(key=key, recorder=recorder))

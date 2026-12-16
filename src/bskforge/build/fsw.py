@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -49,19 +50,27 @@ from Basilisk.utilities import RigidBodyKinematics as rbk
 
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.environment import MAGNETIC_FIELD
-from bskforge.build.registry import apply_params
+from bskforge.build.registry import apply_params, builder_for
 from bskforge.errors import BuildError
 from bskforge.schema.fsw import (
     AllocationConfig,
+    CelestialTwoBodyPointGuidance,
     ControlConfig,
     CssWlsEstEstimator,
     DesaturationConfig,
     FswSection,
+    HillPointGuidance,
+    Inertial3DGuidance,
     InertialUkfEstimator,
+    LocationPointingGuidance,
     MomentumManagementConfig,
     PointingDeadbandConfig,
     SunlineSuKFEstimator,
+    SunSafePointGuidance,
     ThrusterTorqueAllocation,
+    VehiclePointGuidance,
+    VelocityPointGuidance,
+    WaypointReferenceGuidance,
 )
 
 
@@ -529,6 +538,9 @@ def _resolve_scenario_path(ctx: SimContext, path_str: str) -> Any:
     )
 
 
+_Guidance = tuple[Any, Any, str]
+
+
 def _build_guidance(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: FswSection, nav_msg: Any
 ) -> tuple[Any, str]:
@@ -538,156 +550,192 @@ def _build_guidance(
     ``attTrackingError``, or ``"guid"`` for a module that emits the
     tracking error (``AttGuidMsg``) directly.
     """
-    if cfg.guidance is None:
-        return None, "ref"
     guid = cfg.guidance
+    if guid is None:
+        return None, "ref"
+    builder = builder_for(_GUIDANCE_BUILDERS, guid.type, "guidance")
+    ref, out_msg, kind = builder(ctx, bundle, guid, nav_msg)
+    apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
+    ctx.add_fsw(ref)
+    ctx.register_tag(ref.ModelTag, ref)
+    bundle.fsw["guidance"] = ref
+    return out_msg, kind
+
+
+def _subscribe_orbit_frame(ctx: SimContext, bundle: SpacecraftBundle, ref: Any) -> None:
+    """Feed own translation and the central body's ephemeris to ``ref``."""
+    ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    planet = _central_ephem(ctx)
+    if planet is not None:
+        ref.celBodyInMsg.subscribeTo(_ephem_from(ctx, planet, "central"))
+
+
+def _guide_inertial3d(
+    ctx: SimContext, bundle: SpacecraftBundle, guid: Inertial3DGuidance, nav_msg: Any
+) -> _Guidance:
+    ref = inertial3D.inertial3D()
+    ref.ModelTag = f"{bundle.config.name}_inertial3D"
+    ref.sigma_R0N = list(guid.sigma_R0N)
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_velocity_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: VelocityPointGuidance,
+    nav_msg: Any,
+) -> _Guidance:
+    ref = velocityPoint.velocityPoint()
+    ref.ModelTag = f"{bundle.config.name}_velocityPoint"
+    ref.mu = guid.mu if guid.mu is not None else ctx.central_mu
+    _subscribe_orbit_frame(ctx, bundle, ref)
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_hill_point(
+    ctx: SimContext, bundle: SpacecraftBundle, guid: HillPointGuidance, nav_msg: Any
+) -> _Guidance:
+    ref = hillPoint.hillPoint()
+    ref.ModelTag = f"{bundle.config.name}_hillPoint"
+    _subscribe_orbit_frame(ctx, bundle, ref)
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_sun_safe_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: SunSafePointGuidance,
+    nav_msg: Any,
+) -> _Guidance:
     name = bundle.config.name
-    if guid.type == "inertial3D":
-        ref = inertial3D.inertial3D()
-        ref.ModelTag = f"{name}_inertial3D"
-        ref.sigma_R0N = list(guid.sigma_R0N)
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "velocityPoint":
-        ref = velocityPoint.velocityPoint()
-        ref.ModelTag = f"{name}_velocityPoint"
-        ref.mu = guid.mu if guid.mu is not None else ctx.central_mu
-        ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        planet = _central_ephem(ctx)
-        if planet is not None:
-            ref.celBodyInMsg.subscribeTo(_ephem_from(ctx, planet, "central"))
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "hillPoint":
-        ref = hillPoint.hillPoint()
-        ref.ModelTag = f"{name}_hillPoint"
-        ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        planet = _central_ephem(ctx)
-        if planet is not None:
-            ref.celBodyInMsg.subscribeTo(_ephem_from(ctx, planet, "central"))
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "sunSafePoint":
-        sunline = sunlineEphem.sunlineEphem()
-        sunline.ModelTag = f"{name}_sunlineEphem"
-        sunline.scPositionInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        sunline.scAttitudeInMsg.subscribeTo(nav_msg)
-        sunline.sunPositionInMsg.subscribeTo(
-            _ephem_from(ctx, ctx.ensure_sun_msg(), "sun")
-        )
-        ctx.add_fsw(sunline)
-        ctx.register_tag(sunline.ModelTag, sunline)
-        ref = sunSafePoint.sunSafePoint()
-        ref.ModelTag = f"{name}_sunSafePoint"
-        ref.sHatBdyCmd = list(guid.sun_axis_B)
-        ref.sunAxisSpinRate = guid.spin_rate
-        ref.sunDirectionInMsg.subscribeTo(sunline.navStateOutMsg)
-        ref.imuInMsg.subscribeTo(nav_msg)
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attGuidanceOutMsg, "guid"
-    if guid.type == "locationPointing":
-        ref = locationPointing.locationPointing()
-        ref.ModelTag = f"{name}_locationPointing"
-        latlon = guid.target_latlon or []
-        ref.pHat_B = list(guid.point_axis_B)
-        ref.cHat_B = list(guid.scan_axis_B)
-        # Ground targets rotate with the planet, so the module needs own attitude.
-        ref.scAttInMsg.subscribeTo(nav_msg)
-        ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        if guid.target_body is not None:
-            ref.celBodyInMsg.subscribeTo(
-                _ephem_for(ctx, guid.target_body, "locationPointing")
-            )
-        elif guid.target_position_N is not None:
-            target = messaging.NavTransMsgPayload()
-            target.r_BN_N = list(guid.target_position_N)
-            ref.scTargetInMsg.subscribeTo(messaging.NavTransMsg().write(target))
-        else:
-            planet = _central_ephem(ctx)
-            if planet is None:
-                raise BuildError(
-                    f"spacecraft {name!r}: locationPointing target_latlon needs "
-                    "the central body's SPICE orientation"
-                )
-            writer = _GroundStateWriter(
-                planet,
-                messaging.GroundStateMsg(),
-                latlon[0],
-                latlon[1],
-                latlon[2],
-                float(ctx.central_body.radEquator),
-                float(ctx.central_body.radEquator)
-                * float(ctx.central_body.radiusRatio),
-            )
-            writer.ModelTag = f"{name}_groundState"
-            ctx.add_fsw(writer)
-            ctx.register_tag(writer.ModelTag, writer)
-            ref.locationInMsg.subscribeTo(writer.out_msg)
-            bundle.fsw["ground_state"] = writer
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "vehiclePoint":
-        ref = locationPointing.locationPointing()
-        ref.ModelTag = f"{name}_vehiclePoint"
-        # With scTargetInMsg the module aligns pHat_B with own minus target
-        # position, so the axis is negated to point at the target.
-        ref.pHat_B = [-float(v) for v in guid.point_axis_B]
-        ref.cHat_B = list(guid.scan_axis_B)
-        # Own attitude here would be echoed back as the reference, zeroing the error.
-        ref.scAttInMsg.subscribeTo(pointing_attitude(ctx, bundle))
-        ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        # The target's nav is registered first so tick 1 reads a written state.
-        ref.scTargetInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "celestialTwoBodyPoint":
-        ref = celestialTwoBodyPoint.celestialTwoBodyPoint()
-        ref.ModelTag = f"{name}_celestialTwoBodyPoint"
-        ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    sunline = sunlineEphem.sunlineEphem()
+    sunline.ModelTag = f"{name}_sunlineEphem"
+    sunline.scPositionInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    sunline.scAttitudeInMsg.subscribeTo(nav_msg)
+    sunline.sunPositionInMsg.subscribeTo(_ephem_from(ctx, ctx.ensure_sun_msg(), "sun"))
+    ctx.add_fsw(sunline)
+    ctx.register_tag(sunline.ModelTag, sunline)
+    ref = sunSafePoint.sunSafePoint()
+    ref.ModelTag = f"{name}_sunSafePoint"
+    ref.sHatBdyCmd = list(guid.sun_axis_B)
+    ref.sunAxisSpinRate = guid.spin_rate
+    ref.sunDirectionInMsg.subscribeTo(sunline.navStateOutMsg)
+    ref.imuInMsg.subscribeTo(nav_msg)
+    return ref, ref.attGuidanceOutMsg, "guid"
+
+
+def _guide_location_pointing(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: LocationPointingGuidance,
+    nav_msg: Any,
+) -> _Guidance:
+    name = bundle.config.name
+    ref = locationPointing.locationPointing()
+    ref.ModelTag = f"{name}_locationPointing"
+    latlon = guid.target_latlon or []
+    ref.pHat_B = list(guid.point_axis_B)
+    ref.cHat_B = list(guid.scan_axis_B)
+    # Ground targets rotate with the planet, so the module needs own attitude.
+    ref.scAttInMsg.subscribeTo(nav_msg)
+    ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    if guid.target_body is not None:
         ref.celBodyInMsg.subscribeTo(
-            _ephem_for(ctx, guid.target_body, "celestialTwoBodyPoint")
+            _ephem_for(ctx, guid.target_body, "locationPointing")
         )
-        ref.secCelBodyInMsg.subscribeTo(
-            _ephem_for(ctx, guid.constraint_body, "celestialTwoBodyPoint")
+    elif guid.target_position_N is not None:
+        target = messaging.NavTransMsgPayload()
+        target.r_BN_N = list(guid.target_position_N)
+        ref.scTargetInMsg.subscribeTo(messaging.NavTransMsg().write(target))
+    else:
+        planet = _central_ephem(ctx)
+        if planet is None:
+            raise BuildError(
+                f"spacecraft {name!r}: locationPointing target_latlon needs "
+                "the central body's SPICE orientation"
+            )
+        writer = _GroundStateWriter(
+            planet,
+            messaging.GroundStateMsg(),
+            latlon[0],
+            latlon[1],
+            latlon[2],
+            float(ctx.central_body.radEquator),
+            float(ctx.central_body.radEquator) * float(ctx.central_body.radiusRatio),
         )
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    if guid.type == "waypointReference":
-        path = _resolve_scenario_path(ctx, str(guid.waypoint_file))
-        ref = waypointReference.WaypointReference()
-        ref.ModelTag = f"{name}_waypointReference"
-        ref.dataFileName = str(path)
-        ref.delimiter = guid.delimiter
-        ref.attitudeType = guid.attitude_type
-        ref.useReferenceFrame = guid.reference_frame
-        ref.headerLines = guid.header_lines
-        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
-        ctx.add_fsw(ref)
-        ctx.register_tag(ref.ModelTag, ref)
-        bundle.fsw["guidance"] = ref
-        return ref.attRefOutMsg, "ref"
-    raise BuildError(f"unsupported guidance type {guid.type!r}")
+        writer.ModelTag = f"{name}_groundState"
+        ctx.add_fsw(writer)
+        ctx.register_tag(writer.ModelTag, writer)
+        ref.locationInMsg.subscribeTo(writer.out_msg)
+        bundle.fsw["ground_state"] = writer
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_vehicle_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: VehiclePointGuidance,
+    nav_msg: Any,
+) -> _Guidance:
+    ref = locationPointing.locationPointing()
+    ref.ModelTag = f"{bundle.config.name}_vehiclePoint"
+    # With scTargetInMsg the module aligns pHat_B with own minus target
+    # position, so the axis is negated to point at the target.
+    ref.pHat_B = [-float(v) for v in guid.point_axis_B]
+    ref.cHat_B = list(guid.scan_axis_B)
+    # Own attitude here would be echoed back as the reference, zeroing the error.
+    ref.scAttInMsg.subscribeTo(pointing_attitude(ctx, bundle))
+    ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    # The target's nav is registered first so tick 1 reads a written state.
+    ref.scTargetInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_celestial_two_body_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: CelestialTwoBodyPointGuidance,
+    nav_msg: Any,
+) -> _Guidance:
+    ref = celestialTwoBodyPoint.celestialTwoBodyPoint()
+    ref.ModelTag = f"{bundle.config.name}_celestialTwoBodyPoint"
+    ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    ref.celBodyInMsg.subscribeTo(
+        _ephem_for(ctx, guid.target_body, "celestialTwoBodyPoint")
+    )
+    ref.secCelBodyInMsg.subscribeTo(
+        _ephem_for(ctx, guid.constraint_body, "celestialTwoBodyPoint")
+    )
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_waypoint_reference(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: WaypointReferenceGuidance,
+    nav_msg: Any,
+) -> _Guidance:
+    path = _resolve_scenario_path(ctx, str(guid.waypoint_file))
+    ref = waypointReference.WaypointReference()
+    ref.ModelTag = f"{bundle.config.name}_waypointReference"
+    ref.dataFileName = str(path)
+    ref.delimiter = guid.delimiter
+    ref.attitudeType = guid.attitude_type
+    ref.useReferenceFrame = guid.reference_frame
+    ref.headerLines = guid.header_lines
+    return ref, ref.attRefOutMsg, "ref"
+
+
+_GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
+    "inertial3D": _guide_inertial3d,
+    "velocityPoint": _guide_velocity_point,
+    "hillPoint": _guide_hill_point,
+    "sunSafePoint": _guide_sun_safe_point,
+    "locationPointing": _guide_location_pointing,
+    "vehiclePoint": _guide_vehicle_point,
+    "celestialTwoBodyPoint": _guide_celestial_two_body_point,
+    "waypointReference": _guide_waypoint_reference,
+}
 
 
 def _build_tracking_error(
@@ -1005,6 +1053,11 @@ def _build_dipole_chain(
     return mapping.dipoleRequestMtbOutMsg
 
 
+#: thrForceMapping scales forces down when the torque-direction error exceeds
+#: angErrThresh; that error never exceeds pi, so a delta-H impulse is never scaled.
+_NO_SATURATION_SCALING = 3.15
+
+
 def _build_momentum_management(
     ctx: SimContext,
     bundle: SpacecraftBundle,
@@ -1036,6 +1089,7 @@ def _build_momentum_management(
         desat.rwConfigDataInMsg.subscribeTo(bundle.rw.cfg_msg)
         rearm = _DumpRearm(desat, management.rearm_period)
         rearm.ModelTag = f"{bundle.config.name}_thrDumpRearm"
+        # The re-arm runs first so the module evaluates delta-H in the same tick.
         ctx.add_fsw(rearm)
         ctx.add_fsw(desat)
         ctx.register_tag(desat.ModelTag, desat)
@@ -1045,7 +1099,7 @@ def _build_momentum_management(
             bundle,
             f"{bundle.config.name}_thrForceMapping",
             desat.deltaHOutMsg,
-            ang_err_thresh=3.15,
+            ang_err_thresh=_NO_SATURATION_SCALING,
         )
         dump = thrMomentumDumping.thrMomentumDumping()
         dump.ModelTag = f"{bundle.config.name}_thrDump"
