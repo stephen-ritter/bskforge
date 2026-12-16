@@ -90,7 +90,7 @@ def _collapse_union(node: dict) -> dict:
 def _type_name(node: dict) -> str:
     """Short human type label for a property schema node."""
     if "enum" in node:
-        return "`" + " / ".join(f"`{v}`" for v in node["enum"]) + "`"
+        return _enum_text(node["enum"])
     if node.get("anyOf") or node.get("oneOf"):
         members = _raw_union(node)
         kinds = _union_kinds(node)
@@ -107,7 +107,7 @@ def _type_name(node: dict) -> str:
     if "$ref" in node:
         target = _resolve(node)
         if target.get("enum"):
-            return "`" + " / ".join(f"`{v}`" for v in target["enum"]) + "`"
+            return _enum_text(target["enum"])
         name = node["$ref"].rsplit("/", 1)[-1]
         return f"`{name}`"
     if node.get("type") == "array":
@@ -126,6 +126,10 @@ def _type_name(node: dict) -> str:
         "string": "str",
         "boolean": "bool",
     }.get(str(node.get("type")), "table")
+
+
+def _enum_text(values: list) -> str:
+    return " / ".join(f"`{v}`" for v in values)
 
 
 def _default_text(prop: dict) -> str:
@@ -221,14 +225,7 @@ def _walk(node: dict, path: str, out: list[str], skip: set[str] | None = None) -
         child = path + "." + key
         variants = _object_variants(prop)
         if variants:
-            shared, owners = _shared_variant_tables(variants)
-            for kind, variant in variants:
-                out.append(f"### `[{child}]` — `{kind}`")
-                _walk(variant, child, out, set(shared))
-            for shared_key, shared_model in shared.items():
-                used = ", ".join(f"`{k}`" for k in owners.get(shared_key, []))
-                out.append(f"### `[{child}.{shared_key}]` — used by {used}")
-                _walk(shared_model, f"{child}.{shared_key}", out)
+            _emit_variants(variants, f"[{child}]", child, "###", out)
             continue
         target = _collapse_union(prop)
         if target.get("type") == "object" and target.get("properties"):
@@ -237,20 +234,32 @@ def _walk(node: dict, path: str, out: list[str], skip: set[str] | None = None) -
             continue
         items = _item_schema(_resolve(prop) if "$ref" in prop else prop)
         if items is not None:
-            items = _resolve(items)
-            item_variants = _object_variants(items)
-            if item_variants:
-                shared, owners = _shared_variant_tables(item_variants)
-                for kind, variant in item_variants:
-                    out.append(f"### `[[{child}]]` — `{kind}`")
-                    _walk(variant, child, out, set(shared))
-                for shared_key, shared_model in shared.items():
-                    used = ", ".join(f"`{k}`" for k in owners.get(shared_key, []))
-                    out.append(f"### `[[{child}]].{shared_key}` — used by {used}")
-                    _walk(shared_model, f"{child}.{shared_key}", out)
-            elif items.get("properties"):
-                out.append(f"### `[[{child}]]`")
-                _walk(items, child, out)
+            _emit_items(_resolve(items), child, "###", out)
+
+
+def _emit_items(items: dict, path: str, level: str, out: list[str]) -> None:
+    """Emit the sections of an array-of-tables field at heading ``level``."""
+    variants = _object_variants(items)
+    if variants:
+        _emit_variants(variants, f"[[{path}]]", path, level, out)
+    elif items.get("properties"):
+        out.append(f"{level} `[[{path}]]`")
+        _walk(items, path, out)
+
+
+def _emit_variants(
+    variants: list[tuple[str, dict]], label: str, path: str, level: str, out: list[str]
+) -> None:
+    """Emit one section per union variant, then each table the variants share."""
+    shared, owners = _shared_variant_tables(variants)
+    for kind, variant in variants:
+        out.append(f"{level} `{label}` — `{kind}`")
+        _walk(variant, path, out, set(shared))
+    for key, model in shared.items():
+        used = ", ".join(f"`{k}`" for k in owners[key])
+        heading = f"{label}.{key}" if label.startswith("[[") else f"[{path}.{key}]"
+        out.append(f"{level} `{heading}` — used by {used}")
+        _walk(model, f"{path}.{key}", out)
 
 
 def _shared_variant_tables(
@@ -315,14 +324,7 @@ def generate_markdown() -> str:
             continue
         items = _item_schema(target)
         if items is not None:
-            variants = _object_variants(_resolve(items))
-            if variants:
-                for kind, variant in variants:
-                    out.append(f"## `[[{key}]]` — `{kind}`")
-                    _walk(variant, key, out)
-            elif items.get("properties"):
-                out.append(f"## `[[{key}]]`")
-                _walk(items, key, out)
+            _emit_items(_resolve(items), key, "##", out)
     return "\n".join(out).rstrip() + "\n"
 
 

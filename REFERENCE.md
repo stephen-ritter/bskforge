@@ -56,7 +56,7 @@ A gravitating body: [[world.gravities]].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `name` | str |  | ✅ |  |
-| `type` | ``planet` / `custom`` | `'planet'` |  |  |
+| `type` | `planet` / `custom` | `'planet'` |  |  |
 | `central` | bool | `False` |  |  |
 | `mu` | float / `null` | `None` |  | Gravitational parameter [m^3/s^2] (custom) |
 | `radius` | float / `null` | `None` |  | Equatorial radius [m] (custom) |
@@ -96,7 +96,7 @@ Planetary magnetic field: [environment.magnetic_field].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | ``centered_dipole` / `wmm`` | `'centered_dipole'` |  |  |
+| `type` | `centered_dipole` / `wmm` | `'centered_dipole'` |  |  |
 
 ### `[environment.atmosphere]`
 Planetary atmosphere: [environment.atmosphere].
@@ -104,7 +104,7 @@ Planetary atmosphere: [environment.atmosphere].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | ``exponential` / `msis`` | `'exponential'` |  |  |
+| `type` | `exponential` / `msis` | `'exponential'` |  |  |
 | `ap` | float | `4.0` |  | Daily Ap index (MSIS) |
 | `f107` | float | `150.0` |  | F10.7 flux (MSIS) |
 
@@ -179,7 +179,7 @@ Coarse sun sensor: type = "coarseSunSensor".
 | `bias` | float / `null` | `None` |  | Output bias [-] |
 | `scale` | float / `null` | `None` |  | scaleFactor [1] |
 | `max_output` | float / `null` | `None` |  | maxOutput [-] |
-| `fault_state` | ``nominal` / `off` / `stuck_current` / `stuck_max` / `stuck_random` / `random`` | `'nominal'` |  |  |
+| `fault_state` | `nominal` / `off` / `stuck_current` / `stuck_max` / `stuck_random` / `random` | `'nominal'` |  |  |
 | `fault_noise_sigma` | float / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
@@ -235,7 +235,7 @@ Magnetometer: type = "magnetometer".
 | `bias` | array[float] / `null` | `None` |  | Sensor bias [T] |
 | `scale` | float / `null` | `None` |  | scaleFactor [1] |
 | `output_limit` | float / `null` | `None` |  | +/- clamp [T] |
-| `fault_state` | ``nominal` / `stuck_current` / `stuck_value` / `spiking`` | `'nominal'` |  |  |
+| `fault_state` | `nominal` / `stuck_current` / `stuck_value` / `spiking` | `'nominal'` |  |  |
 | `stuck_value` | array[float] / `null` | `None` |  | stuckValue [T] |
 | `spike_probability` | float / `null` | `None` |  |  |
 | `spike_amount` | float / `null` | `None` |  | spikeAmount [1] |
@@ -317,7 +317,7 @@ A single reaction wheel device.
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `max_speed` | float | `5500.0` |  | Max speed [rad/s] |
 | `max_torque` | float / `null` | `None` |  | Motor torque limit [Nm] |
-| `jitter_model` | ``none` / `constant` / `speedDependent`` | `'none'` |  |  |
+| `jitter_model` | `none` / `constant` / `speedDependent` | `'none'` |  |  |
 | `initial_speed` | float | `0.0` |  | Initial wheel speed [rpm] |
 
 ### `[spacecraft.effectors.recorder]`
@@ -421,7 +421,7 @@ Atmospheric drag: type = "drag".
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'drag'` |  |  |
-| `model` | ``cannonball` / `faceted`` | `'cannonball'` |  |  |
+| `model` | `cannonball` / `faceted` | `'cannonball'` |  |  |
 | `area` | float | `20.0` |  | Projected area [m^2] |
 | `drag_coeff` | float | `2.2` |  | Drag coeff [-] |
 | `facets` | array[table] |  |  |  |
@@ -443,7 +443,7 @@ Solar radiation pressure: type = "solarRadiationPressure".
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'solarRadiationPressure'` |  |  |
-| `model` | ``cannonball` / `faceted`` | `'cannonball'` |  |  |
+| `model` | `cannonball` / `faceted` | `'cannonball'` |  |  |
 | `area` | float | `20.0` |  | Cannonball area [m^2] |
 | `reflection_coeff` | float | `1.3` |  | coefficientReflection [-] |
 | `facets` | array[table] |  |  |  |
@@ -525,7 +525,7 @@ Planetary magnetic field: [environment.magnetic_field].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | ``centered_dipole` / `wmm`` | `'centered_dipole'` |  |  |
+| `type` | `centered_dipole` / `wmm` | `'centered_dipole'` |  |  |
 
 ### `[spacecraft.environment.atmosphere]`
 Planetary atmosphere: [environment.atmosphere].
@@ -533,7 +533,7 @@ Planetary atmosphere: [environment.atmosphere].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | ``exponential` / `msis`` | `'exponential'` |  |  |
+| `type` | `exponential` / `msis` | `'exponential'` |  |  |
 | `ap` | float | `4.0` |  | Daily Ap index (MSIS) |
 | `f107` | float | `150.0` |  | F10.7 flux (MSIS) |
 
@@ -804,7 +804,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `directory` | str / `null` | `None` |  |  |
-| `format` | ``csv` / `parquet` / `npz`` | `'csv'` |  |  |
+| `format` | `csv` / `parquet` / `npz` | `'csv'` |  |  |
 | `default_num_points` | int | `1000` |  |  |
 
 ## `[visualization]`
@@ -834,7 +834,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `save_images` | bool | `False` |  |  |
 | `save_dir` | str / `null` | `None` |  |  |
 | `record_rate` | int | `0` |  | Store every Nth captured frame; 0 stores nothing |
-| `record_mode` | ``cadence` / `snap`` | `'cadence'` |  | Frames to store: every Nth capture ('cadence') or triggered captures only ('snap') |
+| `record_mode` | `cadence` / `snap` | `'cadence'` |  | Frames to store: every Nth capture ('cadence') or triggered captures only ('snap') |
 | `downlink` | bool | `False` |  |  |
 
 ## `[[store]]`
@@ -859,7 +859,7 @@ One data downlink from a vehicle: [[downlinks]].
 | `bit_rate_request` | float |  | ✅ | bitRateRequest [bit/s] |
 | `packet_size_bits` | float | `256.0` |  | packetSizeBits [bit] |
 | `max_retransmissions` | int | `10` |  | attempts per packet |
-| `remove_on` | ``attempted` / `delivered`` | `'attempted'` |  |  |
+| `remove_on` | `attempted` / `delivered` | `'attempted'` |  |  |
 | `rng_seed` | int / `null` | `None` |  |  |
 
 ## `[custom]`

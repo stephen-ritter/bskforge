@@ -199,6 +199,20 @@ class TestGeneratedReference:
         assert md.count("### `[[spacecraft.sensors]].recorder`") == 1
         assert md.count("### `[[spacecraft.sensors]]` — ") == 6
 
+    def test_enum_choices_render_as_separate_code_spans(self):
+        from bskforge.reference import generate_markdown
+
+        md = generate_markdown()
+        assert "| `centered_dipole` / `wmm` |" in md
+        nested = [line for line in md.splitlines() if "``" in line]
+        assert nested == [], f"nested backticks in: {nested[:3]}"
+
+    def test_committed_reference_matches_the_generator(self):
+        from bskforge.reference import generate_markdown
+
+        committed = (EXAMPLES.parent / "REFERENCE.md").read_text()
+        assert committed == generate_markdown(), "REFERENCE.md is stale"
+
     def test_toml_template_lists_fields_with_defaults(self):
         import tomllib
 
