@@ -128,6 +128,8 @@ def build_thrusters(
         kwargs: dict[str, Any] = dict(device.params)
         if device.max_thrust is not None:
             kwargs["MaxThrust"] = device.max_thrust
+        if device.min_on_time is not None:
+            kwargs["MinOnTime"] = device.min_on_time
         factory.create(
             device.model,
             list(device.position_B),

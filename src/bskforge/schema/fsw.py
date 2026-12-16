@@ -343,6 +343,67 @@ ControlConfig = Annotated[
 ]
 
 
+# --- Translation -----------------------------------------------------------
+class HillFrameRelativeTranslation(PassthroughModel):
+    """Hold a point in a sister's Hill frame: ``type = "hillFrameRelative"``.
+
+    The relative state is the one ``[[formations]]`` records, and the law is
+    Basilisk's ``hillFrameRelativeControl``. The declaration's real choice is
+    how the commanded force reaches the plant:
+
+    ``authority = "pulses"`` allocates the force across the declared thruster
+    set, honouring every device's ``min_on_time``: the tank drains and the
+    achievable accuracy follows the pulse floor, the deadband and the decision
+    period. ``authority = "ideal"`` applies the force to the vehicle directly:
+    the loop, the gains and the disturbance rejection are real, the propellant
+    is modelled rather than drawn, and the ``fuel`` row stays flat -- which is
+    the difference the file has to own. Both report the same columns.
+
+    Attributes:
+        target: Vehicle whose Hill frame is the reference.
+        hold_H: Hold point in that frame [m].
+        hold_v_H: Relative velocity at the hold point [m/s].
+        k: Position gain on the position error [1/s^2].
+        p: Rate gain on the relative velocity [1/s]; damping is
+            ``p / (2 * sqrt(k))``, so the two are named together.
+        period: Seconds between hold decisions; the command is held between
+            them, as a formation is flown.
+        inner_m: Position error below which no force is commanded.
+        outer_m: Position error above which the hold re-arms; the pair keeps a
+            bird parked at the limit from firing on every decision.
+        max_force: Ceiling on the commanded force [N]; unbounded when unset.
+        authority: ``"pulses"`` or ``"ideal"``.
+        mu: Gravitational parameter of the central body [m^3/s^2]; taken from
+            the world when unset.
+    """
+
+    type: Literal["hillFrameRelative"] = "hillFrameRelative"
+    target: str
+    hold_H: Vec3 = [0.0, 0.0, 0.0]
+    hold_v_H: Vec3 = [0.0, 0.0, 0.0]
+    k: float = Field(1.0e-4, gt=0, description="position gain [1/s^2]")
+    p: float = Field(2.0e-2, gt=0, description="rate gain [1/s]")
+    period: float = Field(10.0, gt=0, description="hold decision interval [s]")
+    inner_m: float = Field(0.5, ge=0, description="no force inside this [m]")
+    outer_m: float = Field(1.0, ge=0, description="re-arm above this [m]")
+    max_force: float | None = Field(None, gt=0, description="force ceiling [N]")
+    authority: Literal["pulses", "ideal"] = "pulses"
+    mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
+
+    @model_validator(mode="after")
+    def _deadband_has_a_band(self) -> HillFrameRelativeTranslation:
+        """Refuse thresholds with no hysteresis between them."""
+        if self.inner_m > self.outer_m:
+            raise ValueError(
+                f"hillFrameRelative: inner bound {self.inner_m:g} m is outside "
+                f"the outer bound {self.outer_m:g} m"
+            )
+        return self
+
+
+TranslationConfig = Annotated[HillFrameRelativeTranslation, Field(discriminator="type")]
+
+
 # --- Allocation ------------------------------------------------------------
 class RwMotorTorqueAllocation(PassthroughModel):
     """Map commanded torque to RW motor torques: ``type = "rwMotorTorque"``."""
@@ -517,6 +578,7 @@ class FswSection(PassthroughModel):
         control: Attitude control law producing a commanded body torque.
         deadband: Two-level pointing deadband in front of the control law.
         allocation: Maps the commanded torque onto effector device commands.
+        translation: Holds a point in another vehicle's Hill frame.
         momentum_management: Reaction-wheel momentum dumping through
             thrusters or MTBs.
         desaturation: Wheel-speed null-space steering stage.
@@ -527,6 +589,7 @@ class FswSection(PassthroughModel):
     control: ControlConfig | None = None
     deadband: PointingDeadbandConfig | None = None
     allocation: AllocationConfig | None = None
+    translation: TranslationConfig | None = None
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
 

@@ -24,6 +24,7 @@ from bskforge.build.ground import build_ground_stations
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
 from bskforge.build.structure import build_structure
+from bskforge.build.translation import build_translations
 from bskforge.build.world import build_world
 from bskforge.errors import UnsupportedError
 from bskforge.schema.root import ScenarioConfig
@@ -41,7 +42,8 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     Phases, in order: custom tasks → world → spacecraft → environment →
     disturbances → effectors → sensors → FSW → custom modules → custom
-    connections → formations → comm links → ground stations → station links
+    connections → formations → translations → comm links → ground stations →
+    station links
     → downlinks → power → thermal → recorders → custom events → visualization →
     cameras. A
     station is built before any tie to it, so a site has one module in the
@@ -93,6 +95,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     custom.build_custom_modules(ctx)
     custom.build_custom_connections(ctx)
     build_formations(ctx)
+    build_translations(ctx)
     build_comm_links(ctx)
     build_ground_stations(ctx)
     build_station_links(ctx)

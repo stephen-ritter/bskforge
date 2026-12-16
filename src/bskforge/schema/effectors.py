@@ -73,6 +73,7 @@ class ThrusterDevice(PassthroughModel):
         direction_B: Force direction unit vector in the body frame.
         position_B: Thruster location in the body frame.
         max_thrust: Peak force; forwarded as ``MaxThrust``.
+        min_on_time: Smallest firing; forwarded as ``MinOnTime``.
         model: ``simIncludeThruster`` preset name (e.g.
             ``"MOOG_Monarc_5"``); ``"Blank_Thruster"`` takes its
             characteristics from the knobs and ``params`` below.
@@ -85,6 +86,12 @@ class ThrusterDevice(PassthroughModel):
     direction_B: Vec3 = [1.0, 0.0, 0.0]
     position_B: Vec3 = [0.0, 0.0, 0.0]
     max_thrust: float | None = Field(None, gt=0, description="Peak force [N]")
+    min_on_time: float | None = Field(
+        None,
+        gt=0,
+        description="Smallest firing [s]; a pulse set that holds a position "
+        "must declare it, because it sets the achievable accuracy",
+    )
     model: str = "Blank_Thruster"
 
 

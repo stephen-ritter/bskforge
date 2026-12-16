@@ -44,6 +44,71 @@ def frames_from_recorders(recorders: list[RecorderSpec]) -> dict[str, pd.DataFra
     return frames
 
 
+def _cumulative_impulse(frame: pd.DataFrame) -> np.ndarray:
+    """Integrate the magnitude of a recorded force column, in N s."""
+    axes = [f"forceRequestInertial[{i}]" for i in range(3)]
+    magnitude = np.linalg.norm(frame[axes].to_numpy(float), axis=1)
+    time = frame["time"].to_numpy(float)
+    steps = np.zeros(len(time))
+    steps[1:] = 0.5 * (magnitude[1:] + magnitude[:-1]) * np.diff(time)
+    return np.cumsum(steps)
+
+
+def hold_frames(
+    frames: dict[str, pd.DataFrame], config: Any
+) -> dict[str, pd.DataFrame]:
+    """Add each holding vehicle's station-keeping budget as ``<name>.hold``.
+
+    Both authorities produce the same columns, which is the point: under ideal
+    force authority ``pulses_open`` is zero and ``fuel_kg`` does not move, so a
+    modelled propellant bill cannot be read as a paid one. ``demanded_impulse_Ns``
+    is what the law asked for, ``applied_impulse_Ns`` what the plant received --
+    equal under ideal authority, and equal only after quantisation under pulses.
+
+    Args:
+        frames: Streams from :func:`frames_from_recorders`.
+        config: Scenario configuration, which names the holding vehicles.
+
+    Returns:
+        One DataFrame per vehicle declaring ``[spacecraft.fsw.translation]``.
+    """
+    budgets: dict[str, pd.DataFrame] = {}
+    for sc in config.spacecraft:
+        if sc.fsw is None or sc.fsw.translation is None:
+            continue
+        name = sc.name
+        demand = frames.get(f"{name}.hold_demand")
+        applied = frames.get(f"{name}.hold_applied")
+        pulses = frames.get(f"{name}.hold_pulses")
+        if demand is None or applied is None or pulses is None:
+            continue
+        frame = pd.DataFrame({"time": demand["time"].to_numpy(float)})
+        frame["demanded_impulse_Ns"] = _cumulative_impulse(demand)
+        frame["applied_impulse_Ns"] = _cumulative_impulse(applied)
+        columns = [c for c in pulses.columns if c.startswith("OnTimeRequest")]
+        on_times = pulses[columns].to_numpy(float)
+        frame["on_time_s"] = on_times.sum(axis=1)
+        frame["pulses_open"] = (on_times > 0.0).sum(axis=1)
+        frame["firing_decisions"] = np.cumsum((on_times > 0.0).any(axis=1))
+        fuel = frames.get(f"{name}.fuel")
+        if fuel is not None:
+            mass = next((c for c in fuel.columns if "mass" in c.lower()), None)
+            if mass is not None:
+                times = fuel["time"].to_numpy(float)
+                series = fuel[mass].to_numpy(float)
+                # A recorder sample taken before the tank's own write reads
+                # zero; the first mass the tank publishes is the load.
+                published = np.flatnonzero(series > 0.0)
+                if published.size:
+                    start = int(published[0])
+                    frame["fuel_kg"] = np.interp(
+                        frame["time"], times[start:], series[start:]
+                    )
+                    frame["fuel_used_kg"] = float(series[start]) - frame["fuel_kg"]
+        budgets[f"{name}.hold"] = frame
+    return budgets
+
+
 def write_frames(
     frames: dict[str, pd.DataFrame], directory: Path, format: str = "csv"
 ) -> list[Path]:

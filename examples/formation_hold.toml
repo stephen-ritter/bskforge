@@ -1,0 +1,187 @@
+# Two birds that hold, not merely fly near each other.
+#
+# The deputy starts 10 m outside the point it declares and walks in. Solar
+# radiation pressure on a 20 m^2 panel is the disturbance the loop rejects;
+# the chief, unpanelled, drifts on the orbit alone.
+#
+# A force held for a whole decision interval overshoots, so the settled motion
+# is a limit cycle about the point: the deadband bounds the error and the gains
+# set only how fast it closes. `authority = "ideal"` writes the force to the
+# vehicle directly, so the `fuel` row stays flat and `hold_pulses` stays zero;
+# that flatness is the bill being modelled rather than paid.
+
+[simulation]
+name = "formation-hold"
+duration = 900.0
+
+[simulation.dt]
+dynamics = 0.5
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[world.sun]
+position = [1.496e11, 0.0, 0.0]
+
+[[spacecraft]]
+name = "chief"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [4.2164e7, 0.0, 0.0]
+velocity = [0.0, 3072.85, 0.0]
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 1.0
+p = 20.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+
+[[spacecraft]]
+name = "deputy"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [4.2164e7, 110.0, 0.0]
+velocity = [0.0, 3072.85, 0.0]
+
+[[spacecraft.disturbances]]
+type = "solarRadiationPressure"
+model = "cannonball"
+area = 20.0
+reflection_coeff = 1.3
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 1.0
+p = 20.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[spacecraft.fsw.translation]
+type = "hillFrameRelative"
+target = "chief"
+hold_H = [0.0, 100.0, 0.0]
+k = 1.0e-4
+p = 2.0e-2
+period = 10.0
+inner_m = 0.5
+outer_m = 1.0
+authority = "ideal"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+
+[[spacecraft.effectors]]
+type = "thrusters"
+
+[spacecraft.effectors.fuel_tank]
+fuel_mass = 2.0
+radius_m = 0.2
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [1.0, 0.0, 0.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [-1.0, 0.0, 0.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [0.0, 1.0, 0.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [0.0, -1.0, 0.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [0.0, 0.0, 1.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[spacecraft.effectors.thrusters]]
+model = "Blank_Thruster"
+max_thrust = 0.5
+min_on_time = 0.02
+direction_B = [0.0, 0.0, -1.0]
+position_B = [0.0, 0.0, 0.0]
+
+[[formations]]
+name = "stare"
+members = ["chief", "deputy"]
+relative_to = "chief"
+barycenter = false

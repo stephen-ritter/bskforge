@@ -348,6 +348,7 @@ A single thruster device.
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `max_thrust` | float / `null` | `None` |  | Peak force [N] |
+| `min_on_time` | float / `null` | `None` |  | Smallest firing [s]; a pulse set that holds a position must declare it, because it sets the achievable accuracy |
 | `model` | str | `'Blank_Thruster'` |  |  |
 
 ### `[spacecraft.effectors.fuel_tank]`
@@ -493,6 +494,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
+| `translation` | `type` ∈ {`hillFrameRelative`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 

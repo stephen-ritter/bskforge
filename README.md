@@ -259,6 +259,8 @@ Every example is executed by the test suite:
 | `comm_links.toml` | station tie + crosslink RF link budgets |
 | `relay_chain.toml` | crosslink → station-tie relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
+| `mutual_pointing.toml` | `vehiclePoint`: two birds stare at each other |
+| `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
 | `monte_carlo.toml` | dispersed initial states (`bskforge mc`) |
 | `custom_escape_hatch.toml` | native Basilisk module wired in from TOML |
@@ -273,9 +275,11 @@ GNSS-receiver / pinhole landmark-camera sensors, CSS constellations, magnetic fi
 WMM), atmosphere (exponential, MSIS), penumbra eclipse, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
-`mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, seven
+`mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, eight
 guidance laws (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
-`locationPointing`, `celestialTwoBodyPoint`, `waypointReference`), thruster
+`locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
+`vehiclePoint`), a translation law that holds a point in a sister's Hill frame
+(`hillFrameRelative`, under ideal force or pulsed authority), thruster
 sets with force-mapping and Schmitt/round firing, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,
 `mtbMomentumManagementSimple`) and null-space desaturation,

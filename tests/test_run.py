@@ -294,6 +294,16 @@ class TestRun:
                 },
             ),
             (
+                "formation_hold.toml",
+                {
+                    "chief.state",
+                    "deputy.state",
+                    "deputy.hold",
+                    "deputy.hold_pulses",
+                    "stare.rel_deputy",
+                },
+            ),
+            (
                 "mutual_pointing.toml",
                 {
                     "chief.state",

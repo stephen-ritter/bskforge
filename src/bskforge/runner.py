@@ -18,7 +18,7 @@ import pandas as pd
 from Basilisk.utilities import macros
 
 from bskforge.build import BuiltScenario, build_scenario
-from bskforge.export import frames_from_recorders, write_frames
+from bskforge.export import frames_from_recorders, hold_frames, write_frames
 from bskforge.loader import load_scenario
 from bskforge.schema.root import ScenarioConfig
 
@@ -99,6 +99,7 @@ class ScenarioRunner:
             built=built,
             frames=frames_from_recorders(recorders),
         )
+        result.frames.update(hold_frames(result.frames, self.config))
 
         export_dir = output_directory or self.config.logging.directory
         if export_dir is not None:

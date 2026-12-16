@@ -25,6 +25,7 @@ from bskforge.schema.custom import CustomSection
 from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
+from bskforge.schema.fsw import FswSection, HillFrameRelativeTranslation
 from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
 from bskforge.schema.monte_carlo import MonteCarloSection
@@ -142,6 +143,9 @@ class ScenarioConfig(ScenarioModel):
                         f"{guid.type!r} needs SPICE ephemerides; add a "
                         "[world.spice] section"
                     )
+            fsw = sc.fsw
+            if fsw is not None and fsw.translation is not None:
+                self._check_hold(sc, fsw, fsw.translation, names)
         formation_names = [form.name for form in self.formations]
         if len(formation_names) != len(set(formation_names)):
             dupes = sorted({n for n in formation_names if formation_names.count(n) > 1})
@@ -285,6 +289,100 @@ class ScenarioConfig(ScenarioModel):
                         f"parent = {cam.parent!r}"
                     )
         return self
+
+    def _check_hold(
+        self,
+        sc: SpacecraftSection,
+        fsw: FswSection,
+        hold: HillFrameRelativeTranslation,
+        names: list[str],
+    ) -> None:
+        """Refuse a hold that has no frame, no plant, or no declared floor."""
+        if hold.target == sc.name:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: hillFrameRelative target is itself; "
+                "a vehicle has no Hill frame relative to itself"
+            )
+        if hold.target not in names:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: hillFrameRelative target "
+                f"{hold.target!r} is not a [[spacecraft]] name"
+            )
+        framed = any(
+            (form.relative_to or form.members[0]) == hold.target
+            and sc.name in form.members
+            for form in self.formations
+        )
+        if not framed:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: hillFrameRelative reads the relative "
+                f"state that [[formations]] records, and no row holds it in "
+                f"{hold.target!r}'s Hill frame (the frame is a row's "
+                "`relative_to`)"
+            )
+        if fsw.estimator is None:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: hillFrameRelative holds against "
+                "navigation; declare [spacecraft.fsw.estimator]"
+            )
+        steps = hold.period / self.simulation.dt.fsw
+        if round(steps) < 1 or abs(steps - round(steps)) > 1e-9:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: hillFrameRelative period "
+                f"{hold.period:g} s is not a whole number of FSW steps "
+                f"({self.simulation.dt.fsw:g} s), so a decision would not land "
+                "on a tick"
+            )
+        tanked = next(
+            (
+                cfg
+                for cfg in sc.effectors
+                if cfg.type == "thrusters"
+                and getattr(cfg, "fuel_tank", None) is not None
+            ),
+            None,
+        )
+        if tanked is None:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: holding a position costs propellant "
+                "under either authority; declare the set's "
+                "[spacecraft.effectors.fuel_tank] so the bill is finite and the "
+                "`fuel` row exists to be read"
+            )
+        if hold.authority != "pulses":
+            return
+        if fsw.allocation is not None and fsw.allocation.type == "thrusterTorque":
+            raise ValueError(
+                f"spacecraft {sc.name!r}: a thrusterTorque allocation and "
+                "hillFrameRelative both command the same pulse set; the "
+                "attitude loop keeps the wheels"
+            )
+        dumping = fsw.momentum_management
+        if dumping is not None and dumping.type == "thrMomentumDumping":
+            raise ValueError(
+                f"spacecraft {sc.name!r}: thrMomentumDumping owns the pulse "
+                "commands that hillFrameRelative needs"
+            )
+        blind = [
+            device.name or f"THR{index}"
+            for index, device in enumerate(tanked.thrusters)
+            if device.max_thrust is None or device.min_on_time is None
+        ]
+        if blind:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: thrusters {blind} declare no "
+                "max_thrust or min_on_time; the pulse floor sets the accuracy a "
+                "hold can reach, so it cannot be left unstated"
+            )
+        for axis, label in enumerate("XYZ"):
+            components = [device.direction_B[axis] for device in tanked.thrusters]
+            if max(components) <= 0.0 or min(components) >= 0.0:
+                side = "+" if max(components) <= 0.0 else "-"
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: the thruster set cannot push "
+                    f"along {side}{label}_B, so no combination of its pulses "
+                    "reaches the hold point on that axis"
+                )
 
     def _check_ties(
         self, sc: SpacecraftSection, station_by_name: dict[str, GroundStationEntry]
