@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import numpy as np
@@ -19,40 +18,12 @@ import pytest
 from bskforge.errors import ConfigError
 from bskforge.loader import load_scenario, validate_scenario
 from bskforge.runner import ScenarioRunner
+from tests.vehicles import wheeled_vehicle
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
-MU = 3.986004418e14
 R_CIRC = 4.2164e7
-V_CIRC = math.sqrt(MU / R_CIRC)
 HOLD = [0.0, 100.0, 0.0]
-AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-
-
-def _vehicle(
-    name: str, along_track: float, fsw: dict, extra: list | None = None
-) -> dict:
-    """One wheeled vehicle on the circular reference orbit."""
-    return {
-        "name": name,
-        "hub": {"mass": 300.0, "inertia": {"ixx": 400.0, "iyy": 400.0, "izz": 400.0}},
-        "orbit": {
-            "type": "rv",
-            "rv": {
-                "position": [R_CIRC, along_track, 0.0],
-                "velocity": [0.0, V_CIRC, 0.0],
-            },
-        },
-        "effectors": [
-            {
-                "type": "reactionWheels",
-                "inertia": 0.05,
-                "wheels": [{"direction_B": list(axis)} for axis in AXES],
-            },
-            *(extra or []),
-        ],
-        "fsw": fsw,
-    }
 
 
 def _set(max_thrust: float = 0.5, min_on_time: float = 0.02) -> dict:
@@ -113,8 +84,9 @@ def _pair(
 ) -> dict:
     """Chief on the reference orbit, deputy ``offset`` m along-track of it."""
     stack = {**ATTITUDE, "translation": _hold(authority=authority)}
-    deputy = _vehicle(
+    deputy = wheeled_vehicle(
         "deputy",
+        R_CIRC,
         offset,
         deputy_fsw if deputy_fsw is not None else stack,
         [_set()],
@@ -137,7 +109,7 @@ def _pair(
             "central_body": "earth",
             "sun": {"position": [1.496e11, 0.0, 0.0]},
         },
-        "spacecraft": [_vehicle("chief", 0.0, dict(ATTITUDE)), deputy],
+        "spacecraft": [wheeled_vehicle("chief", R_CIRC, 0.0, dict(ATTITUDE)), deputy],
         "formations": [
             {
                 "name": "hold",

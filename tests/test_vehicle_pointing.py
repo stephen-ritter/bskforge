@@ -20,40 +20,16 @@ from Basilisk.utilities import RigidBodyKinematics as rbk
 from bskforge.errors import ConfigError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
+from tests.vehicles import MU_EARTH, circular_speed, wheeled_vehicle
 
-MU = 3.986004418e14
 R_CIRC = 7.2e6
-V_CIRC = math.sqrt(MU / R_CIRC)
+V_CIRC = circular_speed(R_CIRC)
 # An along-track pair's sightline turns at the mean rate, not at zero.
-N_MEAN = math.sqrt(MU / R_CIRC**3)
+N_MEAN = math.sqrt(MU_EARTH / R_CIRC**3)
 DURATION = 300.0
 SEPARATION = 200.0
-AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 BORESIGHT = [0.0, 0.0, -1.0]
 SCAN = [0.0, 1.0, 0.0]
-
-
-def _vehicle(name: str, along_track: float, fsw: dict) -> dict:
-    """One 3-axis-wheeled vehicle on the circular reference orbit."""
-    return {
-        "name": name,
-        "hub": {"mass": 300.0, "inertia": {"ixx": 400.0, "iyy": 400.0, "izz": 400.0}},
-        "orbit": {
-            "type": "rv",
-            "rv": {
-                "position": [R_CIRC, along_track, 0.0],
-                "velocity": [0.0, V_CIRC, 0.0],
-            },
-        },
-        "effectors": [
-            {
-                "type": "reactionWheels",
-                "inertia": 0.05,
-                "wheels": [{"direction_B": list(axis)} for axis in AXES],
-            }
-        ],
-        "fsw": fsw,
-    }
 
 
 def _stack(axis: list[float], scan: list[float]) -> dict:
@@ -81,8 +57,8 @@ def _pair(chief_fsw: dict, deputy_fsw: dict) -> dict:
         },
         "world": {"central_body": "earth"},
         "spacecraft": [
-            _vehicle("chief", 0.0, chief_fsw),
-            _vehicle("deputy", 200.0, deputy_fsw),
+            wheeled_vehicle("chief", R_CIRC, 0.0, chief_fsw),
+            wheeled_vehicle("deputy", R_CIRC, 200.0, deputy_fsw),
         ],
     }
 
@@ -113,7 +89,7 @@ def _pointing_vehicle(
     target: str,
 ) -> dict:
     """One wheeled vehicle with ``target`` already on its boresight."""
-    craft = _vehicle(name, 0.0, _stack(BORESIGHT, SCAN))
+    craft = wheeled_vehicle(name, R_CIRC, 0.0, _stack(BORESIGHT, SCAN))
     craft["orbit"]["rv"]["position"] = list(position)
     craft["orbit"]["rv"]["velocity"] = list(velocity)
     craft["attitude"] = {
