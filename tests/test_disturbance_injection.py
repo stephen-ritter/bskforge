@@ -49,7 +49,7 @@ class TestExternalTorque:
         plain = ScenarioRunner(validate_scenario(scenario(None))).build()
         assert not [tag for tag in plain.context.modules_by_tag if "torque" in tag]
 
-    def test_a_declared_torque_turns_the_plant(self):
+    def test_a_declared_torque_turns_the_vehicle(self):
         frames = run({"type": "externalTorque", "torque_B": [1e-3, 0.0, 0.0]}).frames
         omega = frames["sc1.state"]["omega_BN_B[0]"].to_numpy()
         # 1e-3 N*m on a 1 kg*m^2 axis for 60 s: 0.06 rad/s, other axes at rest.
@@ -57,7 +57,7 @@ class TestExternalTorque:
         assert abs(omega[0]) < 1e-9
         assert abs(frames["sc1.state"]["omega_BN_B[1]"].to_numpy()[-1]) < 1e-12
 
-    def test_a_declared_force_moves_the_plant(self):
+    def test_a_declared_force_moves_the_vehicle(self):
         plain = run(None).frames["sc1.state"]["v_BN_N[1]"].to_numpy()
         pushed = run({"type": "externalTorque", "force_B": [0.0, 1.0, 0.0]}).frames
         downrange = pushed["sc1.state"]["v_BN_N[1]"].to_numpy()
@@ -67,8 +67,8 @@ class TestExternalTorque:
             0.0, abs=1e-12
         )
 
-    def test_a_push_with_nothing_in_it_is_refused(self):
-        with pytest.raises(ConfigError, match="torque_B or force_B"):
+    def test_an_empty_disturbance_is_refused(self):
+        with pytest.raises(ConfigError, match="torque_B or a force_B"):
             validate_scenario(scenario({"type": "externalTorque"}))
 
 

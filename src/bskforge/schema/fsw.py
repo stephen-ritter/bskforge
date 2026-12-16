@@ -542,11 +542,11 @@ class FswSection(PassthroughModel):
     desaturation: DesaturationConfig | None = None
 
     @model_validator(mode="after")
-    def _deadband_needs_a_law(self) -> FswSection:
+    def _deadband_needs_control(self) -> FswSection:
         """Reject a deadband without a control law."""
         if self.deadband is not None and self.control is None:
             raise ValueError(
-                "deadband: a pointing deadband gates a control law, so "
+                "deadband: a pointing deadband filters the control input; "
                 "declare [spacecraft.fsw.control] as well"
             )
         return self

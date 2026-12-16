@@ -83,13 +83,13 @@ def _build_motor(
     if bundle.rw is None:
         raise BuildError(
             f"spacecraft {bundle.config.name!r}: a motor thermal node needs "
-            "reaction wheels; none are fitted"
+            "reaction wheels; none are installed"
         )
     labels = list(bundle.rw.factory.rwList.keys())
     if cfg.wheel not in labels:
         raise BuildError(
             f"spacecraft {bundle.config.name!r}: motor thermal node names "
-            f"wheel {cfg.wheel!r}; this craft has {labels}"
+            f"wheel {cfg.wheel!r}; this spacecraft has {labels}"
         )
     motor = motorThermal.MotorThermal()
     motor.ModelTag = f"{bundle.config.name}_{cfg.wheel}_motor"

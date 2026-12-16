@@ -17,9 +17,9 @@ from bskforge.schema.comm import (
     ANTENNA_NAME_LIMIT,
     CommLinkConfig,
     CrosslinkConfig,
-    craft_antenna_tag,
     crosslink_tag,
     site_antenna_tag,
+    vehicle_antenna_tag,
 )
 from bskforge.schema.custom import CustomSection
 from bskforge.schema.downlink import DownlinkConfig
@@ -76,12 +76,10 @@ class ScenarioConfig(ScenarioModel):
             riders = [body.name for body in self.world.gravities if not body.central]
             if riders:
                 raise ValueError(
-                    f"world.gravities {riders}: a body that is not the centre is "
-                    "placed by ephemerides, so with no [world.spice] its "
-                    "position is NaN and every vehicle it pulls inherits that. "
-                    "``[world.sun]`` is a different sun: it hands pointing and "
-                    "RF a fixed vector and needs no kernels. Enable SPICE or "
-                    "drop the gravity row."
+                    f"world.gravities {riders}: a non-central body is placed by "
+                    "SPICE ephemerides; without [world.spice] its position is "
+                    "NaN. Enable [world.spice] or remove the body ([world.sun] "
+                    "gives a fixed sun vector without SPICE)."
                 )
         names = [sc.name for sc in self.spacecraft]
         if len(names) != len(set(names)):
@@ -116,8 +114,7 @@ class ScenarioConfig(ScenarioModel):
                 if guid.type == "vehiclePoint":
                     if guid.target == sc.name:
                         raise ValueError(
-                            f"spacecraft {sc.name!r}: vehiclePoint target is itself; "
-                            "the sightline of a vehicle on itself has no direction"
+                            f"spacecraft {sc.name!r}: vehiclePoint target is itself"
                         )
                     if guid.target not in names:
                         raise ValueError(
@@ -126,8 +123,8 @@ class ScenarioConfig(ScenarioModel):
                         )
                     if sc.fsw.control is None:
                         raise ValueError(
-                            f"spacecraft {sc.name!r}: vehiclePoint writes a reference "
-                            "that nothing tracks; declare [spacecraft.fsw.control]"
+                            f"spacecraft {sc.name!r}: vehiclePoint needs a "
+                            "controller to track it; declare [spacecraft.fsw.control]"
                         )
                 needs_spice = guid.type == "celestialTwoBodyPoint" or (
                     guid.type == "locationPointing" and guid.target_latlon is not None
@@ -157,7 +154,7 @@ class ScenarioConfig(ScenarioModel):
                     f"spacecraft {sc.name!r}: ground_stations {unknown} are "
                     "not [[ground_station]] names"
                 )
-            self._check_ties(sc, station_by_name)
+            self._check_station_links(sc, station_by_name)
         for form in self.formations:
             missing = [m for m in form.members if m not in names]
             if missing:
@@ -193,9 +190,8 @@ class ScenarioConfig(ScenarioModel):
             if len(tag) >= ANTENNA_NAME_LIMIT:
                 raise ValueError(
                     f"comm link {link.name!r}: its antenna names "
-                    f"({tag!r} and its _rx twin) run {len(tag)} characters, "
-                    f"but SimpleAntenna refuses {ANTENNA_NAME_LIMIT} or more "
-                    "- antenna names ride fixed char[20] message payloads. "
+                    f"({tag!r} and its _rx pair) are {len(tag)} characters; "
+                    f"SimpleAntenna requires fewer than {ANTENNA_NAME_LIMIT}. "
                     "Shorten the link name"
                 )
         if self.monte_carlo is not None:
@@ -222,10 +218,8 @@ class ScenarioConfig(ScenarioModel):
                     f"store {store.payload!r}: parent {store.parent!r} "
                     "is not a [[spacecraft]] name"
                 )
-        ties = {
-            (link.station, craft.name)
-            for craft in self.spacecraft
-            for link in craft.link
+        station_links = {
+            (link.station, sc.name) for sc in self.spacecraft for link in sc.link
         }
         downlink_names = [downlink.name for downlink in self.downlinks]
         if len(downlink_names) != len(set(downlink_names)):
@@ -239,11 +233,10 @@ class ScenarioConfig(ScenarioModel):
                     f"downlink {downlink.name!r}: parent {downlink.parent!r} "
                     "is not a [[spacecraft]] name"
                 )
-            if (downlink.station, downlink.parent) not in ties:
+            if (downlink.station, downlink.parent) not in station_links:
                 raise ValueError(
-                    f"downlink {downlink.name!r}: {downlink.parent!r} ties to "
-                    f"no site named {downlink.station!r}; a downlink is "
-                    "traffic on a radio path, so add [[spacecraft.link]]"
+                    f"downlink {downlink.name!r}: {downlink.parent!r} has no "
+                    f"[[spacecraft.link]] to station {downlink.station!r}"
                 )
         store_parents = {store.parent for store in self.store}
         if self.camera:
@@ -263,23 +256,20 @@ class ScenarioConfig(ScenarioModel):
                     )
                 if cam.record_mode == "snap" and cam.record_rate:
                     raise ValueError(
-                        f"camera {cam.camera_id}: record_mode = 'snap' files only "
-                        "pulse deliveries, but record_rate = "
-                        f"{cam.record_rate} opens a cadence door beside it - "
-                        "one outlet, one door"
+                        f"camera {cam.camera_id}: record_mode = 'snap' stores only "
+                        "triggered captures; record_rate must be 0, got "
+                        f"{cam.record_rate}"
                     )
-                outlet_open = cam.record_rate > 0 or cam.record_mode == "snap"
-                if cam.downlink and not outlet_open:
+                stores_frames = cam.record_rate > 0 or cam.record_mode == "snap"
+                if cam.downlink and not stores_frames:
                     raise ValueError(
-                        f"camera {cam.camera_id}: downlink = true with a closed outlet "
-                        "(record_rate = 0, cadence mode) stores nothing, so nothing is "
-                        "eligible to downlink"
+                        f"camera {cam.camera_id}: downlink = true but the camera "
+                        "stores no frames (record_rate = 0, cadence mode)"
                     )
-                if outlet_open and cam.parent not in store_parents:
+                if stores_frames and cam.parent not in store_parents:
                     raise ValueError(
-                        f"camera {cam.camera_id}: an open outlet writes bytes with no "
-                        f"recorder sized for it - add a [[store]] row with "
-                        f"parent = {cam.parent!r}"
+                        f"camera {cam.camera_id}: stored frames need a recorder; "
+                        f"add a [[store]] row with parent = {cam.parent!r}"
                     )
         return self
 
@@ -293,8 +283,7 @@ class ScenarioConfig(ScenarioModel):
         """Validate a ``hillFrameRelative`` hold against the rest of the scenario."""
         if hold.target == sc.name:
             raise ValueError(
-                f"spacecraft {sc.name!r}: hillFrameRelative target is itself; "
-                "a vehicle has no Hill frame relative to itself"
+                f"spacecraft {sc.name!r}: hillFrameRelative target is itself"
             )
         if hold.target not in names:
             raise ValueError(
@@ -308,10 +297,8 @@ class ScenarioConfig(ScenarioModel):
         )
         if not framed:
             raise ValueError(
-                f"spacecraft {sc.name!r}: hillFrameRelative reads the relative "
-                f"state that [[formations]] records, and no row holds it in "
-                f"{hold.target!r}'s Hill frame (the frame is a row's "
-                "`relative_to`)"
+                f"spacecraft {sc.name!r}: hillFrameRelative needs a [[formations]] "
+                f"entry with this vehicle as a member, relative to {hold.target!r}"
             )
         if fsw.estimator is None:
             raise ValueError(
@@ -323,8 +310,7 @@ class ScenarioConfig(ScenarioModel):
             raise ValueError(
                 f"spacecraft {sc.name!r}: hillFrameRelative period "
                 f"{hold.period:g} s is not a whole number of FSW steps "
-                f"({self.simulation.dt.fsw:g} s), so a decision would not land "
-                "on a tick"
+                f"({self.simulation.dt.fsw:g} s)"
             )
         tanked = next(
             (
@@ -337,18 +323,16 @@ class ScenarioConfig(ScenarioModel):
         )
         if tanked is None:
             raise ValueError(
-                f"spacecraft {sc.name!r}: holding a position costs propellant "
-                "under either authority; declare the set's "
-                "[spacecraft.effectors.fuel_tank] so the bill is finite and the "
-                "`fuel` row exists to be read"
+                f"spacecraft {sc.name!r}: hillFrameRelative consumes propellant; "
+                "declare the set's [spacecraft.effectors.fuel_tank]"
             )
         if hold.authority != "pulses":
             return
         if fsw.allocation is not None and fsw.allocation.type == "thrusterTorque":
             raise ValueError(
                 f"spacecraft {sc.name!r}: a thrusterTorque allocation and "
-                "hillFrameRelative both command the same pulse set; the "
-                "attitude loop keeps the wheels"
+                "hillFrameRelative both command the same pulse set; allocate "
+                "attitude to the wheels"
             )
         dumping = fsw.momentum_management
         if dumping is not None and dumping.type == "thrMomentumDumping":
@@ -356,16 +340,15 @@ class ScenarioConfig(ScenarioModel):
                 f"spacecraft {sc.name!r}: thrMomentumDumping owns the pulse "
                 "commands that hillFrameRelative needs"
             )
-        blind = [
+        unsized = [
             device.name or f"THR{index}"
             for index, device in enumerate(tanked.thrusters)
             if device.max_thrust is None or device.min_on_time is None
         ]
-        if blind:
+        if unsized:
             raise ValueError(
-                f"spacecraft {sc.name!r}: thrusters {blind} declare no "
-                "max_thrust or min_on_time; the pulse floor sets the accuracy a "
-                "hold can reach, so it cannot be left unstated"
+                f"spacecraft {sc.name!r}: thrusters {unsized} need max_thrust and "
+                "min_on_time under pulses authority"
             )
         for axis, label in enumerate("XYZ"):
             components = [device.direction_B[axis] for device in tanked.thrusters]
@@ -377,7 +360,7 @@ class ScenarioConfig(ScenarioModel):
                     "reaches the hold point on that axis"
                 )
 
-    def _check_ties(
+    def _check_station_links(
         self, sc: SpacecraftSection, station_by_name: dict[str, GroundStationEntry]
     ) -> None:
         """Validate one vehicle's ``[[spacecraft.link]]`` entries.
@@ -389,42 +372,38 @@ class ScenarioConfig(ScenarioModel):
             ValueError: A link names an unknown or repeated station, or one
                 without an antenna.
         """
-        tied = [tie.station for tie in sc.link]
-        dangling = sorted({s for s in tied if s not in sc.ground_stations})
+        linked = [link.station for link in sc.link]
+        dangling = sorted({s for s in linked if s not in sc.ground_stations})
         if dangling:
             raise ValueError(
                 f"spacecraft {sc.name!r}: [[spacecraft.link]] station(s) "
-                f"{dangling} are not in its ground_stations list - a tie "
-                "radios a site the vehicle already references"
+                f"{dangling} are not in its ground_stations list"
             )
-        again = sorted({s for s in tied if tied.count(s) > 1})
-        if again:
+        repeated = sorted({s for s in linked if linked.count(s) > 1})
+        if repeated:
             raise ValueError(
-                f"spacecraft {sc.name!r}: one [[spacecraft.link]] per site, "
-                f"but {again} is declared more than once"
+                f"spacecraft {sc.name!r}: one [[spacecraft.link]] per station, "
+                f"but {repeated} is declared more than once"
             )
-        deaf = [s for s in tied if station_by_name[s].antenna is None]
-        if deaf:
+        no_antenna = [s for s in linked if station_by_name[s].antenna is None]
+        if no_antenna:
             raise ValueError(
-                f"spacecraft {sc.name!r}: a tie to {deaf[0]!r} needs the site's "
-                f"RF end - declare [ground_station.antenna] for {deaf[0]!r}. "
-                "Its gain, power and noise temperature decide when the link "
-                "goes quiet, so no default may decide that here"
+                f"spacecraft {sc.name!r}: the link to {no_antenna[0]!r} needs "
+                f"[ground_station.antenna] declared for {no_antenna[0]!r}"
             )
         # Antenna names must fit SimpleAntenna's char[20] name buffer.
-        for station in sorted(set(tied)):
+        for station in sorted(set(linked)):
             for role, tag in (
                 ("site", site_antenna_tag(station)),
-                ("craft", craft_antenna_tag(sc.name, station)),
+                ("spacecraft", vehicle_antenna_tag(sc.name, station)),
             ):
                 if len(tag) >= ANTENNA_NAME_LIMIT:
                     raise ValueError(
-                        f"spacecraft {sc.name!r}: the tie to {station!r} "
+                        f"spacecraft {sc.name!r}: the link to {station!r} "
                         f"would name its {role} antenna {tag!r} "
-                        f"({len(tag)} characters), but SimpleAntenna refuses "
-                        f"{ANTENNA_NAME_LIMIT} or more - antenna names ride "
-                        "fixed char[20] message payloads. Shorten the "
-                        "station or vehicle name"
+                        f"({len(tag)} characters); SimpleAntenna requires fewer "
+                        f"than {ANTENNA_NAME_LIMIT}. Shorten the station or "
+                        "vehicle name"
                     )
 
     def primary_vehicle(self) -> SpacecraftSection:

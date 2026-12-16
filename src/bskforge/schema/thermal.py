@@ -111,8 +111,7 @@ class TemperatureGaugeConfig(PassthroughModel):
         if self.correlation_time_s is not None and self.noise_sigma_C is None:
             raise ValueError(
                 f"temperature gauge {self.name!r}: correlation_time_s needs "
-                "noise_sigma_C; nothing is remembered about an error that "
-                "was never declared"
+                "noise_sigma_C"
             )
         if self.fault_state == "stuck_value" and self.stuck_value_C is None:
             raise ValueError(
@@ -146,7 +145,7 @@ class ThermalSection(ScenarioModel):
             if gauge.reads not in nodes:
                 raise ValueError(
                     f"temperature gauge {gauge.reads!r} reads a node that is "
-                    f"not on this craft; declared nodes: {sorted(nodes)}"
+                    f"not on this spacecraft; declared nodes: {sorted(nodes)}"
                 )
         dupes = {n for n in nodes if nodes.count(n) > 1}
         if dupes:

@@ -93,7 +93,7 @@ def flight(band_key: str) -> dict[str, np.ndarray]:
     context = built.context
     control = context.modules_by_tag["sc1_mrpFeedback"]
     error = context.modules_by_tag["sc1_attErr"]
-    context.add_scenario_recorder("law", control.guidInMsg)
+    context.add_scenario_recorder("control_input", control.guidInMsg)
     context.add_scenario_recorder("track", error.attGuidOutMsg)
     context.add_scenario_recorder("cmd", control.cmdTorqueOutMsg)
     context.sim.ConfigureStopTime(int(FLIGHT_S * 1e9))
@@ -103,20 +103,22 @@ def flight(band_key: str) -> dict[str, np.ndarray]:
     return {
         "time": frames["track"]["time"].to_numpy(),
         "error_deg": principal_angle(frames["track"]),
-        "law_deg": principal_angle(frames["law"]),
+        "control_input_deg": principal_angle(frames["control_input"]),
         "torque": np.linalg.norm(vectors(frames["cmd"], "torqueRequestBody"), axis=1),
     }
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_no_deadband_declared_builds_no_deadband(self):
         plain = ScenarioRunner(validate_scenario(document(None))).build()
-        gated = ScenarioRunner(validate_scenario(document(BAND))).build()
-        added = set(gated.context.modules_by_tag) - set(plain.context.modules_by_tag)
+        banded_run = ScenarioRunner(validate_scenario(document(BAND))).build()
+        added = set(banded_run.context.modules_by_tag) - set(
+            plain.context.modules_by_tag
+        )
         assert added == {"sc1_deadband"}
 
 
-class TestLaws:
+class TestValidation:
     def test_a_deadband_with_no_control_law_is_refused(self):
         doc = document(BAND)
         del doc["spacecraft"][0]["fsw"]["control"]
@@ -149,18 +151,22 @@ class TestControlRests:
 
     def rest_start(self, banded: dict[str, np.ndarray]) -> int:
         """Index of the first step where control receives a zeroed error."""
-        quiet = (banded["law_deg"] == 0.0) & (banded["error_deg"] > 0.0)
+        quiet = (banded["control_input_deg"] == 0.0) & (banded["error_deg"] > 0.0)
         assert quiet[1:].any(), "the band never closed"
         return int(np.argmax(quiet[1:])) + 1
 
-    def test_inside_the_band_the_law_sees_no_error(self, banded):
+    def test_inside_the_band_the_controller_sees_no_error(self, banded):
         start = self.rest_start(banded)
-        assert banded["law_deg"][start] == 0.0
+        assert banded["control_input_deg"][start] == 0.0
         # The recorded tracking error is not zeroed.
         assert banded["error_deg"][start] == pytest.approx(INNER_ATT_DEG, rel=0.05)
 
-    def test_the_wheels_are_commanded_exactly_when_the_law_sees_error(self, banded):
-        assert np.array_equal(banded["torque"] == 0.0, banded["law_deg"] == 0.0)
+    def test_the_wheels_are_commanded_exactly_when_the_controller_sees_error(
+        self, banded
+    ):
+        assert np.array_equal(
+            banded["torque"] == 0.0, banded["control_input_deg"] == 0.0
+        )
 
     def test_the_error_is_held_inside_the_outer_bound(self, banded):
         start = self.rest_start(banded)
@@ -171,11 +177,11 @@ class TestControlRests:
         start = self.rest_start(banded)
         assert (banded["torque"][start:] == 0.0).mean() >= 0.5
 
-    def test_without_the_band_the_law_never_rests(self, plain):
+    def test_without_the_band_the_controller_never_rests(self, plain):
         assert (plain["torque"][1:] != 0.0).all()
-        assert np.array_equal(plain["torque"] == 0.0, plain["law_deg"] == 0.0)
+        assert np.array_equal(plain["torque"] == 0.0, plain["control_input_deg"] == 0.0)
 
     def test_the_pointing_target_is_reached_either_way(self, banded, plain):
-        for books in (banded, plain):
-            assert books["error_deg"][-1] < 1.0
-            assert books["error_deg"].max() > 10.0, "the case never slewed"
+        for frames in (banded, plain):
+            assert frames["error_deg"][-1] < 1.0
+            assert frames["error_deg"].max() > 10.0, "the case never slewed"

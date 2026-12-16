@@ -1,16 +1,11 @@
-# Two spacecraft, a ground station, and RF between them.
+# Two spacecraft, a ground station, and RF links between them.
 #
-# `relay` radios a station in Boulder, CO through a tie declared ON THE
-# CRAFT, while a crosslink tracks the growing range to `peer`, one degree
-# of RAAN away in the same circular equatorial orbit plane.
-#
-# The site is written once, in [[ground_station]]: the horizon that decides
-# access and the antenna that decides the fade come from the same
-# declaration, so a link cannot describe a different ground than the one it
-# lands on. No SPICE is needed - an analytic world spins its own planet for
-# its stations. Each link records the Basilisk `linkBudget` output: slant
-# distance, antenna states and carrier-to-noise ratio (linear; 0 is the
-# module's sentinel for "this end is not receiving", not a silent link).
+# `relay` has a station link to Boulder, CO, and a crosslink tracks the
+# growing range to `peer`, one degree of RAAN away in the same equatorial
+# plane. No SPICE is needed: an analytic world rotates its planet. Each link
+# records the Basilisk `linkBudget` output: slant distance, antenna states and
+# carrier-to-noise ratio (linear; 0 means the end is not receiving).
+
 
 [simulation]
 name = "comm-links"
@@ -55,10 +50,8 @@ e = 0.0
 i = 0.0
 raan = 0.0
 
-# --- the tie: this craft's end of the path to that site -------------------
-# The tie is where the fade lives: the craft's antenna, and the
-# carrier-to-noise ratio its receiver needs. `min_cnr_db` is carried for a
-# consumer to decide with; bskforge computes the ratio and never compares.
+# --- the station link: this spacecraft's antenna and required CNR ----------
+# `min_cnr_db` is passed through for consumers; bskforge does not compare it.
 [[spacecraft.link]]
 station = "boulder"
 min_cnr_db = 3.0

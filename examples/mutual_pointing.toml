@@ -1,13 +1,10 @@
-# Two birds that stare at each other.
+# Two spacecraft pointing at each other with `vehiclePoint`.
 #
-# Each holds the sister on its own body axis - the chief on -Z, the deputy
-# on +Z - so a pair looking the same way at each other needs no shared
-# attitude convention. The sightline of an along-track pair turns at the
-# orbit rate, so this reference moves with the target; `inertial3D` with the
-# same gains would hold the inertial frame and lose her.
-#
-# The `[[formations]]` row records the deputy's state in the chief's Hill
-# frame, which is the same relative state a translation law would hold.
+# The chief points -Z at the deputy and the deputy points +Z at the chief.
+# The reference follows the moving target; `inertial3D` with the same gains
+# would not. The `[[formations]]` row records the deputy's state in the
+# chief's Hill frame.
+
 
 [simulation]
 name = "mutual-pointing"

@@ -81,8 +81,8 @@ class CameraSection(ScenarioModel):
     )
     record_mode: Literal["cadence", "snap"] = Field(
         "cadence",
-        description="Outlet door: every Nth capture ('cadence') "
-        "or pulse deliveries only ('snap')",
+        description="Frames to store: every Nth capture ('cadence') "
+        "or triggered captures only ('snap')",
     )
     downlink: bool = False
 

@@ -83,7 +83,7 @@ def flown(hinges: list[dict] | None, seconds: float, rate: list[float] | None = 
     )
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_no_hinge_declared_builds_no_module(self):
         rigid = ScenarioRunner(validate_scenario(document(None))).build()
         flexed = ScenarioRunner(validate_scenario(document([panel()]))).build()
@@ -97,7 +97,7 @@ class TestAbsenceLaw:
         assert added == {"sc1.hinge_array"}
 
 
-class TestLaws:
+class TestValidation:
     def test_duplicate_hinge_names_are_refused(self):
         with pytest.raises(ConfigError, match="duplicate component names"):
             validate_scenario(document([panel(), panel()]))

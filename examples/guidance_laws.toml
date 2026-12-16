@@ -1,7 +1,7 @@
 # Two spacecraft, two guidance laws, two control laws.
 #
 # `chaser` steers its velocity vector with velocityPoint and flies the
-# full steering chain (mrpSteering -> rateServoFullNonlinear); `tumor`
+# full steering chain (mrpSteering -> rateServoFullNonlinear); `nadir`
 # holds the LVLH frame with hillPoint through the classic mrpPD.
 
 [simulation]
@@ -42,7 +42,7 @@ direction_B = [0.0, 0.0, 1.0]
 max_torque = 0.5
 
 [[spacecraft]]
-name = "tumor"
+name = "nadir"
 
 [spacecraft.orbit]
 type = "elements"

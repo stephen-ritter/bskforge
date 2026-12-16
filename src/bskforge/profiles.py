@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Load profiles: whether a scenario may use the schema escape surface.
+"""Load profiles: whether a scenario may use the schema escape hatch.
 
 ``[custom]`` and ``params`` tables reach Basilisk directly, bypassing the declared
 schema. ``profile="audited"`` refuses them at load so every device has a type.
@@ -18,10 +18,10 @@ from typing import Any
 
 from bskforge.errors import AuditError
 
-#: The escape surface is available.
+#: The escape hatch is available.
 STANDARD = "standard"
 
-#: Every device must be a declared type; the escape surface is refused.
+#: Every device must be a declared type; the escape hatch is refused.
 AUDITED = "audited"
 
 #: The profiles :func:`bskforge.loader.load_scenario` accepts.
@@ -50,7 +50,7 @@ def audit_document(
         profile: the profile being enforced, named in the message.
 
     Raises:
-        AuditError: listing every use of the escape surface.
+        AuditError: listing every use of the escape hatch.
     """
     uses = _escape_uses(data)
     if not uses:
@@ -58,14 +58,14 @@ def audit_document(
 
     lines = [
         f"scenario {source} cannot be loaded with profile '{profile}': "
-        f"{len(uses)} use(s) of the escape surface",
+        f"{len(uses)} use(s) of the escape hatch",
     ]
     lines += [f"  {where}  - {_WHY[what]}" for what, where in uses]
     lines.append(
         f"profile '{profile}' requires every device to be a declared type, so "
-        "that whatever consumes this scenario can name it and judge what it "
+        "that whatever consumes this scenario can name it and check what it "
         "produces. If the type you need does not exist yet: prototype it with "
-        "the escape surface in a development scenario, add the type upstream "
+        "the escape hatch in a development scenario, add the type upstream "
         "with tests, then declare it here."
     )
     raise AuditError("\n".join(lines))

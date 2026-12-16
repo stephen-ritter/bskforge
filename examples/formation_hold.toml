@@ -1,14 +1,10 @@
-# Two birds that hold, not merely fly near each other.
+# Formation hold: the deputy keeps a fixed point in the chief's Hill frame.
 #
-# The deputy starts 10 m outside the point it declares and walks in. Solar
-# radiation pressure on a 20 m^2 panel is the disturbance the loop rejects;
-# the chief, unpanelled, drifts on the orbit alone.
-#
-# A force held for a whole decision interval overshoots, so the settled motion
-# is a limit cycle about the point: the deadband bounds the error and the gains
-# set only how fast it closes. `authority = "ideal"` writes the force to the
-# vehicle directly, so the `fuel` row stays flat and `hold_pulses` stays zero;
-# that flatness is the bill being modelled rather than paid.
+# The deputy starts 10 m from its hold point against solar radiation pressure
+# on a 20 m^2 panel. The deadband bounds the error and the gains set how fast
+# it closes. `authority = "ideal"` applies the force directly, so `fuel` stays
+# flat and `hold_pulses` stays zero.
+
 
 [simulation]
 name = "formation-hold"
@@ -181,7 +177,7 @@ direction_B = [0.0, 0.0, -1.0]
 position_B = [0.0, 0.0, 0.0]
 
 [[formations]]
-name = "stare"
+name = "hold"
 members = ["chief", "deputy"]
 relative_to = "chief"
 barycenter = false

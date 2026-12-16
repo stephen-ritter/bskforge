@@ -89,8 +89,8 @@ class ThrusterDevice(PassthroughModel):
     min_on_time: float | None = Field(
         None,
         gt=0,
-        description="Smallest firing [s]; a pulse set that holds a position "
-        "must declare it, because it sets the achievable accuracy",
+        description="Smallest firing [s]; required for a hillFrameRelative hold "
+        "under pulses authority",
     )
     model: str = "Blank_Thruster"
 
@@ -280,12 +280,9 @@ class ExternalTorqueDisturbance(PassthroughModel):
     force_B: Vec3 | None = Field(None, description="External force [N]")
 
     @model_validator(mode="after")
-    def _check_push(self) -> ExternalTorqueDisturbance:
+    def _require_torque_or_force(self) -> ExternalTorqueDisturbance:
         if not any(self.torque_B) and self.force_B is None:
-            raise ValueError(
-                "externalTorque needs torque_B or force_B; a disturbance that "
-                "pushes with nothing is a module that does nothing"
-            )
+            raise ValueError("externalTorque needs a non-zero torque_B or a force_B")
         return self
 
 

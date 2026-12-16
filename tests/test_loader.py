@@ -298,10 +298,10 @@ class TestAntennaNaming:
     """
 
     @staticmethod
-    def tie_doc(vehicle: str = "a", station: str = "mesa") -> dict:
-        """One site with an RF end, one vehicle tied to it."""
+    def link_doc(vehicle: str = "a", station: str = "mesa") -> dict:
+        """One station with an antenna, one vehicle linked to it."""
         return {
-            "simulation": {"name": "ties", "duration": 100.0},
+            "simulation": {"name": "links", "duration": 100.0},
             "ground_station": [
                 {
                     "name": station,
@@ -328,19 +328,19 @@ class TestAntennaNaming:
     def test_boundary_names_load(self) -> None:
         """19-character derived names load: a 12-char site and a 16-char pair."""
         # gs_gate_station_ant is 19 characters: the longest legal site tag.
-        validate_scenario(self.tie_doc(vehicle="a", station="gate_station"))
+        validate_scenario(self.link_doc(vehicle="a", station="gate_station"))
         # twelve_char_mesa_tx is 19 characters: vehicle and station share it.
-        validate_scenario(self.tie_doc(vehicle="twelve_char", station="mesa"))
+        validate_scenario(self.link_doc(vehicle="twelve_char", station="mesa"))
 
-    def test_site_name_over_the_law_is_refused(self) -> None:
+    def test_site_name_over_the_limit_is_refused(self) -> None:
         """A site name whose derived tag exceeds 19 characters is refused."""
         with pytest.raises(ConfigError, match="site antenna"):
-            validate_scenario(self.tie_doc(station="gate_station_x"))
+            validate_scenario(self.link_doc(station="gate_station_x"))
 
-    def test_pair_sum_over_the_law_is_refused(self) -> None:
+    def test_pair_sum_over_the_limit_is_refused(self) -> None:
         """A legal site with a too-long vehicle name overflows the spacecraft tag."""
-        with pytest.raises(ConfigError, match="craft antenna"):
-            validate_scenario(self.tie_doc(vehicle="twelve_chars"))
+        with pytest.raises(ConfigError, match="spacecraft antenna"):
+            validate_scenario(self.link_doc(vehicle="twelve_chars"))
 
     def test_long_crosslink_name_is_refused(self) -> None:
         """A 17-character link name derives a 20-character ``<name>_tx``: refused."""

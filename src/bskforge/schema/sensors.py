@@ -54,10 +54,7 @@ class CoarseSunSensorConfig(PassthroughModel):
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> CoarseSunSensorConfig:
         if self.correlation_time_s is not None and not self.noise_sigma:
-            raise ValueError(
-                "correlation_time_s needs noise_sigma: the correlation time "
-                "says how long the error remembers, the sigma says how much"
-            )
+            raise ValueError("correlation_time_s needs noise_sigma")
         return self
 
 
@@ -87,10 +84,7 @@ class StarTrackerConfig(PassthroughModel):
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> StarTrackerConfig:
         if self.correlation_time_s is not None and not self.white_noise:
-            raise ValueError(
-                "correlation_time_s needs white_noise: the correlation time "
-                "says how long the error remembers, the sigma says how much"
-            )
+            raise ValueError("correlation_time_s needs white_noise")
         return self
 
 
@@ -152,9 +146,7 @@ class ImuSensorConfig(PassthroughModel):
         ):
             if tau is not None and sigma is None:
                 raise ValueError(
-                    f"{group}_correlation_time_s needs {group}_noise_sigma: the "
-                    "correlation time says how long the error remembers, the "
-                    "sigma says how much"
+                    f"{group}_correlation_time_s needs {group}_noise_sigma"
                 )
         return self
 
@@ -203,10 +195,7 @@ class MagnetometerConfig(PassthroughModel):
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> MagnetometerConfig:
         if self.correlation_time_s is not None and not self.noise_sigma:
-            raise ValueError(
-                "correlation_time_s needs noise_sigma: the correlation time "
-                "says how long the error remembers, the sigma says how much"
-            )
+            raise ValueError("correlation_time_s needs noise_sigma")
         return self
 
 

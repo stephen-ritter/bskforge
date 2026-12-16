@@ -70,16 +70,13 @@ files can inherit from another file with `extends = "base.toml"`.
 
 ## Ground stations
 
-A ground station is a place on the central body, not a part of a craft: declare
-it once in the top-level `[[ground_station]]` registry and let vehicles
-REFERENCE it by name. Two vehicles naming one site share it; naming a station
-that does not exist is a load error. Each referenced site becomes one Basilisk
-`groundLocation` computing an access verdict per referencing vehicle (union of
-elevations above `min_elevation`). Without `[world.spice]` a sidereal planet
-feed gives the analytic world a real spin, so ground tracks move — a station
-needs no ephemerides of its own. (`[world.spice]` is still mandatory for any
-`[[world.gravities]]` body that is not the centre: a third body without
-ephemerides is a NaN that every vehicle it pulls inherits.) See
+Ground stations are declared once in the top-level `[[ground_station]]` table
+and referenced by name from each vehicle's `ground_stations` list; an unknown
+name is a load error. Each referenced station becomes one Basilisk
+`groundLocation` that publishes an access message per referencing vehicle
+(elevation above `min_elevation`). Without `[world.spice]`, a sidereal planet
+rotation still moves the ground track. `[world.spice]` is required for any
+`[[world.gravities]]` body that is not the central body. See
 [`examples/ground_access.toml`](examples/ground_access.toml).
 
 ```toml
@@ -94,21 +91,20 @@ name = "overhead"
 ground_stations = ["equator"]
 ```
 
-A reference alone is a complete statement: the horizon is computed and no radio
-enters the graph. Talking to a site is a second declaration, and it belongs on
-the craft — a `[[spacecraft.link]]` **tie** names the site and carries this
-craft's antenna and the carrier-to-noise ratio its receiver needs.
+A station reference alone computes access and adds no radio. An RF link is a
+second declaration on the vehicle: a `[[spacecraft.link]]` names the station
+and carries the vehicle's antenna and the carrier-to-noise ratio it needs.
 
 ```toml
-[ground_station.antenna]        # the site's one RF end
+[ground_station.antenna]        # the station antenna, shared by all links
 directivity_db = 40.0
 tx_power = 20.0
 
 [[spacecraft]]
 name = "overhead"
-ground_stations = ["equator"]   # which horizons the world computes for it
+ground_stations = ["equator"]   # stations with computed access
 
-[[spacecraft.link]]             # which radio path this craft has
+[[spacecraft.link]]             # an RF link to that station
 station = "equator"
 min_cnr_db = 3.0
 
@@ -117,50 +113,33 @@ directivity_db = 20.0
 tx_power = 100.0
 ```
 
-The split is the physics, not a style choice: `min_elevation` is the only
-horizon because a horizon is a fact about the terrain at the site, while the
-fade is a fact about gain, power, bandwidth and noise temperature — so two craft
-at one site share the horizon and go quiet at different moments, without anyone
-typing a second horizon. `LinkBudget` is instantiated per antenna pair, which is
-why the tie hangs off the craft and one `GroundLocation` serves every craft that
-references it.
+`min_elevation` is the only horizon; the link budget models gain, power,
+bandwidth and noise temperature, so two vehicles at one station share access
+but lose signal at different times. `LinkBudget` is built per antenna pair,
+while one `GroundLocation` serves every vehicle that references the station.
 
-Basilisk reports the ratio; bskforge never compares it. `min_cnr_db` is carried
-so a consumer that gates a link can decide with the number the world computed.
-Two readings to know before you gate anything: **CNR is linear** (losses are
-dB), and **`0` is a sentinel** — the module returns it for an invalid link and
-for an end that is not a receiver, so the craft's own `CNR1` on a downlink is
-permanently 0 and is not a measurement of a quiet link. There is also no omni
-antenna in this model: directivity at or below 9 dB is refused, which puts the
-widest beam the module can describe near 68°, so a body-mounted antenna that is
-not aimed loses an enormous amount on paper. `pointing_loss` is therefore off by
-default, and `atmos_att` too — the fade near the horizon is priced once by the
-site's floor, not twice.
+Basilisk reports the carrier-to-noise ratio; bskforge does not compare it.
+`min_cnr_db` is passed through for consumers. **CNR is linear** (losses are
+in dB), and **`0` is a sentinel** for an invalid link or a non-receiving end,
+so the vehicle's own `CNR1` on a downlink is always 0. The antenna model has no
+omni pattern: directivity at or below 9 dB is refused, so `pointing_loss` and
+`atmos_att` default to off.
 
-A `[[downlinks]]` drain is a consumer of the horizon, not of CNR.
-`DownlinkHandling` reads only a link budget, and a link budget prices the
-distance between two antennas and not the planet standing between them, so the
-builder watches the site's `hasAccess` verdict and holds the drain's
-`bitRateRequest` at zero while the site sits below its `min_elevation` — the
-module's own idle, which reports `linkActive = 0` and removes nothing. The gate
-is on the drain because that is the module Basilisk gives no visibility input
-to; the budget keeps publishing the path it was given, so a quiet ledger next to
-a strong CNR reads as what it is: a site that cannot hear the craft. The gate is
-a Basilisk event, and Basilisk checks events only inside `ExecuteSimulation()` —
-`ScenarioRunner.run()` calls it, and a harness that drives the plant itself uses
-`bskforge.step_processes(sim)` instead of `TotalSim.SingleStepProcesses()`, which
-is the same scan with the event pass added. Hand-stepped without it, the drain
-never opens and the ledger is silent for a reason that has nothing to do with the
-horizon.
+A `[[downlinks]]` entry follows station access, not CNR. `DownlinkHandling`
+reads only a link budget, which ignores Earth blockage, so the builder holds
+its `bitRateRequest` at zero while the station's `hasAccess` is false. This
+hold is a Basilisk event, and events run only inside `ExecuteSimulation()`:
+`ScenarioRunner.run()` calls it, and code that steps the simulation itself must
+use `bskforge.step_processes(sim)` instead of `TotalSim.SingleStepProcesses()`,
+or the downlink never transmits.
 
 ## Power: `[spacecraft.power]`
 
-A declared power section turns the craft into a budget: one body-mounted
-array earns watts when the sun lights its normal and the planet does not
-shadow it, one battery stores joules and reports its level, and two loads
-spend — a constant housekeeping demand and, when the craft has reaction
-wheels, the wheels' own electrical cost (baseline draw plus torque against
-speed through one efficiency, regen paying back on spin-down).
+A declared power section adds one body-mounted solar array (output depends
+on sun angle and eclipse), one battery, and two loads: a constant housekeeping
+demand and, when the vehicle has reaction wheels, each wheel's electrical draw
+(baseline plus torque times speed through one efficiency, with regeneration on
+spin-down).
 
 ```toml
 [[spacecraft]]
@@ -181,16 +160,10 @@ housekeeping_w = 12.0
 wheels = true                         # each RW gains a power node
 ```
 
-Two laws govern the section. **Absence:** no `[spacecraft.power]`, no
-power modules at all — not a module that does nothing, nothing — so a
-scenario that never speaks of watts keeps the graph and the trajectory
-digests it had before power existed. **Read-only:** the budget *watches*
-the mission. Nothing here caps a torque, dims a sensor or stalls a tick;
-a dead battery is a loud recorded fact, and enforcement (load shedding,
-brownout) would arrive as new schema, never smuggled in as a side effect.
-A power craft on a sun-always-up world with no eclipse section still gets
-its shadow: the array needs to know when it is dark, and the world builds
-the same shared penumbra module every other shadow consumer would share.
+Without `[spacecraft.power]` no power modules are built. The power models only
+observe: nothing caps torque, disables a sensor or stops the simulation when
+the battery is empty. A power section on a world with no `[environment.eclipse]`
+still gets the shared eclipse module, since the array needs shadowing.
 
 ## The `[custom]` escape hatch
 
@@ -208,17 +181,12 @@ Every Basilisk object created by the domain builders also accepts a free-form
 module at build time (with did-you-mean errors), so new upstream parameters
 need no bskforge changes.
 
-## Loading a scenario you intend to audit
+## Audited loading
 
-The hatch is a builder's feature. A *consumer* that grades a scenario — a
-flight-software build, a ground-identity generator, an acceptance harness — can
-only grade what the schema names: hardware wired in through `[custom]` or a
-`params` table has no declared type, so nothing downstream can say what it is or
-check what it produces. Its readings exist and nothing judges them, which fails
-quietly rather than loudly.
-
-Consumers can ask for that explicitly, without the library taking capability
-away from anybody else:
+Downstream consumers (flight-software builds, ground-tool generators,
+acceptance tests) can only check devices the schema names; hardware added via
+`[custom]` or a `params` table has no declared type. A consumer can require a
+fully declared scenario:
 
 ```python
 from bskforge.loader import load_scenario
@@ -226,21 +194,14 @@ from bskforge.loader import load_scenario
 config = load_scenario("mission.toml", profile="audited")
 ```
 
-- `profile="standard"` (the default) is exactly the behaviour above: the escape
-  surface is available, and `examples/custom_escape_hatch.toml` still loads.
-- `profile="audited"` refuses a document that leaves the declared schema —
-  `[custom]` at the root, or a `params` table anywhere — listing **every** use in
-  one message with its document path (`spacecraft[0].sensors[0].params`), and
-  naming the route rather than only the prohibition: prototype the device with
-  the hatch, upstream the type with tests, then declare it here.
-- Inheritance is not a loophole: the audit runs on the merged document, after
-  `extends` is resolved.
-- A misspelled profile is an error. A typo that quietly loaded permissively
-  would be the one way this feature could mislead the very check it exists for.
+- `profile="standard"` (the default) allows the escape hatch.
+- `profile="audited"` refuses `[custom]` at the root or a `params` table
+  anywhere, listing every use with its document path
+  (`spacecraft[0].sensors[0].params`) in one `AuditError`.
+- The audit runs on the merged document, after `extends` is resolved.
+- An unknown profile name is an error.
 
-Building is unchanged in both profiles. The profile constrains what may be
-*loaded*, which is the only place this distinction can be enforced while the
-hatch stays available where it is genuinely useful.
+Building is identical under both profiles; the profile only constrains loading.
 
 ## Examples
 
@@ -255,17 +216,17 @@ Every example is executed by the test suite:
 | `momentum_management.toml` | thruster and MTB momentum dumping, RW null-space |
 | `guidance_laws.toml` | `velocityPoint`/`hillPoint` guidance with rateServo/mrpPD |
 | `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet) |
-| `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access verdicts |
-| `comm_links.toml` | station tie + crosslink RF link budgets |
-| `relay_chain.toml` | crosslink → station-tie relay chain with formation states |
+| `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access |
+| `comm_links.toml` | station link + crosslink RF link budgets |
+| `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
-| `mutual_pointing.toml` | `vehiclePoint`: two birds stare at each other |
+| `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
 | `monte_carlo.toml` | dispersed initial states (`bskforge mc`) |
 | `custom_escape_hatch.toml` | native Basilisk module wired in from TOML |
 
-## Status (Phases 1–7: core + environment + sensors/estimation + effectors + FSW + fleets + docs)
+## Status
 
 Implemented: TOML loading with `extends` inheritance and friendly errors,
 SPICE-driven worlds (presets, custom point masses, spherical harmonics,
@@ -276,9 +237,9 @@ WMM), atmosphere (exponential, MSIS), penumbra eclipse, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
 `mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, eight
-guidance laws (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
+guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
-`vehiclePoint`), a translation law that holds a point in a sister's Hill frame
+`vehiclePoint`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority), thruster
 sets with force-mapping and Schmitt/round firing, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,
@@ -324,7 +285,7 @@ bskforge is built so that most upstream changes need no bskforge code:
    path can be added as a `[custom.modules]` entry with
    `[custom.connections]` wiring — a new Basilisk feature is usable from
    day one. It becomes a first-class TOML section (schema class +
-   builder + tests + example) only when deliberately promoted.
+   builder + tests + example) when promoted.
 3. **Removed/renamed modules and changed messages are the only tier that
    forces work** — the flow below catches them.
 
@@ -343,11 +304,9 @@ Workflow for a Basilisk version bump:
    pydantic schema only if the *TOML format* itself must move: bump the
    schema version and note the migration in this README.
 4. Regenerate the docs — `bskforge reference > REFERENCE.md` — since the
-   field reference and `bskforge schema` are derived from the schema,
-   they re-derive automatically after the fix.
-5. Re-run the definition-of-done gates, then record the validated Basilisk
-   version in the release notes: an upgrade adds a new dated validation
-   line rather than rewriting history.
+   field reference and `bskforge schema` are derived from the schema.
+5. Re-run the definition-of-done checks, then record the validated Basilisk
+   version in the release notes.
 
 ## License
 

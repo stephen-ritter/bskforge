@@ -249,7 +249,7 @@ class TestRun:
             ),
             (
                 "guidance_laws.toml",
-                {"chaser.state", "tumor.state"},
+                {"chaser.state", "nadir.state"},
             ),
             (
                 "ground_pointing.toml",
@@ -300,7 +300,7 @@ class TestRun:
                     "deputy.state",
                     "deputy.hold",
                     "deputy.hold_pulses",
-                    "stare.rel_deputy",
+                    "hold.rel_deputy",
                 },
             ),
             (
@@ -1417,13 +1417,13 @@ def _comm_config(links: list[dict], *, world: dict | None = None) -> dict:
     return scenario
 
 
-def _tie_config(
-    ties: dict[str, dict] | None = None, *, site: dict | None = None
+def _link_config(
+    links: dict[str, dict] | None = None, *, site: dict | None = None
 ) -> dict:
     """Two equatorial spacecraft at 7000 km linked to one equatorial site.
 
     Args:
-        ties: vehicle name -> ``[[spacecraft.link]]`` body; empty builds no radio.
+        links: vehicle name -> ``[[spacecraft.link]]`` body; empty builds no radio.
         site: the ``[[ground_station]]`` row, to override the default site.
     """
     if site is None:
@@ -1435,11 +1435,11 @@ def _tie_config(
             "min_elevation": 5.0,
             "antenna": {"directivity_db": 40.0, "tx_power": 20.0},
         }
-    if ties is None:
-        ties = {"a": {"station": "mesa", "antenna": {"directivity_db": 10.0}}}
+    if links is None:
+        links = {"a": {"station": "mesa", "antenna": {"directivity_db": 10.0}}}
 
     def sc(name: str, raan: float) -> dict:
-        mine = [tie for vehicle, tie in ties.items() if vehicle == name]
+        mine = [link for vehicle, link in links.items() if vehicle == name]
         return {
             "name": name,
             "orbit": {
@@ -1451,7 +1451,7 @@ def _tie_config(
         }
 
     return {
-        "simulation": {"name": "ties", "duration": 300.0},
+        "simulation": {"name": "links", "duration": 300.0},
         "ground_station": [site],
         "spacecraft": [sc("a", 0.0), sc("b", 1.0)],
     }
@@ -1487,7 +1487,7 @@ class TestCommLinks:
 
     def test_tie_budgets_the_downlink_without_ephemerides(self):
         """A ground station needs no SPICE kernels: the analytic world rotates."""
-        result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
+        result = ScenarioRunner(validate_scenario(_link_config())).run(duration=300.0)
         link = result.frames["a_mesa.link"]
         dist = link["distance"].to_numpy()[1:]
         assert np.isfinite(dist).all()
@@ -1503,7 +1503,7 @@ class TestCommLinks:
 
     def test_margin_is_arithmetic_a_consumer_can_redo(self):
         """Recorded CNR is linear and equals EIRP + G_rx - FSPL - noise."""
-        result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
+        result = ScenarioRunner(validate_scenario(_link_config())).run(duration=300.0)
         link = result.frames["a_mesa.link"]
         cnr = link["CNR2"].to_numpy()[1:]
         # pointing loss defaults off: no tick may report the sentinel
@@ -1526,7 +1526,7 @@ class TestCommLinks:
         """Two spacecraft linked to one site share its antenna, with two budgets."""
         built = ScenarioRunner(
             validate_scenario(
-                _tie_config(
+                _link_config(
                     {
                         "a": {"station": "mesa", "antenna": {"directivity_db": 10.0}},
                         "b": {"station": "mesa", "antenna": {"directivity_db": 20.0}},
@@ -1544,7 +1544,7 @@ class TestCommLinks:
 
     def test_a_reference_without_a_radio_builds_no_rf(self):
         """Naming a site computes access only; a link adds the radio."""
-        built = ScenarioRunner(validate_scenario(_tie_config(ties={}))).build()
+        built = ScenarioRunner(validate_scenario(_link_config(links={}))).build()
         tags = built.context.modules_by_tag
         assert "gs_mesa" in tags
         assert not [t for t in tags if "antenna" in t or "linkBudget" in t]
@@ -1554,13 +1554,13 @@ class TestCommLinks:
         """Both ends refuse directivity at or below 9 dB at load, naming the field."""
         with pytest.raises(ConfigError, match="directivity_db"):
             validate_scenario(
-                _tie_config(
+                _link_config(
                     {"a": {"station": "mesa", "antenna": {"directivity_db": 9.0}}}
                 )
             )
         with pytest.raises(ConfigError, match="directivity_db"):
             validate_scenario(
-                _tie_config(
+                _link_config(
                     site={
                         "name": "mesa",
                         "lat": 0.0,
@@ -1870,7 +1870,7 @@ class TestFuelTank:
             "declared tank still holds propellant after the set out-burned it"
         )
 
-    def test_no_tank_leaves_the_plant_unchanged(self):
+    def test_no_tank_leaves_the_dynamics_unchanged(self):
         result = ScenarioRunner(validate_scenario(self._config(None))).run(
             duration=60.0
         )
@@ -1895,9 +1895,9 @@ class TestTieNamingRegression:
             "min_elevation": 5.0,
             "antenna": {"directivity_db": 40.0, "tx_power": 20.0},
         }
-        ties = {"a": {"station": "bench_gate", "antenna": {"directivity_db": 10.0}}}
-        config = validate_scenario(_tie_config(site=site, ties=ties))
+        links = {"a": {"station": "bench_gate", "antenna": {"directivity_db": 10.0}}}
+        config = validate_scenario(_link_config(site=site, links=links))
         built = ScenarioRunner(config).build()
         tags = built.context.modules_by_tag
-        assert "gs_bench_gate_ant" in tags, "the site's RF end carries the short tag"
-        assert "a_bench_gate_tx" in tags, "the craft's end names the pair"
+        assert "gs_bench_gate_ant" in tags, "the station antenna carries the short tag"
+        assert "a_bench_gate_tx" in tags, "the spacecraft antenna names the pair"

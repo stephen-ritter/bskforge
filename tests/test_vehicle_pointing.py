@@ -33,7 +33,7 @@ BORESIGHT = [0.0, 0.0, -1.0]
 SCAN = [0.0, 1.0, 0.0]
 
 
-def _bird(name: str, along_track: float, fsw: dict) -> dict:
+def _vehicle(name: str, along_track: float, fsw: dict) -> dict:
     """One 3-axis-wheeled vehicle on the circular reference orbit."""
     return {
         "name": name,
@@ -81,8 +81,8 @@ def _pair(chief_fsw: dict, deputy_fsw: dict) -> dict:
         },
         "world": {"central_body": "earth"},
         "spacecraft": [
-            _bird("chief", 0.0, chief_fsw),
-            _bird("deputy", 200.0, deputy_fsw),
+            _vehicle("chief", 0.0, chief_fsw),
+            _vehicle("deputy", 200.0, deputy_fsw),
         ],
     }
 
@@ -105,7 +105,7 @@ def _rotated(vector: list[float], angle: float) -> list[float]:
     return [cos_a * x - sin_a * y, sin_a * x + cos_a * y, z]
 
 
-def _gazer(
+def _pointing_vehicle(
     name: str,
     position: list[float],
     velocity: list[float],
@@ -113,7 +113,7 @@ def _gazer(
     target: str,
 ) -> dict:
     """One wheeled vehicle with ``target`` already on its boresight."""
-    craft = _bird(name, 0.0, _stack(BORESIGHT, SCAN))
+    craft = _vehicle(name, 0.0, _stack(BORESIGHT, SCAN))
     craft["orbit"]["rv"]["position"] = list(position)
     craft["orbit"]["rv"]["velocity"] = list(velocity)
     craft["attitude"] = {
@@ -138,8 +138,10 @@ def _co_orbital() -> dict:
     # differs from the chief's to avoid starting on the 180 deg MRP switch.
     chief_frame = _frame([1.0, 0, 0], [0, 0, 1], [0, -1, 0])
     deputy_frame = _frame([1.0, 0, 0], [0, 0, -1], [0, 1, 0])
-    chief = _gazer("chief", chief_r, chief_v, rbk.C2MRP(chief_frame), "deputy")
-    deputy = _gazer(
+    chief = _pointing_vehicle(
+        "chief", chief_r, chief_v, rbk.C2MRP(chief_frame), "deputy"
+    )
+    deputy = _pointing_vehicle(
         "deputy",
         _rotated(chief_r, angle),
         _rotated(chief_v, angle),
@@ -148,7 +150,7 @@ def _co_orbital() -> dict:
     )
     return {
         "simulation": {
-            "name": "co-orbital gaze hold",
+            "name": "co-orbital pointing hold",
             "duration": DURATION,
             "dt": {"dynamics": 0.5, "fsw": 1.0},
         },
@@ -187,7 +189,9 @@ def mutual_frames() -> dict:
     return ScenarioRunner(validate_scenario(_mutual())).run(duration=DURATION).frames
 
 
-def test_each_bird_walks_its_own_axis_onto_the_sightline(mutual_frames: dict) -> None:
+def test_each_vehicle_turns_its_own_axis_onto_the_sightline(
+    mutual_frames: dict,
+) -> None:
     """Each vehicle slews its own axis onto the shared sightline from 90 deg off."""
     to_deputy, to_chief = _sightlines(mutual_frames)
     deputy = mutual_frames["deputy.state"]
@@ -235,7 +239,7 @@ def test_a_pair_that_starts_on_target_stays_on_target(hold_frames: dict) -> None
     assert _bore_deg(chief.iloc[-1], BORESIGHT, to_deputy[-1]) < 0.5
 
 
-def test_an_inertial_reference_loses_the_sister() -> None:
+def test_an_inertial_reference_loses_the_target() -> None:
     """Under ``inertial3D`` the same pair drifts off the sightline."""
     attitude = {
         "guidance": {"type": "inertial3D", "sigma_R0N": [0.0, 0.0, 0.0]},
@@ -260,17 +264,17 @@ def test_the_target_must_be_a_vehicle_of_this_scenario() -> None:
         validate_scenario(document)
 
 
-def test_a_vehicle_may_not_gaze_at_itself() -> None:
+def test_a_vehicle_may_not_point_at_itself() -> None:
     document = _mutual()
     document["spacecraft"][0]["fsw"]["guidance"]["target"] = "chief"
     with pytest.raises(ConfigError, match="target is itself"):
         validate_scenario(document)
 
 
-def test_a_reference_with_no_law_tracking_it_is_refused() -> None:
+def test_a_reference_with_no_controller_is_refused() -> None:
     document = _mutual()
     del document["spacecraft"][0]["fsw"]["control"]
-    with pytest.raises(ConfigError, match=r"reference\s+that nothing tracks"):
+    with pytest.raises(ConfigError, match=r"vehiclePoint needs a\s+controller"):
         validate_scenario(document)
 
 

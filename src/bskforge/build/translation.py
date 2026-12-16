@@ -62,7 +62,7 @@ def _to_inertial(att_msg: Any, vector_B: np.ndarray) -> np.ndarray:
     return rbk.MRP2C(np.array(att_msg.read().sigma_BN, dtype=float)).T @ vector_B
 
 
-class HoldGate(sysModel.SysModel):
+class HoldController(sysModel.SysModel):
     """Deadband, force limit and update period between controller and dynamics.
 
     The force is re-decided every ``period`` seconds and held in between; the
@@ -225,21 +225,21 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
     name = bundle.config.name
     target = ctx.bundles[cfg.target]
     converter = _hill_converter(ctx, name, cfg.target)
-    law = hillFrameRelativeControl.HillFrameRelativeControl()
-    law.ModelTag = f"{name}_hillFrameRelative"
-    law.hillStateInMsg.subscribeTo(converter.hillStateOutMsg)
-    law.chiefTransInMsg.subscribeTo(ensure_trans_msg(ctx, target))
-    law.deputyVehicleConfigInMsg.subscribeTo(bundle.veh_config_msg)
-    law.setMu(cfg.mu if cfg.mu is not None else ctx.central_mu)
-    law.setReferencePosition([float(v) for v in cfg.hold_H])
-    law.setReferenceVelocity([float(v) for v in cfg.hold_v_H])
+    controller = hillFrameRelativeControl.HillFrameRelativeControl()
+    controller.ModelTag = f"{name}_hillFrameRelative"
+    controller.hillStateInMsg.subscribeTo(converter.hillStateOutMsg)
+    controller.chiefTransInMsg.subscribeTo(ensure_trans_msg(ctx, target))
+    controller.deputyVehicleConfigInMsg.subscribeTo(bundle.veh_config_msg)
+    controller.setMu(cfg.mu if cfg.mu is not None else ctx.central_mu)
+    controller.setReferencePosition([float(v) for v in cfg.hold_H])
+    controller.setReferenceVelocity([float(v) for v in cfg.hold_v_H])
     gain = np.eye(3) * float(cfg.k)
     damping = np.eye(3) * float(cfg.p)
-    law.setK([float(v) for v in gain.reshape(-1)])
-    law.setP([float(v) for v in damping.reshape(-1)])
-    ctx.add_fsw(law)
-    ctx.register_tag(law.ModelTag, law)
-    bundle.fsw["translation"] = law
+    controller.setK([float(v) for v in gain.reshape(-1)])
+    controller.setP([float(v) for v in damping.reshape(-1)])
+    ctx.add_fsw(controller)
+    ctx.register_tag(controller.ModelTag, controller)
+    bundle.fsw["translation"] = controller
 
     directions = moments = thrusts = None
     if cfg.authority == "pulses":
@@ -248,11 +248,11 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
     estimator = bundle.fsw.get("estimator")
     if estimator is None:
         raise BuildError(
-            f"spacecraft {name!r}: a translation law needs navigation to hold "
+            f"spacecraft {name!r}: translation control needs navigation to hold "
             "against; declare [spacecraft.fsw.estimator]"
         )
-    gate = HoldGate(
-        law.forceOutMsg,
+    hold = HoldController(
+        controller.forceOutMsg,
         converter.hillStateOutMsg,
         estimator.attOutMsg,
         hold_H=np.array(cfg.hold_H, dtype=float),
@@ -267,9 +267,9 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
         thrusts=thrusts,
         min_floor=_declared_floor(bundle) if cfg.authority == "pulses" else 0.0,
     )
-    gate.ModelTag = f"{name}_holdGate"
-    ctx.add_fsw(gate)
-    ctx.register_tag(gate.ModelTag, gate)
+    hold.ModelTag = f"{name}_holdController"
+    ctx.add_fsw(hold)
+    ctx.register_tag(hold.ModelTag, hold)
 
     if cfg.authority == "pulses":
         floor = _declared_floor(bundle)
@@ -286,21 +286,23 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
                 level_on=min(1.0, max(threshold, 1e-6)),
                 level_off=min(1.0, max(threshold, 1e-6)),
             ),
-            gate,
+            hold,
         )
         _thruster_set(bundle).effector.cmdsInMsg.subscribeTo(on_times_msg)
     else:
         on_times_msg = None
-        bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(gate.commanded_msg)
+        bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(hold.commanded_msg)
 
-    ctx.add_scenario_recorder(f"{name}.hold_demand", law.forceOutMsg, task="fswTask")
     ctx.add_scenario_recorder(
-        f"{name}.hold_command", gate.commanded_msg, task="fswTask"
+        f"{name}.hold_demand", controller.forceOutMsg, task="fswTask"
     )
-    ctx.add_scenario_recorder(f"{name}.hold_applied", gate.applied_msg, task="fswTask")
+    ctx.add_scenario_recorder(
+        f"{name}.hold_command", hold.commanded_msg, task="fswTask"
+    )
+    ctx.add_scenario_recorder(f"{name}.hold_applied", hold.applied_msg, task="fswTask")
     ctx.add_scenario_recorder(
         f"{name}.hold_pulses",
-        on_times_msg if on_times_msg is not None else gate.pulses_msg,
+        on_times_msg if on_times_msg is not None else hold.pulses_msg,
         task="fswTask",
     )
 
@@ -365,4 +367,4 @@ def _set_geometry(
     )
 
 
-__all__ = ["HoldGate", "build_translations"]
+__all__ = ["HoldController", "build_translations"]

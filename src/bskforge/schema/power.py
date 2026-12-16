@@ -85,12 +85,12 @@ class LoadsConfig(ScenarioModel):
     wheel_efficiency: float = Field(0.5, gt=0, le=1, description="elec<->mech [-]")
 
     @model_validator(mode="after")
-    def _spend_needs_storage(self) -> LoadsConfig:
+    def _require_a_load(self) -> LoadsConfig:
         """Reject a loads table that declares no load."""
         if self.housekeeping_w == 0.0 and not self.wheels:
             raise ValueError(
                 "loads: housekeeping_w = 0 AND wheels = false declares no load "
-                "at all; drop [spacecraft.power.loads] or declare a spend"
+                "at all; drop [spacecraft.power.loads] or declare a load"
             )
         return self
 

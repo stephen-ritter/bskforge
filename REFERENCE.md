@@ -348,7 +348,7 @@ A single thruster device.
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `max_thrust` | float / `null` | `None` |  | Peak force [N] |
-| `min_on_time` | float / `null` | `None` |  | Smallest firing [s]; a pulse set that holds a position must declare it, because it sets the achievable accuracy |
+| `min_on_time` | float / `null` | `None` |  | Smallest firing [s]; required for a hillFrameRelative hold under pulses authority |
 | `model` | str | `'Blank_Thruster'` |  |  |
 
 ### `[spacecraft.effectors.fuel_tank]`
@@ -695,7 +695,7 @@ One [[spacecraft.link]]: this spacecraft's link to a ground station.
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `station` | str |  | ✅ | [[ground_station]] name |
-| `min_cnr_db` | float / `null` | `None` |  | Electrical gate [dB] |
+| `min_cnr_db` | float / `null` | `None` |  | Minimum carrier-to-noise ratio [dB] |
 | `antenna` | `AntennaConfig` |  |  |  |
 | `pointing_loss` | bool | `False` |  |  |
 | `atmos_att` | bool | `False` |  |  |
@@ -834,7 +834,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `save_images` | bool | `False` |  |  |
 | `save_dir` | str / `null` | `None` |  |  |
 | `record_rate` | int | `0` |  | Store every Nth captured frame; 0 stores nothing |
-| `record_mode` | ``cadence` / `snap`` | `'cadence'` |  | Outlet door: every Nth capture ('cadence') or pulse deliveries only ('snap') |
+| `record_mode` | ``cadence` / `snap`` | `'cadence'` |  | Frames to store: every Nth capture ('cadence') or triggered captures only ('snap') |
 | `downlink` | bool | `False` |  |  |
 
 ## `[[store]]`

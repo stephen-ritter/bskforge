@@ -42,7 +42,7 @@ def _build_one(ctx: SimContext, cfg: DownlinkConfig) -> None:
     budget = ctx.link_budgets.get((cfg.station, cfg.parent))
     if budget is None:
         raise BuildError(
-            f"downlink {cfg.name!r}: spacecraft {cfg.parent!r} has no tie to "
+            f"downlink {cfg.name!r}: spacecraft {cfg.parent!r} has no link to "
             f"{cfg.station!r}; traffic needs a radio path, so declare "
             "[[spacecraft.link]] for that site"
         )
@@ -68,11 +68,11 @@ def _build_one(ctx: SimContext, cfg: DownlinkConfig) -> None:
     ctx.register_tag(queue.ModelTag, queue)
     ctx.add_dyn(drain)
     ctx.register_tag(drain.ModelTag, drain)
-    _horizon_gate(ctx, cfg, drain)
+    _hold_rate_until_access(ctx, cfg, drain)
     ctx.add_scenario_recorder(f"{cfg.parent}.{cfg.name}", drain.downlinkOutMsg)
 
 
-def _horizon_gate(
+def _hold_rate_until_access(
     ctx: SimContext,
     cfg: DownlinkConfig,
     drain: downlinkHandling.DownlinkHandling,
@@ -84,20 +84,20 @@ def _horizon_gate(
     access = ctx.ground_access_msgs.get((cfg.station, cfg.parent))
     if access is None:
         raise BuildError(
-            f"downlink {cfg.name!r}: site {cfg.station!r} publishes no access "
-            f"verdict for {cfg.parent!r}; the ground phase builds verdicts "
-            "before ties are wired"
+            f"downlink {cfg.name!r}: station {cfg.station!r} publishes no access "
+            f"message for {cfg.parent!r}; ground stations must be built before "
+            "station links"
         )
     name = f"{cfg.parent}_{cfg.name}_horizon"
     declared = float(cfg.bit_rate_request)
     read_access = access.addSubscriber()
     open_now = False
 
-    def verdict_changed(_sim: Any) -> bool:
+    def access_changed(_sim: Any) -> bool:
         """Return True when the handler's state differs from station access."""
         return bool(read_access().hasAccess) != open_now
 
-    def match_verdict(_sim: Any) -> None:
+    def match_access(_sim: Any) -> None:
         """Match the handler's rate to station access and re-arm the event."""
         nonlocal open_now
         open_now = bool(read_access().hasAccess)
@@ -109,8 +109,8 @@ def _horizon_gate(
         name,
         macros.sec2nano(float(ctx.config.simulation.dt.dynamics)),
         eventActive=True,
-        conditionFunction=verdict_changed,
-        actionFunction=match_verdict,
+        conditionFunction=access_changed,
+        actionFunction=match_access,
         exactRateMatch=False,
     )
 

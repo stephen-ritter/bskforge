@@ -1,5 +1,5 @@
 # Earth-pointing imager: locationPointing guidance over a fixed ground
-# site, closed by an MRP PD law on a three-wheel assembly.
+# site, closed by an MRP PD controller on a three-wheel assembly.
 #
 # The spacecraft steers its `+z` body axis at Boulder, CO while the
 # star-tracker truth pass feeds the control loop. SPICE supplies the

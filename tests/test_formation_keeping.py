@@ -29,7 +29,9 @@ HOLD = [0.0, 100.0, 0.0]
 AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
-def _bird(name: str, along_track: float, fsw: dict, extra: list | None = None) -> dict:
+def _vehicle(
+    name: str, along_track: float, fsw: dict, extra: list | None = None
+) -> dict:
     """One wheeled vehicle on the circular reference orbit."""
     return {
         "name": name,
@@ -111,7 +113,7 @@ def _pair(
 ) -> dict:
     """Chief on the reference orbit, deputy ``offset`` m along-track of it."""
     stack = {**ATTITUDE, "translation": _hold(authority=authority)}
-    deputy = _bird(
+    deputy = _vehicle(
         "deputy",
         offset,
         deputy_fsw if deputy_fsw is not None else stack,
@@ -135,10 +137,10 @@ def _pair(
             "central_body": "earth",
             "sun": {"position": [1.496e11, 0.0, 0.0]},
         },
-        "spacecraft": [_bird("chief", 0.0, dict(ATTITUDE)), deputy],
+        "spacecraft": [_vehicle("chief", 0.0, dict(ATTITUDE)), deputy],
         "formations": [
             {
-                "name": "stare",
+                "name": "hold",
                 "members": ["chief", "deputy"],
                 "relative_to": "chief",
                 "barycenter": False,
@@ -149,7 +151,7 @@ def _pair(
 
 def _hold_error(frames: dict) -> tuple[np.ndarray, np.ndarray]:
     """Time and distance of the deputy from its declared hold point."""
-    rel = frames["stare.rel_deputy"]
+    rel = frames["hold.rel_deputy"]
     columns = [c for c in rel.columns if c.startswith("r_")]
     offset = rel[columns].to_numpy(float) - np.array(HOLD)
     return rel["time"].to_numpy(float), np.linalg.norm(offset, axis=1)
@@ -202,7 +204,7 @@ def test_the_budget_rows_come_out_whole(held_frames: dict) -> None:
     assert budget["fuel_kg"].iloc[-1] <= 2.0
 
 
-def test_the_deadband_leaves_a_bird_inside_the_band_alone(held_frames: dict) -> None:
+def test_the_deadband_leaves_a_vehicle_inside_the_band_alone(held_frames: dict) -> None:
     """Every decision inside the inner bound commands exactly zero force."""
     command = held_frames["deputy.hold_command"]
     axes = [f"forceRequestInertial[{i}]" for i in range(3)]
@@ -210,10 +212,10 @@ def test_the_deadband_leaves_a_bird_inside_the_band_alone(held_frames: dict) -> 
     time, error = _hold_error(held_frames)
     decisions = np.flatnonzero(np.isclose(time % 10.0, 0.0))  # period 10 s
     inside = decisions[error[decisions] < 0.5]
-    assert len(inside) > 20, "the hold never brought the bird inside the band"
+    assert len(inside) > 20, "the hold never brought the vehicle inside the band"
     assert (force[inside] == 0.0).all(), "a decision inside the band commanded force"
     tail = force[time > 900.0]
-    assert 0.25 < (tail == 0.0).mean() < 0.95, "the gate neither rests nor re-arms"
+    assert 0.25 < (tail == 0.0).mean() < 0.95, "the hold neither rests nor re-arms"
 
 
 @pytest.fixture(scope="module")
@@ -242,7 +244,7 @@ def test_pulse_authority_lights_the_set_and_drains_the_tank(
     _, error = _hold_error(pulsed_frames)
     settled = error[-300:]
     assert 5.0 < settled.mean() < 9.0, (
-        f"settled {settled.mean():.2f} m, not the pinned pulse plant"
+        f"settled {settled.mean():.2f} m, not the expected pulses-authority accuracy"
     )
 
 
@@ -271,14 +273,14 @@ def test_pulse_authority_is_the_default() -> None:
 def test_a_hold_needs_the_formation_row_that_defines_its_frame() -> None:
     document = _pair()
     document["formations"] = []
-    with pytest.raises(ConfigError, match=r"no row holds it in"):
+    with pytest.raises(ConfigError, match=r"needs a \[\[formations\]\]"):
         validate_scenario(document)
 
 
 def test_the_hold_frame_is_the_formations_relative_to() -> None:
     document = _pair()
     document["formations"][0]["relative_to"] = "deputy"
-    with pytest.raises(ConfigError, match=r"no row holds it in"):
+    with pytest.raises(ConfigError, match=r"needs a \[\[formations\]\]"):
         validate_scenario(document)
 
 

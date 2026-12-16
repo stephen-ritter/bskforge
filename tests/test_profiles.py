@@ -51,7 +51,7 @@ def with_sensor_params() -> dict:
 class TestStandardProfile:
     """The default profile accepts raw ``params``."""
 
-    def test_the_shipped_escape_hatch_example_still_loads(self):
+    def test_the_shipped_escape_hatch_example_loads(self):
         config = load_scenario(HATCH_EXAMPLE)
         assert config.custom.tasks or config.custom.modules or config.custom.connections
 
@@ -111,7 +111,7 @@ class TestAuditedProfile:
         with pytest.raises(ConfigError, match="params"):
             validate_scenario(data, profile=AUDITED)
 
-    def test_inheritance_cannot_launder_a_hatch(self, tmp_path):
+    def test_inheritance_cannot_hide_an_escape_hatch(self, tmp_path):
         """The audit checks the merged document, including inherited files."""
         base = tmp_path / "base.toml"
         base.write_text(

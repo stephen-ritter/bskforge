@@ -74,8 +74,8 @@ class TestValidation:
                 }
             )
 
-    def test_outlets_default_honest(self):
-        """A camera with no store settings gets a default ``cam`` store row."""
+    def test_default_camera_stores_nothing(self):
+        """A camera with no store settings records and downlinks nothing."""
         doc = camera_scenario()
         assert doc.camera[0].record_rate == 0
         assert doc.camera[0].downlink is False
@@ -89,12 +89,12 @@ class TestValidation:
         assert doc.store[0].capacity_files == 64
         assert doc.store[0].payload == "cam"
 
-    def test_outlet_mode_defaults_to_honest_cadence(self):
+    def test_record_mode_defaults_to_cadence(self):
         """``record_mode`` defaults to ``cadence``."""
         doc = camera_scenario()
         assert doc.camera[0].record_mode == "cadence"
 
-    def test_snap_mode_needs_a_recorder_like_any_outlet(self):
+    def test_snap_mode_needs_a_recorder(self):
         """Trigger-only recording writes images, so it needs a store."""
         doc = camera_scenario(record_mode="snap", store=[RECORDER])
         assert doc.camera[0].record_mode == "snap"
@@ -103,15 +103,15 @@ class TestValidation:
 
     def test_snap_mode_with_cadence_refused(self):
         """``snap`` mode refuses a ``record_rate``."""
-        with pytest.raises(ConfigError, match="one outlet, one door"):
+        with pytest.raises(ConfigError, match="record_rate must be 0"):
             camera_scenario(record_mode="snap", record_rate=2, store=[RECORDER])
 
-    def test_downlink_accepts_a_pulse_only_outlet(self):
+    def test_downlink_accepts_snap_mode(self):
         """Downlink accepts trigger-only recording."""
         doc = camera_scenario(record_mode="snap", downlink=True, store=[RECORDER])
         assert doc.camera[0].downlink is True
 
-    def test_open_outlet_without_recorder_refused(self):
+    def test_stored_frames_without_recorder_refused(self):
         """A recording camera without a store row is refused."""
         with pytest.raises(ConfigError, match=r"\[\[store\]\]"):
             camera_scenario(record_rate=1)
@@ -133,11 +133,11 @@ class TestValidation:
         with pytest.raises(ConfigError, match="duplicate"):
             camera_scenario(record_rate=1, store=[RECORDER, RECORDER])
 
-    def test_two_eyes_share_one_recorder(self):
+    def test_two_cameras_share_one_recorder(self):
         """Two cameras on one vehicle share its single store row."""
         doc = validate_scenario(
             {
-                "simulation": {"name": "two eyes", "duration": 8.0},
+                "simulation": {"name": "two cameras", "duration": 8.0},
                 "spacecraft": [{"name": "sc1"}],
                 "visualization": {"enabled": True, "no_display": True},
                 "camera": [

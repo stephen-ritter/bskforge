@@ -2,13 +2,12 @@
 # station, with the formation's barycenter and Hill-frame relative
 # states recorded alongside the two RF links.
 #
-# `deputy` and `relay` fly in tandem 0.5 degrees of RAAN apart; the
-# crosslink tracks their slant range, `relay`'s tie to Boulder, CO budgets
-# the X-band downlink, and the formation block averages the group and
-# reports each deputy's offset in the relay's Hill frame. The station is a
-# registry entry, so the horizon and the antenna that decide its links are
-# one declaration; `deputy` references the same site without a tie, which
-# means it gets a verdict and no radio.
+# `deputy` and `relay` fly 0.5 degrees of RAAN apart; the crosslink tracks
+# their slant range, `relay`'s station link to Boulder, CO budgets the X-band
+# downlink, and the formation block reports each deputy's offset in the
+# relay's Hill frame. `deputy` references the same station without a link,
+# so it gets access but no radio.
+
 
 [simulation]
 name = "relay-chain"

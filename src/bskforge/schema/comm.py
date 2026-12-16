@@ -65,7 +65,9 @@ class StationLinkConfig(ScenarioModel):
     """
 
     station: str = Field(description="[[ground_station]] name")
-    min_cnr_db: float | None = Field(None, description="Electrical gate [dB]")
+    min_cnr_db: float | None = Field(
+        None, description="Minimum carrier-to-noise ratio [dB]"
+    )
     antenna: AntennaConfig = Field(default_factory=AntennaConfig)
     pointing_loss: bool = False
     atmos_att: bool = False
@@ -96,20 +98,18 @@ class RemovedDownlinkConfig(ScenarioModel):
     transmitter: str | None = None
 
     @model_validator(mode="after")
-    def _gone(self) -> RemovedDownlinkConfig:
+    def _reject(self) -> RemovedDownlinkConfig:
         """Reject the inline downlink form, naming the vehicle to edit."""
         where = (
             f' under ``[[spacecraft]]`` name = "{self.transmitter}"'
             if self.transmitter
-            else " on the transmitting craft"
+            else " on the transmitting spacecraft"
         )
         raise ValueError(
-            f"comm link {self.name!r}: a downlink is no longer a "
-            "scenario-level link with an inline site. Declare the site once "
-            "in [[ground_station]] (with ``[ground_station.antenna]`` for its "
-            f"RF end) and put the tie on the craft{where}: "
-            "``[[spacecraft.link]]`` with ``station``, ``min_cnr_db`` and "
-            "``[spacecraft.link.antenna]``"
+            f'comm link {self.name!r}: type = "downlink" is not supported. '
+            "Declare the station in [[ground_station]] (with "
+            "[ground_station.antenna]) and add a [[spacecraft.link]] with "
+            f"station, min_cnr_db and [spacecraft.link.antenna]{where}"
         )
 
 
@@ -133,7 +133,7 @@ def site_antenna_tag(station: str) -> str:
     return f"gs_{station}_ant"
 
 
-def craft_antenna_tag(vehicle: str, station: str) -> str:
+def vehicle_antenna_tag(vehicle: str, station: str) -> str:
     """Return the spacecraft antenna name for its link to ``station``."""
     return f"{vehicle}_{station}_tx"
 

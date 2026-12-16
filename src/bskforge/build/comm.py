@@ -26,9 +26,9 @@ from bskforge.errors import BuildError
 from bskforge.schema.comm import (
     AntennaConfig,
     CrosslinkConfig,
-    craft_antenna_tag,
     crosslink_tag,
     site_antenna_tag,
+    vehicle_antenna_tag,
 )
 from bskforge.schema.ground import GroundStationEntry
 
@@ -59,45 +59,45 @@ def build_station_links(ctx: SimContext) -> None:
     """
     sites: dict[str, Any] = {}
     for vehicle, bundle in ctx.bundles.items():
-        for tie in bundle.config.link:
-            module = ctx.ground_station_mods.get(tie.station)
+        for link in bundle.config.link:
+            module = ctx.ground_station_mods.get(link.station)
             if module is None:
                 raise BuildError(
-                    f"spacecraft {vehicle!r}: tie to {tie.station!r} found no "
-                    "GroundLocation; the station phase builds sites before "
-                    "ties are wired"
+                    f"spacecraft {vehicle!r}: link to {link.station!r} found no "
+                    "GroundLocation; ground stations must be built before "
+                    "station links"
                 )
-            entry = _registry_entry(ctx, tie.station)
+            entry = _registry_entry(ctx, link.station)
             if entry.antenna is None:
                 raise BuildError(
-                    f"ground station {tie.station!r}: a tie needs its RF end; "
-                    "declare [ground_station.antenna]"
+                    f"ground station {link.station!r}: a station link needs its "
+                    "antenna; declare [ground_station.antenna]"
                 )
-            site_antenna = sites.get(tie.station)
+            site_antenna = sites.get(link.station)
             if site_antenna is None:
                 # One antenna per site, shared by every linked spacecraft.
                 site_antenna = _make_antenna(
-                    ctx, site_antenna_tag(tie.station), entry.antenna, "rx"
+                    ctx, site_antenna_tag(link.station), entry.antenna, "rx"
                 )
                 site_antenna.groundStateInMsg.subscribeTo(
                     module.currentGroundStateOutMsg
                 )
                 ctx.add_scenario_recorder(
-                    f"gs_{tie.station}.antenna", site_antenna.antennaOutMsg
+                    f"gs_{link.station}.antenna", site_antenna.antennaOutMsg
                 )
-                sites[tie.station] = site_antenna
-            craft_antenna = _make_antenna(
-                ctx, craft_antenna_tag(vehicle, tie.station), tie.antenna, "tx"
+                sites[link.station] = site_antenna
+            vehicle_antenna = _make_antenna(
+                ctx, vehicle_antenna_tag(vehicle, link.station), link.antenna, "tx"
             )
-            _mount_on_vehicle(ctx, craft_antenna, vehicle)
-            tag = f"{vehicle}_{tie.station}"
-            ctx.link_budgets[(tie.station, vehicle)] = _make_budget(
+            _mount_on_vehicle(ctx, vehicle_antenna, vehicle)
+            tag = f"{vehicle}_{link.station}"
+            ctx.link_budgets[(link.station, vehicle)] = _make_budget(
                 ctx,
                 tag,
-                craft_antenna,
+                vehicle_antenna,
                 site_antenna,
-                pointing_loss=tie.pointing_loss,
-                atmos_att=tie.atmos_att,
+                pointing_loss=link.pointing_loss,
+                atmos_att=link.atmos_att,
             )
 
 

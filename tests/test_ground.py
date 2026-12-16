@@ -80,7 +80,7 @@ def configured(data: dict):
     return validate_scenario(data)
 
 
-class TestRegistryLaw:
+class TestRegistry:
     def test_absent_registry_is_todays_document(self):
         config = validate_scenario(scenario([equatorial_vehicle("sc1", 0.0)]))
         assert config.ground_station == []
@@ -149,7 +149,7 @@ class TestBuildFootprint:
         assert "gs_site" in built.context.modules_by_tag
         assert built.context.ground_access_msgs == {}
 
-    def test_shared_station_one_module_two_verdicts(self):
+    def test_shared_station_one_module_two_access_messages(self):
         data = scenario(
             [
                 dict(equatorial_vehicle("sc1", 0.0), ground_stations=["site"]),

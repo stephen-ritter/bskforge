@@ -68,7 +68,7 @@ def flight(downlinks: list[dict] | None = None, **knobs) -> ScenarioRunResult:
     return ScenarioRunner(config).run(duration=300.0)
 
 
-def ledger(downlinks: list[dict] | None = None, **knobs) -> pd.DataFrame:
+def fly_downlinks(downlinks: list[dict] | None = None, **knobs) -> pd.DataFrame:
     """Run a document and return the downlink record frame."""
     return flight(downlinks, **knobs).frames["a.science"]
 
@@ -92,7 +92,7 @@ def row(frame: pd.DataFrame, column: str) -> np.ndarray:
     return frame[column].to_numpy()
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_no_downlinks_builds_no_downlink_module(self):
         plain = ScenarioRunner(validate_scenario(document())).build()
         loaded = ScenarioRunner(
@@ -114,9 +114,9 @@ class TestAbsenceLaw:
         assert added == {"a_science", "a_science_queue"}
 
 
-class TestLaws:
+class TestValidation:
     def test_a_downlink_to_a_site_with_no_tie_is_refused(self):
-        with pytest.raises(ConfigError, match="ties to no site"):
+        with pytest.raises(ConfigError, match=r"has no \[\[spacecraft.link\]\]"):
             validate_scenario(
                 document(
                     [
@@ -181,11 +181,11 @@ class TestLaws:
             )
 
 
-class TestHorizonGate:
+class TestAccessHold:
     """A site below its horizon receives nothing, whatever the link budget says."""
 
     def test_a_site_that_never_rises_delivers_nothing(self):
-        frame = ledger([queued_science()], site_long=75.0)
+        frame = fly_downlinks([queued_science()], site_long=75.0)
         assert row(frame, "linkActive").max() == 0.0
         assert row(frame, "cumulativeAttemptedBits").max() == pytest.approx(0.0)
         assert row(frame, "cumulativeDeliveredBits").max() == pytest.approx(0.0)
@@ -193,8 +193,8 @@ class TestHorizonGate:
             "a site that never saw the vehicle drained the queue"
         )
 
-    def test_the_gate_holds_the_drain_and_not_the_budget(self):
-        frame = ledger([queued_science()], site_long=75.0)
+    def test_access_holds_the_downlink_not_the_budget(self):
+        frame = fly_downlinks([queued_science()], site_long=75.0)
         assert row(frame, "cnr").max() > 0.0, "the budget was muted, not the drain"
         assert row(frame, "linkActive").max() == 0.0
 
@@ -247,11 +247,11 @@ class TestHorizonGate:
         frames = ScenarioRunner(validate_scenario(doc)).run(duration=300.0).frames
         lit = row(frames["a.science"], "cumulativeDeliveredBits").max()
         dark = row(frames["a.late"], "cumulativeDeliveredBits").max()
-        assert lit == pytest.approx(5.0e6), "the site in view was gated"
+        assert lit == pytest.approx(5.0e6), "the station in view received no data"
         assert dark == pytest.approx(0.0), "a dark site took its neighbour's traffic"
         assert row(frames["a.late"], "availableDataBits")[-1] == pytest.approx(5.0e6)
 
-    def test_a_rig_that_scans_the_plant_itself_gates_too(self):
+    def test_manual_stepping_also_holds_on_access(self):
         """Access gating also applies when processes are stepped by hand."""
         doc = document([queued_science()], site_long=30.0)
         doc["simulation"]["dt"] = {"dynamics": 0.5}
@@ -270,7 +270,7 @@ class TestHorizonGate:
         assert read().cumulativeDeliveredBits == pytest.approx(5.0e6)
 
 
-class TestByteLedger:
+class TestByteAccounting:
     def bytes_of(self, *, site_directivity_db: float = 40.0, **fields) -> pd.DataFrame:
         row = {
             "name": "science",
@@ -281,7 +281,7 @@ class TestByteLedger:
             "rng_seed": 4242,
         }
         row.update(fields)
-        return ledger([row], site_directivity_db=site_directivity_db)
+        return fly_downlinks([row], site_directivity_db=site_directivity_db)
 
     def test_nothing_moves_before_the_path_is_up(self):
         frame = self.bytes_of()
@@ -339,7 +339,7 @@ class TestRetriesAndRemoval:
             "remove_on": remove_on,
         }
         row.update(fields)
-        return ledger([row], site_directivity_db=20.0)
+        return fly_downlinks([row], site_directivity_db=20.0)
 
     def test_the_retry_limit_bounds_attempts_per_packet(self):
         for limit in (1, 2, 10):

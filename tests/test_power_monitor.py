@@ -52,7 +52,7 @@ def budget(monitor: dict | None = None) -> dict:
     return power
 
 
-def fly_books(doc: dict, seconds: float) -> dict[str, dict[str, list[float]]]:
+def fly_power(doc: dict, seconds: float) -> dict[str, dict[str, list[float]]]:
     """Run ``doc`` and return the battery's and monitor's reports."""
     built = ScenarioRunner(validate_scenario(doc)).build()
     context = built.context
@@ -71,9 +71,9 @@ def fly_books(doc: dict, seconds: float) -> dict[str, dict[str, list[float]]]:
     }
 
 
-def after_first_write(books: dict) -> dict[str, dict[str, list[float]]]:
+def after_first_write(frames: dict) -> dict[str, dict[str, list[float]]]:
     """Drop samples taken before both modules wrote (capacity reads 0)."""
-    battery, monitor = books["battery"], books["monitor"]
+    battery, monitor = frames["battery"], frames["monitor"]
     keep = [
         index
         for index in range(len(battery["storageLevel"]))
@@ -82,11 +82,11 @@ def after_first_write(books: dict) -> dict[str, dict[str, list[float]]]:
     ]
     return {
         key: {column: [values[i] for i in keep] for column, values in frame.items()}
-        for key, frame in books.items()
+        for key, frame in frames.items()
     }
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_no_monitor_declared_builds_no_monitor(self):
         plain = ScenarioRunner(validate_scenario(document(budget()))).build()
         metered = ScenarioRunner(
@@ -102,7 +102,7 @@ class TestAbsenceLaw:
         assert not [tag for tag in built.context.modules_by_tag if "Monitor" in tag]
 
 
-class TestMonitorBooks:
+class TestMonitorReadings:
     def test_a_wheel_load_reaches_both_books(self):
         """Per-wheel load nodes feed both the battery and the monitor."""
 
@@ -122,18 +122,18 @@ class TestMonitorBooks:
                     ],
                 }
             ]
-            books = fly_books(craft, 20.0)
-            return float(books["monitor"]["currentNetPower"][-1])
+            frames = fly_power(craft, 20.0)
+            return float(frames["monitor"]["currentNetPower"][-1])
 
         metered = wheels_cost(True)
         unmetered = wheels_cost(False)
         assert unmetered - metered == pytest.approx(9.0, abs=1e-9)
 
     def test_two_accumulators_differ_only_by_their_first_reading(self):
-        books = after_first_write(
-            fly_books(document(budget({"initial_charge_J": 100.0})), 120.0)
+        frames = after_first_write(
+            fly_power(document(budget({"initial_charge_J": 100.0})), 120.0)
         )
-        battery, monitor = books["battery"], books["monitor"]
+        battery, monitor = frames["battery"], frames["monitor"]
         start = CAPACITY_J * INITIAL_FRACTION - 100.0
         levels = [
             b - m
@@ -152,10 +152,10 @@ class TestMonitorBooks:
 
     def test_a_monitor_counts_from_its_declared_level(self):
         high = after_first_write(
-            fly_books(document(budget({"initial_charge_J": 250.0})), 20.0)
+            fly_power(document(budget({"initial_charge_J": 250.0})), 20.0)
         )["monitor"]
         low = after_first_write(
-            fly_books(document(budget({"initial_charge_J": 100.0})), 20.0)
+            fly_power(document(budget({"initial_charge_J": 100.0})), 20.0)
         )["monitor"]
         gaps = [
             high_level - low_level
@@ -166,8 +166,8 @@ class TestMonitorBooks:
         assert max(abs(gap - 150.0) for gap in gaps) < 1e-6
 
     def test_the_monitor_does_not_know_the_pack_size(self):
-        books = after_first_write(
-            fly_books(document(budget({"initial_charge_J": 0.0})), 20.0)
+        frames = after_first_write(
+            fly_power(document(budget({"initial_charge_J": 0.0})), 20.0)
         )
-        assert set(books["monitor"]["storageCapacity"]) == {-1.0}
-        assert set(books["battery"]["storageCapacity"]) == {CAPACITY_J}
+        assert set(frames["monitor"]["storageCapacity"]) == {-1.0}
+        assert set(frames["battery"]["storageCapacity"]) == {CAPACITY_J}

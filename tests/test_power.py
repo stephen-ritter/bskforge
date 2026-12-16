@@ -66,7 +66,7 @@ WHEELS = {
 }
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_omitted_power_builds_nothing(self):
         """Without ``[spacecraft.power]`` no power module is built."""
         built = ScenarioRunner(power_scenario({})).build()
@@ -77,13 +77,13 @@ class TestAbsenceLaw:
         ]
         assert power_tags == []
 
-    def test_declared_default_plant_builds_its_family(self):
+    def test_default_power_section_builds_all_modules(self):
         """``[spacecraft.power]`` alone: battery, array, housekeeping, wheels."""
         config = power_scenario({"power": {}, "effectors": [WHEELS]})
         built = ScenarioRunner(config).build()
         mods = built.context.modules_by_tag
         for tag in ("sc1_battery", "sc1_array", "sc1_hk"):
-            assert tag in mods, f"{tag} missing from a declared plant"
+            assert tag in mods, f"{tag} missing from a declared power section"
         rwp = sorted(tag for tag in mods if tag.startswith("sc1_rwp"))
         assert rwp == ["sc1_rwp0", "sc1_rwp1", "sc1_rwp2"]
 
@@ -170,7 +170,7 @@ class TestBudgetPhysics:
         assert spent_with > 2.0 * spent_without, (spent_with, spent_without)
 
 
-class TestReadOnlyLaw:
+class TestReadOnly:
     # Derivatives written at the end of the first step; their t0 sample is
     # uninitialized memory, so it is excluded from the exact comparison.
     _UNWRITTEN_AT_T0 = ("omegaDot_BN_B", "nonConservativeAccelpntB_B")

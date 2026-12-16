@@ -96,12 +96,12 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
         fsw = sc.fsw
         fsw_text = "fsw off"
         if fsw is not None:
-            laws = [
+            modules = [
                 fsw.guidance.type if fsw.guidance else None,
                 fsw.estimator.type if fsw.estimator else None,
                 fsw.control.type if fsw.control else None,
             ]
-            fsw_text = "fsw " + ("/".join(p for p in laws if p) or "custom only")
+            fsw_text = "fsw " + ("/".join(p for p in modules if p) or "custom only")
             if fsw.allocation is not None:
                 fsw_text += f" + {fsw.allocation.type}"
         n_s = len(sc.sensors)

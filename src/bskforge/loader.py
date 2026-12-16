@@ -37,7 +37,7 @@ def load_scenario(path: str | Path, *, profile: str = STANDARD) -> ScenarioConfi
 
     Raises:
         ConfigError: The file is missing, unparsable, fails validation, or uses
-            the escape surface under a profile that forbids it.
+            the escape hatch under a profile that forbids it.
     """
     _require_profile(profile)
     path = Path(path)

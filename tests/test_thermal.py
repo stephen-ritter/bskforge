@@ -124,7 +124,7 @@ def node_and_gauge(**gauge_fields) -> dict:
     return section
 
 
-class TestAbsenceLaw:
+class TestAbsentSection:
     def test_no_thermal_section_builds_no_thermal_module(self):
         plain = ScenarioRunner(validate_scenario(document())).build()
         hot = ScenarioRunner(validate_scenario(document(thermal=with_node()))).build()
@@ -181,7 +181,7 @@ class TestNodePhysics:
         assert np.array(node.nHat_B).flatten() == pytest.approx([1.0, 0.0, 0.0])
 
 
-class TestGaugeLaws:
+class TestGaugeValidation:
     def test_an_undeclared_instrument_reports_the_node_exactly(self):
         series = fly(
             document(thermal=node_and_gauge()),
@@ -277,7 +277,7 @@ class TestGaugeLaws:
         assert not np.allclose(first, other)
 
     def test_a_gauge_on_nothing_is_refused(self):
-        with pytest.raises(ConfigError, match="not on this craft"):
+        with pytest.raises(ConfigError, match="not on this spacecraft"):
             validate_scenario(document(thermal={"gauges": [gauge()]}))
 
     def test_a_correlation_time_without_a_sigma_is_refused(self):
@@ -296,7 +296,7 @@ class TestMotorNode:
         doc = document(
             thermal=self.motor_section(), wheels=True, slewing=True, allocating=True
         )
-        books = fly(
+        frames = fly(
             doc,
             120.0,
             {
@@ -304,9 +304,9 @@ class TestMotorNode:
                 "log": "sc1_rwEff.rwOutMsgs[0].u_current",
             },
         )
-        assert np.abs(books["log"]).max() > 0.0, "the allocation commanded nothing"
-        assert np.isfinite(books["motor"]).all()
-        assert books["motor"][-1] > books["motor"][1]
+        assert np.abs(frames["log"]).max() > 0.0, "the allocation commanded nothing"
+        assert np.isfinite(frames["motor"]).all()
+        assert frames["motor"][-1] > frames["motor"][1]
 
     def test_a_motor_reads_ambient_when_nothing_was_commanded(self):
         """Without allocation no wheel torque is commanded, so the motor stays ambient.
@@ -314,7 +314,7 @@ class TestMotorNode:
         ``motorThermal`` heats on ``Omega * u_current``.
         """
         doc = document(thermal=self.motor_section(), wheels=True, slewing=True)
-        books = fly(
+        frames = fly(
             doc,
             120.0,
             {
@@ -322,8 +322,8 @@ class TestMotorNode:
                 "log": "sc1_rwEff.rwOutMsgs[0].u_current",
             },
         )
-        assert np.abs(books["log"]).max() == pytest.approx(0.0)
-        assert books["motor"][1:] == pytest.approx(20.0, abs=1e-9)
+        assert np.abs(frames["log"]).max() == pytest.approx(0.0)
+        assert frames["motor"][1:] == pytest.approx(20.0, abs=1e-9)
 
     def test_the_declared_motor_properties_land(self):
         built = ScenarioRunner(
@@ -335,7 +335,7 @@ class TestMotorNode:
         assert motor.ambientThermalResistance == pytest.approx(8.0)
 
     def test_a_motor_on_a_wheel_this_craft_lacks_is_refused(self):
-        with pytest.raises(BuildError, match="this craft has"):
+        with pytest.raises(BuildError, match="this spacecraft has"):
             ScenarioRunner(
                 validate_scenario(
                     document(thermal={"motors": [{"wheel": "RW9"}]}, wheels=True)
