@@ -39,13 +39,8 @@ from bskforge.schema.world import WorldSection
 class ScenarioConfig(ScenarioModel):
     """Root of a ``bskforge`` scenario document.
 
-    Top-level tables: ``[simulation]``, ``[world]``, ``[environment]``,
-    ``[[spacecraft]]`` (repeatable), ``[[ground_station]]`` (repeatable),
-    ``[logging]``, ``[visualization]``, ``[[camera]]`` (repeatable),
-    ``[[store]]`` (repeatable), ``[[downlinks]]`` (repeatable). A scenario
-    may inherit defaults from
-    another file via ``extends = "base.toml"`` (resolved by
-    :mod:`bskforge.loader`).
+    A scenario may inherit defaults from another file via
+    ``extends = "base.toml"``.
     """
 
     simulation: SimulationSection = Field(default_factory=SimulationSection)
@@ -170,8 +165,7 @@ class ScenarioConfig(ScenarioModel):
                     f"formation {form.name!r}: members {missing} are not "
                     "[[spacecraft]] names"
                 )
-        # The "downlink" tombstone raises while parsing, so every link that
-        # reaches here is a crosslink; the narrowing says so.
+        # Parsing rejects the removed "downlink" type, so every link is a crosslink.
         crosslinks = [
             link for link in self.comm_links if isinstance(link, CrosslinkConfig)
         ]
@@ -194,8 +188,7 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"comm link {link.name!r}: transmitter and receiver must differ"
                 )
-            # The module's char[20] antenna-name buffer legislated at load
-            # (see schema/comm.py for the arithmetic; both ends share it).
+            # Antenna names must fit SimpleAntenna's char[20] name buffer.
             tag = crosslink_tag(link.name, "tx")
             if len(tag) >= ANTENNA_NAME_LIMIT:
                 raise ValueError(
@@ -297,7 +290,7 @@ class ScenarioConfig(ScenarioModel):
         hold: HillFrameRelativeTranslation,
         names: list[str],
     ) -> None:
-        """Refuse a hold that has no frame, no plant, or no declared floor."""
+        """Validate a ``hillFrameRelative`` hold against the rest of the scenario."""
         if hold.target == sc.name:
             raise ValueError(
                 f"spacecraft {sc.name!r}: hillFrameRelative target is itself; "
@@ -387,21 +380,14 @@ class ScenarioConfig(ScenarioModel):
     def _check_ties(
         self, sc: SpacecraftSection, station_by_name: dict[str, GroundStationEntry]
     ) -> None:
-        """Legislate one vehicle's ``[[spacecraft.link]]`` ties against its references.
+        """Validate one vehicle's ``[[spacecraft.link]]`` entries.
 
-        A tie names a site the vehicle already references, one tie per
-        site, and that site must have an RF end to budget against. The
-        last rule is not pedantry: an antenna is precisely what decides
-        when a link goes quiet, so inheriting a default one would let the
-        schema schedule a blackout nobody wrote.
-
-        Args:
-            sc: The vehicle whose ties are being checked.
-            station_by_name: The registry, keyed by station name.
+        Each link names one of the vehicle's ``ground_stations`` at most once, and
+        that station must declare an antenna.
 
         Raises:
-            ValueError: A tie dangles, repeats a site, or lands on a site
-                with no declared antenna.
+            ValueError: A link names an unknown or repeated station, or one
+                without an antenna.
         """
         tied = [tie.station for tie in sc.link]
         dangling = sorted({s for s in tied if s not in sc.ground_stations})
@@ -425,9 +411,7 @@ class ScenarioConfig(ScenarioModel):
                 "Its gain, power and noise temperature decide when the link "
                 "goes quiet, so no default may decide that here"
             )
-        # Derived antenna names must fit the module's char[20] name buffer
-        # (schema/comm.py formats them; refusing here is refusing at second
-        # zero - a world that cannot name its radios must not start).
+        # Antenna names must fit SimpleAntenna's char[20] name buffer.
         for station in sorted(set(tied)):
             for role, tag in (
                 ("site", site_antenna_tag(station)),

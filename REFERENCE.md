@@ -74,7 +74,7 @@ SPICE ephemerides: [world.spice].
 | `zero_base` | str / `null` | `None` |  | Origin body name |
 
 ### `[world.sun]`
-Sun source for sensors and SRP.
+Fixed inertial sun position for sensors and SRP when SPICE is off.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -460,7 +460,7 @@ One facet of a faceted SRP geometry.
 | `specular_coeff` | float | `0.5` |  |  |
 
 ### `[[spacecraft.disturbances]]` — `externalTorque`
-A push with no actuator behind it: type = "externalTorque".
+Constant external torque and force: type = "externalTorque".
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -499,7 +499,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 
 ### `[spacecraft.fsw.deadband]`
-[spacecraft.fsw.deadband]: pointing that need not fire an effector.
+[spacecraft.fsw.deadband]: pointing deadband with hysteresis.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -546,7 +546,7 @@ Planet shadow model: [environment.eclipse].
 | `type` | str | `'penumbra'` |  |  |
 
 ### `[spacecraft.power]`
-[spacecraft.power]: the electrical system of one craft.
+[spacecraft.power]: the electrical system of one vehicle.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -575,7 +575,7 @@ One body-mounted panel: [spacecraft.power.array].
 | `efficiency` | float | `0.28` |  | conversion efficiency [-] |
 
 ### `[spacecraft.power.loads]`
-The spend side: [spacecraft.power.loads].
+Electrical loads: [spacecraft.power.loads].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -585,7 +585,7 @@ The spend side: [spacecraft.power.loads].
 | `wheel_efficiency` | float | `0.5` |  | elec<->mech [-] |
 
 ### `[spacecraft.power.monitor]`
-A second set of bus books: [spacecraft.power.monitor].
+Independent energy accumulator over the bus: [spacecraft.power.monitor].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -594,7 +594,7 @@ A second set of bus books: [spacecraft.power.monitor].
 | `initial_charge_J` | float | `0.0` |  | storedCharge_Init [J] |
 
 ### `[spacecraft.thermal]`
-[spacecraft.thermal]: what gets hot and what reports it.
+[spacecraft.thermal]: thermal nodes and the gauges that read them.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -690,7 +690,7 @@ Per-vehicle scene appearance hints: [spacecraft.viz].
 | `model_key` | str / `null` | `None` |  |  |
 
 ### `[[spacecraft.link]]`
-One [[spacecraft.link]] tie: this craft's end of a site link.
+One [[spacecraft.link]]: this spacecraft's link to a ground station.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -717,7 +717,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
 ## `[[ground_station]]`
-One [[ground_station]] registry row.
+One ground station: [[ground_station]].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -808,7 +808,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `default_num_points` | int | `1000` |  |  |
 
 ## `[visualization]`
-[visualization]: stream the world to a renderer, live or recorded.
+[visualization]: stream the scene to a renderer, live or recorded.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -819,7 +819,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `no_display` | bool | `False` |  |  |
 
 ## `[[camera]]`
-[[camera]]: an instrument whose image the renderer produces.
+[[camera]]: a camera whose images the renderer produces.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -848,7 +848,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `capacity_files` | int |  | ✅ | Files the store holds before the oldest makes room |
 
 ## `[[downlinks]]`
-One data path leaving a vehicle: [[downlinks]].
+One data downlink from a vehicle: [[downlinks]].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |

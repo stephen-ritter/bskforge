@@ -6,13 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""The bus monitor: a second accumulator over the same nodes.
+"""The bus power monitor: a second accumulator over the battery's power nodes.
 
-A monitor is not an instrument. It sums the very node messages the battery
-integrates, keeps its own running total, and knows nothing about the pack -
-its own message reports ``storageCapacity = -1``. The tests pin what it is
-worth (a second reading of the same arithmetic, from a chosen zero) and what
-it is not worth (any claim about capacity, or an independent measurement).
+It keeps its own running total from a chosen zero and reports
+``storageCapacity = -1`` because it knows nothing about the battery.
 """
 
 from __future__ import annotations
@@ -28,7 +25,7 @@ INITIAL_FRACTION = 0.8
 
 
 def document(power: dict | None) -> dict:
-    """One craft with an electrical budget, or none at all."""
+    """One spacecraft with an optional power section."""
     craft = {
         "name": "sc1",
         "orbit": {
@@ -56,7 +53,7 @@ def budget(monitor: dict | None = None) -> dict:
 
 
 def fly_books(doc: dict, seconds: float) -> dict[str, dict[str, list[float]]]:
-    """Fly ``doc`` and return the battery's and monitor's own reports."""
+    """Run ``doc`` and return the battery's and monitor's reports."""
     built = ScenarioRunner(validate_scenario(doc)).build()
     context = built.context
     tags = {"battery": "sc1_battery", "monitor": "sc1_powerMonitor"}
@@ -75,12 +72,7 @@ def fly_books(doc: dict, seconds: float) -> dict[str, dict[str, list[float]]]:
 
 
 def after_first_write(books: dict) -> dict[str, dict[str, list[float]]]:
-    """Drop every sample taken before both modules had reported.
-
-    A recorder samples on its own cadence, so its early rows read the
-    zeroed message: capacity 0 from both. A module that has reported states
-    its capacity - the battery the declared one, the monitor its -1.
-    """
+    """Drop samples taken before both modules wrote (capacity reads 0)."""
     battery, monitor = books["battery"], books["monitor"]
     keep = [
         index
@@ -112,7 +104,7 @@ class TestAbsenceLaw:
 
 class TestMonitorBooks:
     def test_a_wheel_load_reaches_both_books(self):
-        """The per-wheel load node is one of the nodes, not a private total."""
+        """Per-wheel load nodes feed both the battery and the monitor."""
 
         def wheels_cost(load_wheels: bool) -> float:
             power = budget({"initial_charge_J": 0.0})

@@ -6,8 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Disturbance injection: a plant can be pushed by something no actuator
-commanded, and a plant without such a declaration flies as before."""
+"""Disturbance injection: declared external torques and forces act on the dynamics.
+
+Without a declared disturbance the dynamics are unchanged.
+"""
 
 import numpy as np
 import pytest
@@ -18,7 +20,7 @@ from bskforge.runner import ScenarioRunner
 
 
 def scenario(disturbance) -> dict:
-    """A torque-free craft with one declared disturbance, or none."""
+    """A torque-free spacecraft with one declared disturbance, or none."""
     return {
         "simulation": {"duration": 60.0},
         "spacecraft": [
@@ -36,7 +38,7 @@ def scenario(disturbance) -> dict:
 
 
 def run(disturbance, duration=60.0):
-    """Fly the default craft with ``disturbance`` for ``duration``."""
+    """Run the default spacecraft with ``disturbance`` for ``duration``."""
     return ScenarioRunner(validate_scenario(scenario(disturbance))).run(
         duration=duration
     )
@@ -50,8 +52,7 @@ class TestExternalTorque:
     def test_a_declared_torque_turns_the_plant(self):
         frames = run({"type": "externalTorque", "torque_B": [1e-3, 0.0, 0.0]}).frames
         omega = frames["sc1.state"]["omega_BN_B[0]"].to_numpy()
-        # 1e-3 N*m on a 1 kg*m^2 axis for 60 s: 0.06 rad/s, and nothing
-        # else about the other axes.
+        # 1e-3 N*m on a 1 kg*m^2 axis for 60 s: 0.06 rad/s, other axes at rest.
         assert omega[-1] == pytest.approx(0.06, abs=1e-4)
         assert abs(omega[0]) < 1e-9
         assert abs(frames["sc1.state"]["omega_BN_B[1]"].to_numpy()[-1]) < 1e-12

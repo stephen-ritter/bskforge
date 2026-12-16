@@ -6,21 +6,11 @@
 #
 #  See LICENSE for full terms.
 
-"""Thermal build phase: nodes that get hot, and the gauges that report them.
+"""Thermal build phase: thermal nodes and the gauges that measure them.
 
-A node is plant. ``sensorThermal`` integrates absorbed sunlight and
-dissipated power against radiation to deep space; ``motorThermal`` warms as
-a wheel's own losses accumulate. Both publish a plain ``TemperatureMsg``, so
-nothing here needs to know what a thermometer is.
-
-A gauge is ``tempMeasurement``: it reads one node's message and writes a
-report that may carry noise, a bias, a clamp, or a fault. The gauge's error
-model is Basilisk's; the conversion from a declared stationary sigma to the
-per-call innovation is shared with the sensors, so one datasheet number means
-the same thing on an IMU and on a thermometer.
-
-Absence law: no ``[spacecraft.thermal]``, no module. A craft that never
-speaks of degrees keeps the dynamics task it had before thermal existed.
+``sensorThermal`` models a body-mounted node; ``motorThermal`` a wheel motor.
+A gauge is ``tempMeasurement`` reading one node, with the same Gauss-Markov
+noise conversion as the sensors. No section builds no modules.
 """
 
 from __future__ import annotations
@@ -40,23 +30,16 @@ from bskforge.schema.thermal import (
     ThermalNodeConfig,
 )
 
-# Nodes before gauges: within one tick a thermometer reports the temperature
-# its node actually reached this tick, not the one it read last tick.
+# Nodes run before gauges so a gauge reads this tick's temperature.
 _NODE_PRIORITY = 40
 _GAUGE_PRIORITY = 30
 
-# tempMeasurement's own enum, mirrored: the wheel exports no constants.
+# Mirrors tempMeasurement's fault enum, which Basilisk does not export.
 _FAULTS = {"nominal": 0, "stuck_current": 1, "stuck_value": 2, "spiking": 3}
 
 
 def build_thermal(ctx: SimContext) -> None:
-    """Build every thermal node and thermometer of each vehicle declaring one.
-
-    Args:
-        ctx: Build context, with hubs, environment and effectors already
-            built: a node needs the hub state and the sun, a motor node needs
-            the wheel's own state message.
-    """
+    """Build every thermal node and gauge of each vehicle that declares them."""
     for bundle in ctx.bundles.values():
         section = bundle.config.thermal
         if section is None:
@@ -130,7 +113,7 @@ def _build_gauge(
     cfg: TemperatureGaugeConfig,
     source: Any,
 ) -> None:
-    """Attach one thermometer to one node's message."""
+    """Attach one temperature gauge to one node's message."""
     gauge = tempMeasurement.TempMeasurement()
     gauge.ModelTag = f"{bundle.config.name}_{cfg.name}"
     gauge.tempInMsg.subscribeTo(source.temperatureOutMsg)

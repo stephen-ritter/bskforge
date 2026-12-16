@@ -6,11 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Ground-segment tests: registry law, build footprint, contact geometry.
+"""Ground-segment tests: station registry rules, build footprint, contact geometry.
 
-The geometry tests fly real runs on an analytic world (no SPICE): the
-sidereal feed is part of the claim, so the checks derive their expected
-pass windows from first principles rather than trusting the module.
+Geometry tests run on an analytic world (no SPICE) and derive the expected pass
+windows independently of the module.
 """
 
 import math
@@ -26,7 +25,7 @@ RE = 6378137.0  # [m] Earth equatorial radius (sphere in these tests)
 ALT = 600.0e3  # [m] test orbit altitude
 R_ORB = RE + ALT  # [m] test orbit radius
 V_CIRC = math.sqrt(MUE / R_ORB)  # [m/s] circular speed at ALT
-OMEGA_EARTH = 7.2921159e-5  # [rad/s] sidereal spin of the analytic feed
+OMEGA_EARTH = 7.2921159e-5  # [rad/s] sidereal rate of the analytic world
 
 
 def equatorial_vehicle(name: str, longitude_deg: float) -> dict:
@@ -77,7 +76,7 @@ def station(name: str = "site", **overrides) -> dict:
 
 
 def configured(data: dict):
-    """Validate a test document for the runner (the loader's front door)."""
+    """Validate a test document for the runner."""
     return validate_scenario(data)
 
 
@@ -170,7 +169,7 @@ class TestBuildFootprint:
 
 
 class TestContactGeometry:
-    """Pass windows derived from the same first principles the feed encodes.
+    """Pass windows checked against an independent geometric prediction.
 
     A station sees the vehicle while the central angle between them stays
     under ``arccos(RE / R_ORB * cos(el_min)) - el_min``; the closing rate is

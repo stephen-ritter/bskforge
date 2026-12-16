@@ -8,11 +8,8 @@
 
 """Flight-software stack models: ``[spacecraft.fsw]``.
 
-The FSW section is declarative: it names a *guidance*, *estimator*,
-*control* and *allocation* module by ``type``, and the builder wires the
-standard Basilisk message graph between them. Each block exposes a
-``params`` table for module-specific knobs (matched against the installed
-Basilisk module at build time).
+Each block names a Basilisk module by ``type``; the builder wires the standard
+message graph between them.
 """
 
 from __future__ import annotations
@@ -112,13 +109,9 @@ class LocationPointingGuidance(PassthroughModel):
 
 
 class VehiclePointGuidance(PassthroughModel):
-    """Gaze at a sister vehicle: ``type = "vehiclePoint"``.
+    """Point at another vehicle: ``type = "vehiclePoint"``.
 
-    The target is another ``[[spacecraft]]`` of this scenario and is read
-    from its own navigation state, so the reference moves with the target
-    instead of being fixed inertially. The two axes belong to *this*
-    vehicle: a pair that stares at each other holds the same sightline on
-    opposite body axes.
+    The reference follows the target vehicle's navigation state.
 
     Attributes:
         target: Name of the vehicle to hold on the boresight.
@@ -133,7 +126,7 @@ class VehiclePointGuidance(PassthroughModel):
 
     @model_validator(mode="after")
     def _axes_define_a_frame(self) -> VehiclePointGuidance:
-        """Refuse axes that leave roll about the sightline undefined."""
+        """Reject axes that leave roll about the sightline undefined."""
         norms = [
             math.sqrt(sum(coef * coef for coef in axis))
             for axis in (self.point_axis_B, self.scan_axis_B)
@@ -214,8 +207,7 @@ class SimpleNavEstimator(PassthroughModel):
 class InertialUkfEstimator(PassthroughModel):
     """Star-tracker inertial unscented Kalman filter: ``type = "inertialUKF"``.
 
-    Estimates attitude and body rate from the vehicle's star trackers
-    (propagating between measurements with the vehicle inertia).
+    Estimates attitude and body rate from the vehicle's star trackers.
 
     Attributes:
         st_sensors: Star-tracker sensor names to fuse; all when empty.
@@ -298,7 +290,7 @@ class MrpFeedbackControl(PassthroughModel):
 class MrpPdControl(PassthroughModel):
     """MRP + rate PD control: ``type = "mrpPD"``.
 
-    A pure PD law (no integral action) with inertia-weighted rate term.
+    PD control law with no integral action.
     """
 
     type: Literal["mrpPD"] = "mrpPD"
@@ -345,36 +337,20 @@ ControlConfig = Annotated[
 
 # --- Translation -----------------------------------------------------------
 class HillFrameRelativeTranslation(PassthroughModel):
-    """Hold a point in a sister's Hill frame: ``type = "hillFrameRelative"``.
+    """Hold a point in another vehicle's Hill frame: ``type = "hillFrameRelative"``.
 
-    The relative state is the one ``[[formations]]`` records, and the law is
-    Basilisk's ``hillFrameRelativeControl``. The declaration's real choice is
-    how the commanded force reaches the plant:
-
-    ``authority = "pulses"`` allocates the force across the declared thruster
-    set, honouring every device's ``min_on_time``: the tank drains and the
-    achievable accuracy follows the pulse floor, the deadband and the decision
-    period. ``authority = "ideal"`` applies the force to the vehicle directly:
-    the loop, the gains and the disturbance rejection are real, the propellant
-    is modelled rather than drawn, and the ``fuel`` row stays flat -- which is
-    the difference the file has to own. Both report the same columns.
+    Uses Basilisk's ``hillFrameRelativeControl``. ``authority = "pulses"`` fires
+    the declared thrusters and drains the tank; ``"ideal"`` applies the force
+    directly and consumes no propellant.
 
     Attributes:
         target: Vehicle whose Hill frame is the reference.
         hold_H: Hold point in that frame [m].
         hold_v_H: Relative velocity at the hold point [m/s].
-        k: Position gain on the position error [1/s^2].
-        p: Rate gain on the relative velocity [1/s]; damping is
-            ``p / (2 * sqrt(k))``, so the two are named together.
-        period: Seconds between hold decisions; the command is held between
-            them, as a formation is flown.
-        inner_m: Position error below which no force is commanded.
-        outer_m: Position error above which the hold re-arms; the pair keeps a
-            bird parked at the limit from firing on every decision.
-        max_force: Ceiling on the commanded force [N]; unbounded when unset.
-        authority: ``"pulses"`` or ``"ideal"``.
-        mu: Gravitational parameter of the central body [m^3/s^2]; taken from
-            the world when unset.
+        p: Rate gain; damping ratio is ``p / (2 * sqrt(k))``.
+        period: Seconds between hold decisions; the command is held between them.
+        outer_m: Position error above which the hold re-arms after ``inner_m``.
+        mu: Central-body gravitational parameter; taken from the world when unset.
     """
 
     type: Literal["hillFrameRelative"] = "hillFrameRelative"
@@ -392,7 +368,7 @@ class HillFrameRelativeTranslation(PassthroughModel):
 
     @model_validator(mode="after")
     def _deadband_has_a_band(self) -> HillFrameRelativeTranslation:
-        """Refuse thresholds with no hysteresis between them."""
+        """Reject an inner bound above the outer bound."""
         if self.inner_m > self.outer_m:
             raise ValueError(
                 f"hillFrameRelative: inner bound {self.inner_m:g} m is outside "
@@ -414,18 +390,13 @@ class RwMotorTorqueAllocation(PassthroughModel):
 class ThrusterTorqueAllocation(PassthroughModel):
     """Map commanded torque to thruster pulses: ``type = "thrusterTorque"``.
 
-    Uses ``thrForceMapping`` (least-squares allocation over the configured
-    thruster set) followed by a firing-logic stage that converts forces to
-    integer on-times.
+    Uses ``thrForceMapping`` followed by a firing-logic stage.
 
     Attributes:
         force_sign: Sign convention between commanded and produced torque.
-        ang_err_thresh: Angle-error threshold for the null-space steering
-            update (radians); values > pi disable re-steering, matching
-            Basilisk's momentum-dumping usage.
-        firing: Pulse shaping: ``"schmitt"`` adds hysteresis around the
-            force thresholds, ``"round"`` snaps on-times to a resolution.
-        min_fire_time: Smallest commanded on-time for the firing stage.
+        ang_err_thresh: Null-space steering angle threshold [rad]; above pi
+            disables re-steering.
+        firing: ``"schmitt"`` adds hysteresis; ``"round"`` snaps on-times.
         level_on: Schmitt trigger turn-on force fraction (of peak force).
         level_off: Schmitt trigger turn-off force fraction.
     """
@@ -442,14 +413,11 @@ class ThrusterTorqueAllocation(PassthroughModel):
 class DipoleMappingAllocation(PassthroughModel):
     """Map commanded torque to MTB dipoles: ``type = "dipoleMapping"``.
 
-    Chains ``torque2Dipole`` (needs the field vector in the body frame, so
-    an ``[environment.magnetic_field]`` model is required) with
-    ``dipoleMapping``.
+    Requires an ``[environment.magnetic_field]`` model.
 
     Attributes:
-        steering_matrix: row-major N-by-3 steering matrix of
-            ``dipoleMapping`` (N torque bars); the pseudo-inverse of the
-            bar axes when unset.
+        steering_matrix: Row-major N-by-3 ``dipoleMapping`` steering matrix;
+            the pseudo-inverse of the bar axes when unset.
     """
 
     type: Literal["dipoleMapping"] = "dipoleMapping"
@@ -466,20 +434,13 @@ AllocationConfig = Annotated[
 class ThrMomentumDumping(PassthroughModel):
     """Dump RW momentum through the thrusters: ``type = "thrMomentumDumping"``.
 
-    Chains ``thrMomentumManagement`` (wheel speeds → desired delta-H),
-    ``thrForceMapping`` (delta-H → pulse forces) and
-    ``thrMomentumDumping`` (rate-limits actual firings). Requires
-    ``reactionWheels`` and ``thrusters`` effectors; it takes over the
+    Requires ``reactionWheels`` and ``thrusters`` effectors and takes over the
     thruster command path.
 
     Attributes:
-        hs_min: Wheel momentum magnitude per axis below which no dump
-            torque is commanded.
-        thr_min_fire_time: Smallest commanded thruster on-time.
         max_counter_value: FSW periods to wait between subsequent firings.
-        rearm_period: Seconds between re-evaluations of the dump request;
-            ``thrMomentumManagement`` computes its delta-H once per reset,
-            so bskforge periodically re-arms it to close the loop.
+        rearm_period: Seconds between dump re-evaluations;
+            ``thrMomentumManagement`` computes delta-H only on reset.
     """
 
     type: Literal["thrMomentumDumping"] = "thrMomentumDumping"
@@ -493,9 +454,7 @@ class MtbMomentumManagementSimpleMM(PassthroughModel):
     """Dump RW momentum through MTBs: ``type = "mtbMomentumManagementSimple"``.
 
     Requires ``reactionWheels`` and ``mtb`` effectors plus an
-    ``[environment.magnetic_field]`` model; the dipole commands go through
-    the same ``torque2Dipole``/``dipoleMapping`` chain as the
-    ``dipoleMapping`` allocation.
+    ``[environment.magnetic_field]`` model.
 
     Attributes:
         kp: Proportional gain on the wheel-momentum error.
@@ -515,13 +474,12 @@ MomentumManagementConfig = Annotated[
 class RwNullSpaceDesat(PassthroughModel):
     """Wheel-speed null-space steering: ``type = "rwNullSpace"``.
 
-    Inserts ``rwNullSpace`` between the motor-torque allocation and the
-    wheel effector; requires a ``rwMotorTorque`` allocation.
+    Requires a ``rwMotorTorque`` allocation.
 
     Attributes:
         omega_gain: Speed-error feedback gain.
         tau: Null-space projection time constant.
-        desired_speeds: Per-wheel bias speeds (rad/s); zeros when unset.
+        desired_speeds: Per-wheel bias speeds [rad/s]; zeros when unset.
     """
 
     type: Literal["rwNullSpace"] = "rwNullSpace"
@@ -534,19 +492,10 @@ DesaturationConfig = Annotated[RwNullSpaceDesat, Field(discriminator="type")]
 
 
 class PointingDeadbandConfig(PassthroughModel):
-    """``[spacecraft.fsw.deadband]``: pointing that need not fire an effector.
+    """``[spacecraft.fsw.deadband]``: pointing deadband with hysteresis.
 
-    Two thresholds each for the scalar attitude error and the rate error.
-    Inside the outer pair the law may switch off; inside the inner pair it
-    switches off and stays off until the outer pair is crossed again. The
-    pair is the point: a single threshold makes a vehicle parked near the
-    limit chatter its wheels instead of holding.
-
-    Attributes:
-        inner_att_deg: Scalar attitude error below which control is off.
-        outer_att_deg: Scalar attitude error above which control is on.
-        inner_rate_dps: Scalar rate error below which control is off.
-        outer_rate_dps: Scalar rate error above which control is on.
+    Control switches off inside both inner bounds and back on once an outer
+    bound is crossed.
     """
 
     inner_att_deg: float = Field(gt=0, description="inner attitude bound [deg]")
@@ -556,7 +505,7 @@ class PointingDeadbandConfig(PassthroughModel):
 
     @model_validator(mode="after")
     def _inner_inside_outer(self) -> PointingDeadbandConfig:
-        """Refuse thresholds with no band for the hysteresis to live in."""
+        """Reject an inner bound above its outer bound."""
         for label, inner, outer in (
             ("attitude", self.inner_att_deg, self.outer_att_deg),
             ("rate", self.inner_rate_dps, self.outer_rate_dps),
@@ -574,14 +523,13 @@ class FswSection(PassthroughModel):
 
     Attributes:
         guidance: Attitude reference generator.
-        estimator: Navigation/attitude estimate feeding the control law.
+        estimator: Attitude estimate feeding the control law.
         control: Attitude control law producing a commanded body torque.
-        deadband: Two-level pointing deadband in front of the control law.
-        allocation: Maps the commanded torque onto effector device commands.
+        deadband: Pointing deadband in front of the control law.
+        allocation: Maps the commanded torque onto effector commands.
         translation: Holds a point in another vehicle's Hill frame.
-        momentum_management: Reaction-wheel momentum dumping through
-            thrusters or MTBs.
-        desaturation: Wheel-speed null-space steering stage.
+        momentum_management: Wheel momentum dumping through thrusters or MTBs.
+        desaturation: Wheel-speed null-space steering.
     """
 
     guidance: GuidanceConfig | None = None
@@ -595,7 +543,7 @@ class FswSection(PassthroughModel):
 
     @model_validator(mode="after")
     def _deadband_needs_a_law(self) -> FswSection:
-        """Refuse a deadband with nothing to switch off."""
+        """Reject a deadband without a control law."""
         if self.deadband is not None and self.control is None:
             raise ValueError(
                 "deadband: a pointing deadband gates a control law, so "

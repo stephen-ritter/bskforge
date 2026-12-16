@@ -6,16 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Recording a flight so it can be replayed without the world running.
+"""``[visualization].save_file``: which path a recording writes, and that it can.
 
-``[visualization].save_file`` asks ``vizInterface`` to write the scene stream -
-the same messages a renderer reads off the socket - into a file. The two things
-worth pinning are the ones the module itself will not tell you about: which path
-a given name actually writes, and whether that path can be written at all.
-``vizInterface`` opens its path, logs ``Unable to open file`` on failure and
-simulates on, so a scenario pointing into a directory that was never made
-produces a complete run and no recording. These tests build only; nothing here
-waits for a renderer.
+``vizInterface`` only logs when it cannot open its file, so the directory must
+exist before the run. These tests build only and need no renderer.
 """
 
 import pytest
@@ -27,7 +21,7 @@ from bskforge.runner import ScenarioRunner
 
 
 def viz_scenario(save_file=None, **viz):
-    """One craft in orbit, visualization on, recording to `save_file` if named."""
+    """One spacecraft in orbit with visualization on, recording to ``save_file``."""
     return validate_scenario(
         {
             "simulation": {"name": "tape", "duration": 8.0},
@@ -50,7 +44,7 @@ def viz_scenario(save_file=None, **viz):
 
 class TestRecordingPath:
     def test_a_bin_name_is_written_exactly_there(self, tmp_path):
-        # The directory does not exist yet: that is the point of the test.
+        # The directory does not exist yet.
         wanted = tmp_path / "runs" / "tonight" / "flight.bin"
         assert recording_path(str(wanted)) == wanted
 
@@ -60,9 +54,7 @@ class TestRecordingPath:
         assert wanted.parent.is_dir()
 
     def test_a_name_without_an_extension_follows_basilisk(self, tmp_path):
-        # Basilisk rewrites anything not ending in .bin into a _VizFiles folder
-        # beside it, with its own suffix. Claiming otherwise in a scenario would
-        # silently change where the flight lands.
+        # Basilisk writes a name not ending in .bin into a sibling _VizFiles folder.
         target = recording_path(str(tmp_path / "flight"))
         assert target == tmp_path / "_VizFiles" / "flight_UnityViz.bin"
         assert target.parent.is_dir()
@@ -80,13 +72,11 @@ class TestBuild:
         built = ScenarioRunner(viz_scenario(save_file=str(wanted))).build()
         assert bool(built.context.viz.saveFile) is True
         assert built.context.viz.protoFilename == str(wanted)
-        # The promise the module cannot keep for itself: by the time it opens the
-        # path, the directory is there, so this run really does leave a recording.
+        # The build creates the directory before the module opens the file.
         assert wanted.parent.is_dir()
 
     def test_no_recording_named_means_no_file_written(self, tmp_path, monkeypatch):
-        # The default is the streaming path: the module must not be left with a
-        # half-configured writer, and no file may appear where none was asked for.
+        # Without save_file the module streams only and writes no file.
         monkeypatch.chdir(tmp_path)
         built = ScenarioRunner(viz_scenario()).build()
         assert bool(built.context.viz.saveFile) is False

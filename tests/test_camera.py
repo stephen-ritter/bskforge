@@ -6,16 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""The camera: registration order is the contract.
+"""``[[camera]]``: validation, build wiring and an optional headless capture.
 
-A ``[[camera]]`` entry is only real if the module landed on a task at the
-render rate, points from the declared vehicle, and subscribed to the image
-slot its own registration allocated - the slot does not exist before
-``addCamMsgToModule`` runs, so slot count after a build is the machine-
-checkable trace of that ordering. These tests build only: the interface
-waits for a renderer connection at execution time, and no headless renderer
-is assumed on a test box. The capture itself runs when ``BSKFORGE_VIZARD``
-names a Vizard binary, and skips honestly otherwise.
+Build tests do not execute: the interface waits for a renderer at run time. The
+capture test runs only when ``BSKFORGE_VIZARD`` names a Vizard binary.
 """
 
 import contextlib
@@ -39,12 +33,7 @@ VIZARD = os.environ.get("BSKFORGE_VIZARD")
 def camera_scenario(*, enabled=True, store=None, **camera_cfg):
     sc1 = {
         "name": "sc1",
-        # The craft must ORBIT the central body, not sit at its default
-        # (0,0,0). The renderer builds orbit lines and ground tracks for every
-        # spacecraft at scene init; at the planet's center that geometry
-        # is degenerate, scene construction throws, and the renderer
-        # never sends a frame (the camera module then blocks its task
-        # waiting for one). A real orbit is part of a renderable world.
+        # A spacecraft at the planet centre breaks the renderer's scene init.
         "orbit": {
             "type": "rv",
             "rv": {"position": [7000e3, 0.0, 0.0], "velocity": [0.0, 7500.0, 0.0]},
@@ -61,7 +50,7 @@ def camera_scenario(*, enabled=True, store=None, **camera_cfg):
     return validate_scenario(base)
 
 
-#: One vehicle's recorder, sized. Every open outlet needs one.
+#: A sized store row for sc1; every recording camera needs one.
 RECORDER = {"parent": "sc1", "capacity_bytes": 1 << 20, "capacity_files": 64}
 
 
@@ -86,7 +75,7 @@ class TestValidation:
             )
 
     def test_outlets_default_honest(self):
-        """A camera that says nothing about outlets ships zero image bytes."""
+        """A camera with no store settings gets a default ``cam`` store row."""
         doc = camera_scenario()
         assert doc.camera[0].record_rate == 0
         assert doc.camera[0].downlink is False
@@ -101,29 +90,29 @@ class TestValidation:
         assert doc.store[0].payload == "cam"
 
     def test_outlet_mode_defaults_to_honest_cadence(self):
-        """Silence about the mode means the old door: every Nth capture."""
+        """``record_mode`` defaults to ``cadence``."""
         doc = camera_scenario()
         assert doc.camera[0].record_mode == "cadence"
 
     def test_snap_mode_needs_a_recorder_like_any_outlet(self):
-        """Pulse-only is an open outlet: bytes still land, so size the store."""
+        """Trigger-only recording writes images, so it needs a store."""
         doc = camera_scenario(record_mode="snap", store=[RECORDER])
         assert doc.camera[0].record_mode == "snap"
         with pytest.raises(ConfigError, match=r"\[\[store\]\]"):
             camera_scenario(record_mode="snap")
 
     def test_snap_mode_with_cadence_refused(self):
-        """One outlet, one door: 'snap' plus a cadence is two truths."""
+        """``snap`` mode refuses a ``record_rate``."""
         with pytest.raises(ConfigError, match="one outlet, one door"):
             camera_scenario(record_mode="snap", record_rate=2, store=[RECORDER])
 
     def test_downlink_accepts_a_pulse_only_outlet(self):
-        """Commanded frames are still recorded frames."""
+        """Downlink accepts trigger-only recording."""
         doc = camera_scenario(record_mode="snap", downlink=True, store=[RECORDER])
         assert doc.camera[0].downlink is True
 
     def test_open_outlet_without_recorder_refused(self):
-        """Bytes that run out need a size asked for before flight."""
+        """A recording camera without a store row is refused."""
         with pytest.raises(ConfigError, match=r"\[\[store\]\]"):
             camera_scenario(record_rate=1)
 
@@ -140,17 +129,12 @@ class TestValidation:
             camera_scenario(store=[{**RECORDER, "parent": "ghost"}])
 
     def test_duplicate_store_rows_refused(self):
-        """One recorder per vehicle and payload: two rows is two truths."""
+        """Two store rows for one vehicle and payload are refused."""
         with pytest.raises(ConfigError, match="duplicate"):
             camera_scenario(record_rate=1, store=[RECORDER, RECORDER])
 
     def test_two_eyes_share_one_recorder(self):
-        """A second eye is a second instrument on the same recorder.
-
-        The capacity is a property of the vehicle's store, not of the eye
-        that happened to declare it first: sizing it per instrument would
-        give one directory two budgets and no way to say which one binds.
-        """
+        """Two cameras on one vehicle share its single store row."""
         doc = validate_scenario(
             {
                 "simulation": {"name": "two eyes", "duration": 8.0},
@@ -171,7 +155,7 @@ class TestValidation:
             camera_scenario(record_rate=-1)
 
     def test_downlink_without_store_refused(self):
-        """An outlet with nothing to downlink is a typo, not a config."""
+        """Downlink without recording is refused."""
         with pytest.raises(ConfigError, match="record_rate"):
             camera_scenario(downlink=True)
 
@@ -234,12 +218,8 @@ def test_headless_capture_lands_images(tmp_path):
     built = ScenarioRunner(config).build()
     sim = built.context.sim
 
-    # Basilisk's init blocks until Vizard completes the handshake, so the
-    # scenario runs on a thread while the main thread starts the renderer
-    # a few seconds later - once the interface socket is bound and the
-    # sim sits in "Waiting for Vizard". Launching Vizard any earlier
-    # points its connect retries at an absent socket; its message-load
-    # timeout (~30 s after connecting) then expires before the sim starts.
+    # Init blocks on the Vizard handshake, so the sim runs on a thread and Vizard
+    # starts once the interface socket is bound.
     outcome: dict[str, object] = {}
 
     def _fly() -> None:
@@ -255,11 +235,8 @@ def test_headless_capture_lands_images(tmp_path):
     flight.start()
     time.sleep(10)
 
-    # xvfb-run unconditionally: on a real desktop display Vizard's scene
-    # init races the Basilisk world messages (celestial bodies not yet
-    # loaded when the spacecraft scene builds), then floods null-reference
-    # exceptions and never renders. The virtual X server keeps the
-    # llvmpipe path where the handshake is stable.
+    # Always under xvfb: on a desktop display Vizard's scene init races the
+    # world messages and never renders.
     command = [
         "xvfb-run",
         "-a",
@@ -283,11 +260,8 @@ def test_headless_capture_lands_images(tmp_path):
         frames = sorted(tmp_path.glob("cameraImage*.png"))
         assert len(frames) >= 2, f"expected rendered frames, found {len(frames)}"
     finally:
-        # xvfb-run exits on SIGTERM and reaps only itself; the Vizard it
-        # wraps ignores SIGTERM and survives inside the same group. A
-        # survivor keeps dialing 5556 and will steal the handshake of the
-        # NEXT sim run - zombie renderers poison future tests, so escalate
-        # the whole group to SIGKILL unconditionally, then reap.
+        # Vizard ignores SIGTERM and would steal the next run's handshake, so
+        # SIGKILL the whole process group.
         pgid = os.getpgid(viz_proc.pid)
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pgid, signal.SIGTERM)
@@ -298,13 +272,7 @@ def test_headless_capture_lands_images(tmp_path):
 
 
 def test_build_cameras_without_interface_raises():
-    """The phase guard is defensive but real: cameras refuse a missing interface.
-
-    The schema already refuses cameras without ``[visualization].enabled``;
-    this drives ``build_cameras`` directly on a context whose visualization
-    phase was skipped, which is the one way ``ctx.viz`` stays ``None`` with
-    cameras configured.
-    """
+    """``build_cameras`` raises on a context whose visualization phase was skipped."""
     from bskforge.build.camera import build_cameras
     from bskforge.build.context import SimContext
 

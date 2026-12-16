@@ -6,8 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Load profiles: the escape surface stays available by default and is
-refused on request. No Basilisk import required."""
+"""Load profiles: ``params``/``custom`` load by default and are refused when audited."""
 
 import inspect
 from pathlib import Path
@@ -32,7 +31,7 @@ def minimal_scenario(**overrides):
 
 
 def with_sensor_params() -> dict:
-    """A clean document except for one device setting a raw attribute."""
+    """A valid document whose one sensor sets a raw ``params`` attribute."""
     return minimal_scenario(
         spacecraft=[
             {
@@ -50,8 +49,7 @@ def with_sensor_params() -> dict:
 
 
 class TestStandardProfile:
-    """The default must not change: a builder that lost its hatch stopped
-    being a builder."""
+    """The default profile accepts raw ``params``."""
 
     def test_the_shipped_escape_hatch_example_still_loads(self):
         config = load_scenario(HATCH_EXAMPLE)
@@ -62,12 +60,7 @@ class TestStandardProfile:
         assert config.spacecraft[0].sensors[0].params == {"mockRate": 0.5}
 
     def test_profile_is_keyword_only_so_it_cannot_be_mistaken_for_a_path(self):
-        """``load_scenario(toml, "audited")`` must not be a thing anyone can type.
-
-        A positional second argument would be a footgun whose failure mode is
-        silence: the misspelled call would still load, permissively. The
-        signature is the guarantee, so the signature is what gets checked.
-        """
+        """``profile`` is keyword-only, so a positional string cannot select it."""
         for function in (load_scenario, validate_scenario):
             parameter = inspect.signature(function).parameters["profile"]
             assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
@@ -93,7 +86,7 @@ class TestAuditedProfile:
         assert "spacecraft[0].sensors[0].params" in message
 
     def test_every_use_is_listed_at_once(self):
-        """Two holes are one decision, so the message names both."""
+        """One refusal names every escape-hatch use in the document."""
         data = {
             "simulation": {"name": "test", "duration": 10.0},
             "spacecraft": [
@@ -112,19 +105,14 @@ class TestAuditedProfile:
         assert "spacecraft[0].effectors[0].params" in message
 
     def test_an_empty_table_is_still_refused(self):
-        """Presence is the rule, not content.
-
-        ``params = {}`` sets nothing today, which is exactly why a content test
-        would rot: the audit would pass, someone would add a key later, and the
-        profile would stop meaning "the schema names everything".
-        """
+        """The audit refuses a present ``params`` table even when it is empty."""
         device = {"type": "magnetometer", "name": "m", "params": {}}
         data = minimal_scenario(spacecraft=[{"name": "sc1", "sensors": [device]}])
         with pytest.raises(ConfigError, match="params"):
             validate_scenario(data, profile=AUDITED)
 
     def test_inheritance_cannot_launder_a_hatch(self, tmp_path):
-        """The audit sees the merged document, not the file that was named."""
+        """The audit checks the merged document, including inherited files."""
         base = tmp_path / "base.toml"
         base.write_text(
             '[simulation]\nname = "b"\nduration = 10.0\n\n'
@@ -143,23 +131,13 @@ class TestAuditedProfile:
             load_scenario(child, profile=AUDITED)
 
     def test_the_hatch_is_refused_at_the_root_only(self):
-        """A nested key of the same name is not the escape section.
-
-        Over-refusal would be its own bug: it would refuse documents that never
-        touched the feature, and a guard that cries wolf gets switched off.
-        """
+        """Only the root-level escape section is refused, not a same-named key."""
         nested = {"spacecraft": [{"name": "sc1", "custom": {"x": 1}}]}
         audit_document(nested, profile=AUDITED)
 
 
 class TestTheRefusalIsCatchableByName:
-    """A consumer adds its own sentence to this refusal, so it needs a type.
-
-    ``AuditError`` is a ``ConfigError`` (callers that just report load failures
-    keep working), but only the party that asked for the audited profile knows
-    what an escape hatch would hide from in *its* system - and it must be able
-    to say so without also catching unrelated schema typos in field names.
-    """
+    """``AuditError`` subclasses ``ConfigError`` and is distinct from schema errors."""
 
     def test_it_is_its_own_type_and_still_a_config_error(self):
         with pytest.raises(AuditError) as excinfo:
@@ -179,7 +157,7 @@ class TestTheRefusalIsCatchableByName:
 
 class TestProfileName:
     def test_a_typo_is_refused_rather_than_loading_as_standard(self):
-        """The one failure mode a profile system has to make impossible."""
+        """An unknown profile name is refused, not treated as ``standard``."""
         with pytest.raises(ConfigError, match="unknown scenario profile"):
             validate_scenario(minimal_scenario(), profile="auditd")
 

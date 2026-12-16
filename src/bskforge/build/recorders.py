@@ -102,12 +102,7 @@ def _record(
     cfg: RecorderConfig | None,
     task: str = "dynamicsTask",
 ) -> None:
-    """Create one recorder on ``msg`` and register it for export.
-
-    Recorders for FSW-produced messages run on the FSW task (auto
-    priority, i.e. after their producers within the same step) so their
-    samples are time-aligned with the inputs that generated them.
-    """
+    """Create one recorder on ``msg`` and register it for export."""
     if cfg is None or not cfg.enabled:
         return
     sample_time = cfg.sample_time

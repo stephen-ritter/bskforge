@@ -8,10 +8,8 @@
 
 """Generated scenario-format reference.
 
-Walks the pydantic JSON schema of :class:`~bskforge.schema.root.
-ScenarioConfig` and renders it as a Markdown field reference or a
-commented TOML template, so the documentation can never drift from the
-schema that actually validates scenarios.
+Renders the pydantic JSON schema of :class:`~bskforge.schema.root.ScenarioConfig`
+as a Markdown field reference or a commented TOML template.
 """
 
 from __future__ import annotations
@@ -25,7 +23,6 @@ SCHEMA_VERSION = 2
 
 
 def _schema() -> dict:
-    # pydantic caches model_json_schema() per model class
     return ScenarioConfig.model_json_schema()
 
 
@@ -47,9 +44,7 @@ def _raw_union(node: dict) -> list[dict]:
     return node.get("anyOf") or node.get("oneOf") or []
 
 
-#: A union member whose schema name starts with this prefix documents a
-#: shape the loader recognises only in order to REFUSE it. The tag parses,
-#: but the reference must not list it as something a document may write.
+#: Schema-name prefix of union members that parse only to be refused; never listed.
 REMOVED_PREFIX = "Removed"
 
 
@@ -73,9 +68,7 @@ def _discriminator_kinds(members: list[dict]) -> list[str]:
 def _union_kinds(node: dict) -> list[str]:
     """``type`` discriminator choices of a union node, if any.
 
-    pydantic puts the ``discriminator`` either on the union wrapper
-    itself or inside its ``anyOf``/``oneOf`` members depending on the
-    model shape; both are accepted here.
+    pydantic places the discriminator on the wrapper or on its members.
     """
     node = _resolve(node) if "$ref" in node else node
     own = _kinds_from_mapping((node.get("discriminator") or {}).get("mapping", {}))
@@ -204,7 +197,7 @@ def _object_variants(node: dict) -> list[tuple[str, dict]]:
     for part in members:
         ref = part.get("$ref", "")
         if ref.rsplit("/", 1)[-1].startswith(REMOVED_PREFIX):
-            continue  # a tombstone parses only to refuse; never advertise it
+            continue
         variant = _resolve(part)
         if variant.get("properties"):
             pairs.append(
@@ -216,8 +209,7 @@ def _object_variants(node: dict) -> list[tuple[str, dict]]:
 def _walk(node: dict, path: str, out: list[str], skip: set[str] | None = None) -> None:
     """Emit the table for ``node`` plus subsections for nested tables.
 
-    ``skip`` names properties whose subsection is rendered elsewhere
-    (used to hoist tables shared by all variants of a union).
+    ``skip`` names properties whose subsection is rendered elsewhere.
     """
     skip = skip or set()
     _table(node, out)
@@ -264,9 +256,7 @@ def _shared_variant_tables(
 ) -> tuple[dict[str, dict], dict[str, list[str]]]:
     """Nested tables reused by two or more variants of one union.
 
-    Returns ``(key -> model, key -> kinds using it)``. Reuse is decided
-    by structural equality of the resolved schema: shared models
-    resolve to identical subtrees.
+    Returns ``(key -> model, key -> kinds using it)``, matched by schema equality.
     """
     if len(variants) < 2:
         return {}, {}

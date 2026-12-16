@@ -6,12 +6,9 @@
 #
 #  See LICENSE for full terms.
 
-"""Thermal nodes and the thermometers that report them.
+"""Thermal nodes and the gauges that measure them.
 
-A node is plant: it warms under sunlight and dissipation and cools by
-radiating. A gauge is an instrument on one node's message, and a gauge with
-nothing declared reports the node exactly. The pair is the yard's standing
-divide in miniature - what is true, and what the craft says.
+A node is simulated truth; a gauge with no errors declared reports its node exactly.
 """
 
 from __future__ import annotations
@@ -48,11 +45,10 @@ WHEELS = {
 
 
 def document(thermal=None, wheels=False, slewing=False, allocating=False) -> dict:
-    """One craft, optionally with wheels, a slew to fly and a thermal section.
+    """One spacecraft, optionally with wheels, a slew and a thermal section.
 
-    ``allocating`` routes the control law's torque through the wheel
-    allocation stage; without it the torque acts on the hub directly and no
-    wheel is commanded.
+    ``allocating`` routes control torque through the wheels; otherwise it acts on
+    the hub and no wheel is commanded.
     """
     craft = {
         "name": "sc1",
@@ -75,15 +71,14 @@ def document(thermal=None, wheels=False, slewing=False, allocating=False) -> dic
 
 
 def fly(doc: dict, duration: float, read: dict[str, str]) -> dict[str, np.ndarray]:
-    """Fly ``doc`` and return one recorded column of the series named in ``read``.
+    """Run ``doc`` and return one recorded column per series named in ``read``.
 
     Args:
         doc: Scenario document.
-        duration: Flight time in seconds.
-        read: Maps a series name to ``"tag.messageName"``, optionally with a
-            trailing column (``"tag.msg[0].u_current"``). The column is
-            ``"temperature"`` unless named: every thermal message carries it,
-            the wheel config log does not.
+        duration: Run time in seconds.
+        read: Series name -> ``"tag.messageName"``, optionally with a trailing
+            column (``"tag.msg[0].u_current"``); the default column is
+            ``"temperature"``.
     """
     built = ScenarioRunner(validate_scenario(doc)).build()
     context = built.context
@@ -143,7 +138,7 @@ class TestAbsenceLaw:
         assert set(thermal_tags) <= {"sc1_panel", "eclipse", "sun"}
 
     def test_a_measured_craft_is_read_only(self):
-        """A gauge reports a node; the node never learns it is read."""
+        """Adding a gauge does not change the node it reads."""
         bare = fly(
             document(thermal=with_node()),
             60.0,
@@ -314,13 +309,9 @@ class TestMotorNode:
         assert books["motor"][-1] > books["motor"][1]
 
     def test_a_motor_reads_ambient_when_nothing_was_commanded(self):
-        """A control law driving the hub commands no wheel torque at all.
+        """Without allocation no wheel torque is commanded, so the motor stays ambient.
 
-        ``motorThermal`` heats on ``Omega * u_current``, and ``u_current`` is
-        the torque the wheel was told to produce, so a craft without an
-        allocation reports ambient forever. That reading is the truth about
-        the vehicle, not a broken node -- and it is why a motor gauge on a
-        hub-driven craft grades a tautology.
+        ``motorThermal`` heats on ``Omega * u_current``.
         """
         doc = document(thermal=self.motor_section(), wheels=True, slewing=True)
         books = fly(

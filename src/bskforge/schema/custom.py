@@ -6,14 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Layer-3 escape hatch: ``[custom]`` Basilisk-native primitives.
+"""Escape hatch: ``[custom]`` Basilisk-native primitives.
 
-The domain sections (``[[spacecraft]]`` …) compile down to the five
-Basilisk primitives: instantiate a module, set its parameters, place it on a
-task, subscribe messages, and react to events. The ``[custom]`` section
-exposes those same primitives directly, so *any* capability of the installed
-Basilisk build is expressible in a scenario file even before bskforge grows
-dedicated domain support for it.
+Declares modules, tasks, message connections and events directly, for Basilisk
+features that have no dedicated scenario section.
 """
 
 from __future__ import annotations
@@ -30,8 +26,7 @@ class CustomTask(ScenarioModel):
         name: Task name used by modules via ``task = "..."``.
         rate: Execution period.
         process: Process to host the task; created if new.
-        process_priority: Priority for a newly created process
-            (higher runs earlier within one sim step).
+        process_priority: Priority for a newly created process (higher runs first).
     """
 
     name: str

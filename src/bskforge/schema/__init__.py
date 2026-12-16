@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Scenario schema models (thin user-facing semantics over Basilisk)."""
+"""Scenario schema models."""
 
 from bskforge.schema.root import ScenarioConfig
 

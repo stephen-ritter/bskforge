@@ -174,15 +174,11 @@ def _build_imu(ctx: SimContext, bundle: SpacecraftBundle, cfg: ImuSensorConfig) 
 def _markov_step(
     sigma: float, correlation_time_s: float | None, dt: float
 ) -> tuple[float, float]:
-    """Return the per-call propagation factor and innovation sigma of a bias.
+    """Return the Gauss-Markov factor ``A`` and innovation sigma for one step.
 
-    Basilisk propagates an instrument error once per module call as
-    ``error = A @ error + P @ normal()``. A declared correlation time
-    ``tau`` makes the error remember, with ``A = exp(-dt/tau)`` and the
-    innovation scaled as ``sigma * sqrt(1 - A^2)`` so the stationary sigma
-    stays the declared one at any task rate. Without ``tau`` the error is
-    redrawn each call, which is what a sensor without a declared error
-    model does today.
+    With correlation time ``tau``, ``A = exp(-dt/tau)`` and the innovation is
+    ``sigma * sqrt(1 - A^2)`` so the stationary sigma is ``sigma``; without
+    ``tau`` the error is white (``A = 0``).
     """
     if correlation_time_s is None:
         return 0.0, sigma
@@ -249,14 +245,7 @@ _MAGNETOMETER_FAULTS: dict[str, int] = {
 def _build_gps_receiver(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: GpsReceiverConfig
 ) -> None:
-    """Instantiate a GNSS receiver: native SimpleNav, orbit states only.
-
-    ``SimpleNav`` reads the true state and writes truth plus its own
-    Gauss-Markov error process to ``navTransMsg``. Only the position and
-    velocity rows of the 18-state error are given scale: the attitude and
-    rate errors stay exactly zero, so the message is a fix, not a rumor
-    about orientation.
-    """
+    """Instantiate a GNSS receiver: ``SimpleNav`` with orbit errors only."""
     nav = simpleNav.SimpleNav()
     nav.ModelTag = f"{bundle.config.name}_{cfg.name}"
     sigma = [cfg.pos_sigma_m] * 3 + [cfg.vel_sigma_m_s] * 3 + [0.0] * 12
@@ -311,11 +300,7 @@ def _build_camera(ctx: SimContext, bundle: SpacecraftBundle, cfg: CameraConfig) 
 
 
 def _target_state_msg(ctx: SimContext, cfg: CameraConfig) -> Any:
-    """Resolve the camera target's live ephemeris message from ``[world]``.
-
-    Landmark lighting needs the target's real position relative to the sun,
-    so the camera requires ``[world.spice]`` ephemerides for its target.
-    """
+    """Return the camera target's SPICE ephemeris; needs ``[world.spice]``."""
     target = (cfg.target or ctx.config.world.central_body).lower()
     msg = ctx.planet_state_msgs.get(target)
     if msg is None:
@@ -365,12 +350,7 @@ def build_css_constellations(ctx: SimContext, bundle: SpacecraftBundle) -> None:
 
 
 def _seed_rng(sensor: Any, seed: int | None = None) -> None:
-    """Pin the realization of a sensor's noise process.
-
-    Basilisk ships every sensor module with the same non-zero ``RNGSeed``,
-    so instruments of one type draw the same luck unless the scenario says
-    otherwise; an omitted seed leaves the module's own value alone.
-    """
+    """Set the sensor's ``RNGSeed`` when one is declared."""
     if seed is not None:
         sensor.RNGSeed = int(seed)
 

@@ -6,9 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Instrument error models: a declared sigma, correlation time, scale, clip or
-fault reaches the sensor module, and a sensor without them stays as ideal as
-it was."""
+"""Sensor error models: declared noise, bias, scale, clip and faults reach the module.
+
+A sensor without an error model stays ideal.
+"""
 
 import math
 
@@ -30,7 +31,7 @@ def matrix(value) -> np.ndarray:
 
 
 def imu_scenario(**error) -> dict:
-    """A spinning craft with one IMU carrying ``error`` as its error model."""
+    """A spinning spacecraft with one IMU using ``error`` as its error model."""
     imu = {"type": "imuSensor", "name": "imu", "gyro_bias": GYRO_BIAS}
     imu.update(error)
     return {
@@ -57,7 +58,7 @@ def gyro_rate(result) -> np.ndarray:
 
 
 def lag_one_correlation(values: np.ndarray) -> float:
-    """Correlation between successive samples: memory in the error."""
+    """Lag-one autocorrelation of a series."""
     values = values - values.mean()
     return float(np.dot(values[:-1], values[1:]) / np.dot(values, values))
 
@@ -229,7 +230,7 @@ class TestStarTrackerErrorModel:
 
 
 def magnetic_scenario(**error) -> dict:
-    """A craft with one magnetometer carrying ``error``."""
+    """A spacecraft with one magnetometer using ``error``."""
     probe = {"type": "magnetometer", "name": "tam"}
     probe.update(error)
     return {

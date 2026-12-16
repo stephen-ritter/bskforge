@@ -6,16 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""The pointing deadband: when the vehicle is pointed well enough, rest.
+"""The pointing deadband: zero the tracking error passed to control when pointed.
 
-Two thresholds per error -- attitude and rate -- decide whether the control
-law sees the tracking error at all. Inside the inner pair the law is handed
-zeros, and the pair gives the switch its hysteresis: a vehicle parked at a
-single threshold fires its wheels every step instead of holding.
-
-The pointing measurement is upstream of the band. A scenario that reads its
-own tracking error reads what the vehicle actually did, not what the control
-law was allowed to know.
+Inner and outer thresholds on attitude and rate give the switch hysteresis. The
+recorded tracking error is upstream of the deadband and stays unmodified.
 """
 
 from __future__ import annotations
@@ -43,7 +37,7 @@ BAND = {
 
 
 def document(band: dict | None) -> dict:
-    """One wheel-steered craft pointed 17 deg off its reference."""
+    """One wheel-controlled spacecraft starting 17 deg off its reference."""
     fsw = {
         "estimator": {"type": "simpleNav"},
         "guidance": {"type": "inertial3D", "sigma_R0N": [0.0, 0.0, 0.0]},
@@ -93,7 +87,7 @@ def principal_angle(frame, base: str = "sigma_BR") -> np.ndarray:
 
 @functools.cache
 def flight(band_key: str) -> dict[str, np.ndarray]:
-    """Fly with (``"band"``) or without (``"plain"``) the deadband."""
+    """Run with (``"band"``) or without (``"plain"``) the deadband."""
     band = BAND if band_key == "band" else None
     built = ScenarioRunner(validate_scenario(document(band))).build()
     context = built.context
@@ -140,21 +134,21 @@ class TestLaws:
 
 @pytest.fixture(scope="module")
 def banded() -> dict[str, np.ndarray]:
-    """The flight with the pointing deadband declared."""
+    """The run with the pointing deadband declared."""
     return flight("band")
 
 
 @pytest.fixture(scope="module")
 def plain() -> dict[str, np.ndarray]:
-    """The same flight with the control law wired straight to the error."""
+    """The same run with control fed the tracking error directly."""
     return flight("plain")
 
 
 class TestControlRests:
-    """The band's work: quiet wheels, pointing still inside requirement."""
+    """Inside the band the wheels rest and pointing stays within the outer bound."""
 
     def rest_start(self, banded: dict[str, np.ndarray]) -> int:
-        """Index of the first step where the law is handed nothing."""
+        """Index of the first step where control receives a zeroed error."""
         quiet = (banded["law_deg"] == 0.0) & (banded["error_deg"] > 0.0)
         assert quiet[1:].any(), "the band never closed"
         return int(np.argmax(quiet[1:])) + 1
@@ -162,7 +156,7 @@ class TestControlRests:
     def test_inside_the_band_the_law_sees_no_error(self, banded):
         start = self.rest_start(banded)
         assert banded["law_deg"][start] == 0.0
-        # The measurement keeps telling the truth the law is not told.
+        # The recorded tracking error is not zeroed.
         assert banded["error_deg"][start] == pytest.approx(INNER_ATT_DEG, rel=0.05)
 
     def test_the_wheels_are_commanded_exactly_when_the_law_sees_error(self, banded):
@@ -170,7 +164,7 @@ class TestControlRests:
 
     def test_the_error_is_held_inside_the_outer_bound(self, banded):
         start = self.rest_start(banded)
-        # Drift past the bound is caught on the next pass of the fsw task.
+        # Drift past the bound is caught on the next FSW step.
         assert banded["error_deg"][start:].max() <= OUTER_ATT_DEG * 1.05
 
     def test_the_band_rests_the_wheels_for_most_of_the_flight(self, banded):

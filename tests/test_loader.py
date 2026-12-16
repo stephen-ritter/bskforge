@@ -92,11 +92,7 @@ class TestValidation:
             validate_scenario(data)
 
     def test_third_body_needs_ephemerides(self):
-        """A gravity body that is not the centre is placed by SPICE.
-
-        Without kernels its position is NaN and the vehicles it pulls
-        inherit that - silently, mid-flight, three modules downstream.
-        """
+        """A non-central gravity body needs SPICE, or its position is NaN."""
         data = minimal_scenario()
         data["world"] = {
             "central_body": "earth",
@@ -158,13 +154,7 @@ class TestGeneratedReference:
     """bskforge reference: schema-derived field documentation."""
 
     def test_removed_shapes_are_not_advertised(self):
-        """A tombstone parses only to refuse, so the docs must not sell it.
-
-        The reference is generated from the schema, and the schema keeps
-        ``type = "downlink"`` precisely so the loader can name the new
-        surface - so the generator needs to know that a model whose name
-        says ``Removed`` is documentation poison.
-        """
+        """``Removed*`` models parse only to be refused and stay out of the docs."""
         from bskforge.reference import generate_markdown
 
         md = generate_markdown()
@@ -301,16 +291,10 @@ class TestValidateCli:
 
 
 class TestAntennaNaming:
-    """Derived antenna names must fit the module's char[20] name buffer.
+    """Derived antenna names must fit SimpleAntenna's char[20] name buffer.
 
-    The law, and the flight that found its absence: v0.11.0 named a site's
-    antenna gs_<station>_antenna, a live yard's station was named
-    bench_gate, and the derived 21-character string met SimpleAntenna's
-    setAntennaName at init - the world died before its first tick and a
-    bench flew legs over the corpse. Refusing the SCENARIO by field name
-    at load is the fix; these tests grade the boundary, including the
-    exact station length (12) the shortened pattern buys and the pair-sum
-    (vehicle + station) the craft-side pattern can never escape.
+    Overlong names are refused at load by field name; the tests cover the
+    19-character boundary for site, spacecraft (vehicle + station) and link tags.
     """
 
     @staticmethod
@@ -342,25 +326,24 @@ class TestAntennaNaming:
         }
 
     def test_boundary_names_load(self) -> None:
-        """19-character names are legal: 12-char site, and the pair sum at 16."""
-        # gs_gate_station_ant is exactly 19: the longest legal site name.
+        """19-character derived names load: a 12-char site and a 16-char pair."""
+        # gs_gate_station_ant is 19 characters: the longest legal site tag.
         validate_scenario(self.tie_doc(vehicle="a", station="gate_station"))
-        # twelve_char_mesa_tx is exactly 19: vehicle and station share the
-        # buffer, and the load law obeys that arithmetic, not folklore.
+        # twelve_char_mesa_tx is 19 characters: vehicle and station share it.
         validate_scenario(self.tie_doc(vehicle="twelve_char", station="mesa"))
 
     def test_site_name_over_the_law_is_refused(self) -> None:
-        """13 characters derive a 20-character site tag: refused, by name."""
+        """A site name whose derived tag exceeds 19 characters is refused."""
         with pytest.raises(ConfigError, match="site antenna"):
             validate_scenario(self.tie_doc(station="gate_station_x"))
 
     def test_pair_sum_over_the_law_is_refused(self) -> None:
-        """A legal site on a too-long vehicle: the craft tag is the bind."""
+        """A legal site with a too-long vehicle name overflows the spacecraft tag."""
         with pytest.raises(ConfigError, match="craft antenna"):
             validate_scenario(self.tie_doc(vehicle="twelve_chars"))
 
     def test_long_crosslink_name_is_refused(self) -> None:
-        """A 17-character link name derives <name>_tx at 20: refused."""
+        """A 17-character link name derives a 20-character ``<name>_tx``: refused."""
         doc = minimal_scenario(
             spacecraft=[{"name": "a"}, {"name": "b"}],
             comm_links=[
@@ -376,7 +359,7 @@ class TestAntennaNaming:
             validate_scenario(doc)
 
     def test_boundary_crosslink_name_loads(self) -> None:
-        """16 characters plus _tx is exactly 19: the widest legal link name."""
+        """A 16-character link name derives a 19-character tag and loads."""
         doc = minimal_scenario(
             spacecraft=[{"name": "a"}, {"name": "b"}],
             comm_links=[

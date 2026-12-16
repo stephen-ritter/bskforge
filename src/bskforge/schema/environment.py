@@ -56,16 +56,13 @@ class EclipseConfig(PassthroughModel):
 class EnvironmentSection(ScenarioModel):
     """``[environment]``: environment models applied to every vehicle.
 
-    A vehicle-level ``[spacecraft.environment]`` table is deep-merged over
-    the global section, so scenarios declare a common environment once and
-    adjust single models per vehicle.
+    A vehicle-level ``[spacecraft.environment]`` table is deep-merged over it.
 
     Attributes:
         magnetic_field: Field model consumed by magnetometers (and MTBs).
         atmosphere: Density model consumed by drag effectors.
         eclipse: Umbra/penumbra shadow model.
-        solar_flux: Reserved; today's SRP module carries its own flux
-            constant, so setting this raises a build error.
+        solar_flux: Reserved; setting it raises a build error.
     """
 
     magnetic_field: MagneticFieldConfig | None = None
@@ -74,7 +71,7 @@ class EnvironmentSection(ScenarioModel):
     solar_flux: float | None = Field(None, gt=0)
 
     def is_empty(self) -> bool:
-        """True when no model is configured."""
+        """Return whether no model is configured."""
         return (
             self.magnetic_field is None
             and self.atmosphere is None

@@ -8,11 +8,8 @@
 
 """Monte Carlo campaigns: dispersions from TOML via MonteCarlo.Controller.
 
-The Basilisk MonteCarlo controller builds and executes each run inside
-a worker, so the creation/execution/retention callables below are
-module-level functions (picklable) that read the campaign scenario from
-the module-global :data:`_SCENARIO`, set once by
-:func:`run_monte_carlo` before the controller starts.
+The controller runs each case in a worker, so its hooks are picklable
+module-level functions that read the scenario from :data:`_SCENARIO`.
 """
 
 from __future__ import annotations
@@ -147,8 +144,8 @@ def _build_dispersions(
     for disp in section.dispersions:
         hub = paths[disp.spacecraft]
         if disp.quantity == "orbit_elements":
-            # BSK's OrbitalElementDispersion *defines* the full orbit;
-            # fill un-dispersed keys with the nominal element values
+            # OrbitalElementDispersion sets the full orbit; un-dispersed keys
+            # keep their nominal values.
             oe = elements[disp.spacecraft]
             defaults: dict[str, Any] = {
                 "a": oe.a,
@@ -161,8 +158,8 @@ def _build_dispersions(
             user = dict(disp.elements)
             if "raan" in user:
                 user["Omega"] = user.pop("raan")
-            # constants must ride through as zero-width uniforms: the
-            # BSK dispersion reads every non-None entry as [kind, p1, p2]
+            # The dispersion reads every entry as [kind, p1, p2]; constants
+            # pass as zero-width uniforms.
             defaults = {k: ["uniform", float(v), float(v)] for k, v in defaults.items()}
             user = {k: v for k, v in user.items() if v is not None}
             defaults.update(user)

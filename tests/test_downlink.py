@@ -6,13 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Downlinks move bytes: what a path delivers, drops, and leaves behind.
+"""``[[downlinks]]``: what a link delivers, drops and leaves queued.
 
-A contact is not a pipe. The queue is finite, the path has a carrier-to-noise
-ratio, and the bits that arrive are a result rather than an assumption. A
-contact is a horizon first: the drain asks for capacity only while the site's
-own verdict says it can see the vehicle, because a link budget prices distance
-and not the planet standing in the way.
+A downlink requests bandwidth only while its ground station has access; the link
+budget alone does not account for Earth blocking the line of sight.
 """
 
 from __future__ import annotations
@@ -33,11 +30,10 @@ def document(
     site_directivity_db: float = 40.0,
     site_long: float = 30.0,
 ) -> dict:
-    """One craft tied to one site, optionally carrying one downlink row.
+    """One spacecraft linked to one site, with optional downlink rows.
 
-    ``site_long`` decides whether the site sees the orbit: 30 deg east of the
-    initial sub-point rises about three minutes into a five-minute run, and a
-    site past about 45 deg never rises at all.
+    ``site_long`` = 30 deg rises about three minutes into the five-minute run; past
+    about 45 deg the site never rises.
     """
     site = {
         "name": "mesa",
@@ -67,18 +63,18 @@ def document(
 
 
 def flight(downlinks: list[dict] | None = None, **knobs) -> ScenarioRunResult:
-    """Fly a document and return every frame it recorded."""
+    """Run a document and return its recorded frames."""
     config = validate_scenario(document(downlinks, **knobs))
     return ScenarioRunner(config).run(duration=300.0)
 
 
 def ledger(downlinks: list[dict] | None = None, **knobs) -> pd.DataFrame:
-    """Fly a document and return the downlink ledger frame."""
+    """Run a document and return the downlink record frame."""
     return flight(downlinks, **knobs).frames["a.science"]
 
 
 def queued_science(**fields) -> dict:
-    """One queued volume asking for less than the path can carry."""
+    """One queued volume requesting less than the link can carry."""
     row = {
         "name": "science",
         "parent": "a",
@@ -92,7 +88,7 @@ def queued_science(**fields) -> dict:
 
 
 def row(frame: pd.DataFrame, column: str) -> np.ndarray:
-    """Return one ledger column as an array."""
+    """Return one frame column as an array."""
     return frame[column].to_numpy()
 
 
@@ -186,7 +182,7 @@ class TestLaws:
 
 
 class TestHorizonGate:
-    """A site below its own horizon takes nothing, whatever the budget claims."""
+    """A site below its horizon receives nothing, whatever the link budget says."""
 
     def test_a_site_that_never_rises_delivers_nothing(self):
         frame = ledger([queued_science()], site_long=75.0)
@@ -230,8 +226,8 @@ class TestHorizonGate:
             )
             assert up.any() and not up.all(), f"{moment}: no horizon to watch"
             assert ask[up].max() == pytest.approx(2.0e6), f"{moment}: never asked"
-            # One logged step carries the ask across the edge: the module publishes
-            # before the event reads the verdict that closes it again.
+            # One logged step may carry the request past the edge: the module
+            # publishes before the access event closes it.
             dark = ~up
             assert int((ask[dark] > 0.0).sum()) <= 1, f"{moment}: asked while dark"
             assert delivered[dark].sum() == pytest.approx(0.0), (
@@ -239,7 +235,7 @@ class TestHorizonGate:
             )
 
     def test_two_drains_on_one_craft_follow_their_own_sites(self):
-        """One open gate does not open the drain beside it."""
+        """Each downlink follows its own station's access."""
         doc = document([queued_science(), queued_science(name="late", station="far")])
         doc["ground_station"].append(
             {**doc["ground_station"][0], "name": "far", "long": 90.0}
@@ -256,7 +252,7 @@ class TestHorizonGate:
         assert row(frames["a.late"], "availableDataBits")[-1] == pytest.approx(5.0e6)
 
     def test_a_rig_that_scans_the_plant_itself_gates_too(self):
-        """Events ride on a hand-stepped scan, so a lockstep harness is not exempt."""
+        """Access gating also applies when processes are stepped by hand."""
         doc = document([queued_science()], site_long=30.0)
         doc["simulation"]["dt"] = {"dynamics": 0.5}
         context = ScenarioRunner(validate_scenario(doc)).build().context
@@ -306,7 +302,6 @@ class TestByteLedger:
         assert delivered.max() > 0.0, "the path never delivered a bit"
         assert np.all(delivered <= attempted + 1e-6)
         assert np.all(np.diff(delivered) >= -1e-6)
-        # The queue is finite: nothing leaves it that was not put in.
         assert removed.max() <= 5.0e6 + 1e-6
         assert delivered.max() <= 5.0e6 + 1e-6
 
@@ -330,10 +325,10 @@ class TestByteLedger:
 
 
 class TestRetriesAndRemoval:
-    """What a path that cannot carry the request does to the queued bits."""
+    """Queue behaviour on a link that cannot carry the request."""
 
     def hopeless(self, *, remove_on: str = "attempted", **fields) -> pd.DataFrame:
-        """A 200 Mb/s ask on a 20 dBi site: the path cannot carry it at all."""
+        """A 200 Mb/s request to a 20 dBi site, which the link cannot carry."""
         row = {
             "name": "science",
             "parent": "a",
@@ -355,7 +350,7 @@ class TestRetriesAndRemoval:
     def test_a_hopeless_path_loses_the_queue_under_the_default_policy(self):
         frame = self.hopeless()
         assert row(frame, "cumulativeDeliveredBits").max() == pytest.approx(0.0)
-        # Attempted is enough: the bits are gone even though none landed.
+        # ``remove_on = "attempted"`` removes bits even though none arrived.
         assert row(frame, "cumulativeRemovedBits").max() == pytest.approx(5.0e6)
 
     def test_a_failed_packet_stays_onboard_when_asked(self):

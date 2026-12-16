@@ -50,9 +50,6 @@ DEFAULT_GRAV_FILES = {
 def build_world(ctx: SimContext) -> None:
     """Create the gravity factory, all gravitating bodies and SPICE.
 
-    Args:
-        ctx: The simulation build context.
-
     Raises:
         BuildError: Central-body configuration is inconsistent, or SPICE
             is requested without an epoch / with unknown kernel names.
@@ -98,11 +95,9 @@ def build_world(ctx: SimContext) -> None:
 
 
 def _build_spice(ctx: SimContext, central_key: str) -> None:
-    """Create the SPICE interface for all factory bodies.
+    """Create SPICE for all bodies, centred on the central body.
 
-    Non-central bodies get ``loadEphemeris``; the central body becomes the
-    SPICE reference frame origin. The per-body ``SpicePlanetStateMsg``
-    outputs are indexed into ``ctx.planet_state_msgs`` by body name.
+    Fills ``ctx.planet_state_msgs`` by lower-case body name.
     """
     world = ctx.config.world
     if not world.epoch:
@@ -187,10 +182,6 @@ SIDEREAL_RATE_RAD_S = 7.2921159e-5
 class AnalyticPlanetFeed(sysModel.SysModel):
     """Publish a rotating central-body state (origin, sidereal 3-rotation).
 
-    An attribute of the WORLD, not of the ground segment: anything that
-    needs a spinning planet on an ephemeris-free world reads the message
-    this module writes, so one planet has one state per scenario.
-
     Attributes:
         out_msg: The ``SpicePlanetStateMsg`` destination readers subscribe to.
         omega: Spin rate about the body's third axis [rad/s].
@@ -217,9 +208,7 @@ class AnalyticPlanetFeed(sysModel.SysModel):
         theta = self.omega * CurrentSimNanos * 1e-9
         cos_t, sin_t = cos(theta), sin(theta)
         payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
-        # J20002Pfix maps inertial components into planet-fixed components:
-        # a 3-rotation by the sidereal angle, rows nested as the payload
-        # matrix expects.
+        # J20002Pfix maps inertial to planet-fixed: a 3-rotation by theta.
         payload.J20002Pfix = [
             [cos_t, sin_t, 0.0],
             [-sin_t, cos_t, 0.0],
@@ -236,11 +225,7 @@ class AnalyticPlanetFeed(sysModel.SysModel):
 
 
 def publish_planet_feed(ctx: SimContext) -> Any:
-    """Create the sidereal feed for an ephemeris-free central body, once.
-
-    Returns:
-        The ``SpicePlanetStateMsg`` every rotating-planet reader subscribes to.
-    """
+    """Create the sidereal ``SpicePlanetStateMsg`` for a central body without SPICE."""
     out = messaging.SpicePlanetStateMsg()
     feed = AnalyticPlanetFeed(out, SIDEREAL_RATE_RAD_S)
     feed.ModelTag = "analyticPlanetFeed"

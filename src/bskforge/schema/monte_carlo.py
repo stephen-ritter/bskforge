@@ -68,18 +68,13 @@ DispersionConfig = Annotated[
 class MonteCarloSection(ScenarioModel):
     """``[monte_carlo]``: repeat the scenario with dispersed initial states.
 
-    The deterministic ``run`` command ignores this section; the
-    ``mc`` command executes the campaign through Basilisk's
-    ``MonteCarlo.Controller``. Run ``k`` reseeds the process RNG with
-    ``10 * k``, so campaigns are reproducible; per-module stochastic
-    sensors also get dispersed ``RNGSeed`` values.
+    Used only by the ``mc`` command. Run ``k`` reseeds the process RNG with
+    ``10 * k``, so campaigns are reproducible.
 
     Attributes:
-        runs: Number of dispersed runs to execute.
         threads: Parallel worker processes; 1 runs inline.
-        archive_dir: Directory for per-run archives; defaults to the
-            logging directory with a ``montecarlo`` suffix.
-        dispersions: Initial-state randomizations to apply per run.
+        archive_dir: Per-run archive directory; defaults to the logging
+            directory with a ``montecarlo`` suffix.
     """
 
     runs: int = Field(ge=1)

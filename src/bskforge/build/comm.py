@@ -6,21 +6,12 @@
 #
 #  See LICENSE for full terms.
 
-"""Comm build phases: RF antennas, link budgets, and ties to a site.
+"""Comm build phases: RF antennas and link budgets.
 
-Two surfaces, one module, because both end in the same Basilisk pair:
-``[[comm_links]]`` radios two craft to each other, ``[[spacecraft.link]]``
-radios a craft to a site the ``[[ground_station]]`` registry already
-placed. The site phase therefore runs FIRST: a tie budgets against the
-``GroundLocation`` the registry built, never a second module at the same
-coordinates. One place, one horizon, one phase centre - the graph says out
-loud what the document says on paper.
-
-Direction is worth naming once, because a consumer has to pick: the craft's
-antenna enters the budget as antenna 1 (state TX) and the site's as
-antenna 2 (state RX), so ``getCNR2()`` is the downlink ratio as the site
-receives it while ``getCNR1()`` stays 0 - the module's sentinel for "this
-end is not a receiver", not a measurement of a quiet link.
+``[[comm_links]]`` connects two spacecraft; ``[[spacecraft.link]]`` connects a
+spacecraft to a ``[[ground_station]]`` site and must run after the station
+phase. The spacecraft antenna is antenna 1 (TX) and the site antenna 2 (RX), so
+``getCNR2()`` is the downlink CNR and ``getCNR1()`` reads 0.
 """
 
 from __future__ import annotations
@@ -51,32 +42,20 @@ def build_comm_links(ctx: SimContext) -> None:
     """Build every ``[[comm_links]]`` crosslink and record its link budget."""
     for link in ctx.config.comm_links:
         if not isinstance(link, CrosslinkConfig):
-            continue  # the "downlink" tombstone refuses to load; nothing to build
+            continue  # removed "downlink" type; rejected at load
         tx = _make_antenna(ctx, crosslink_tag(link.name, "tx"), link.tx_antenna, "tx")
         _mount_on_vehicle(ctx, tx, link.transmitter)
         rx = _make_antenna(ctx, crosslink_tag(link.name, "rx"), link.rx_antenna, "rx")
         _mount_on_vehicle(ctx, rx, link.receiver)
-        # Crosslinks keep the module's own defaults: they have no schema
-        # surface for the loss switches yet, and inventing one for a link
-        # nobody has complained about is how defaults get decided twice.
+        # Crosslinks use the module's default loss switches.
         _make_budget(ctx, link.name, tx, rx, pointing_loss=True, atmos_att=False)
 
 
 def build_station_links(ctx: SimContext) -> None:
-    """Build every ``[[spacecraft.link]]`` tie against its declared site.
-
-    Runs after the ground-station phase, because a tie budgets against the
-    site's own ``GroundLocation``. Declares NOTHING when no vehicle ties:
-    no antenna, no budget, no recorder, so a scenario that never speaks of
-    RF keeps the graph - and the trajectory digests - it had before ties
-    existed.
-
-    Args:
-        ctx: Build context, with the registry's stations already built.
+    """Build every ``[[spacecraft.link]]`` against its ground station's location.
 
     Raises:
-        BuildError: A tie names a site the station phase did not build, or
-            a site with no RF end (normally refused at load).
+        BuildError: A link names a station that was not built or has no antenna.
     """
     sites: dict[str, Any] = {}
     for vehicle, bundle in ctx.bundles.items():
@@ -96,8 +75,7 @@ def build_station_links(ctx: SimContext) -> None:
                 )
             site_antenna = sites.get(tie.station)
             if site_antenna is None:
-                # One RF end per site, shared by every craft that ties to it:
-                # the site has one antenna whatever the traffic does.
+                # One antenna per site, shared by every linked spacecraft.
                 site_antenna = _make_antenna(
                     ctx, site_antenna_tag(tie.station), entry.antenna, "rx"
                 )
@@ -124,7 +102,7 @@ def build_station_links(ctx: SimContext) -> None:
 
 
 def _registry_entry(ctx: SimContext, name: str) -> GroundStationEntry:
-    """Return the registry row for ``name`` (validation already proved it)."""
+    """Return the ``[[ground_station]]`` entry named ``name``."""
     for entry in ctx.config.ground_station:
         if entry.name == name:
             return entry

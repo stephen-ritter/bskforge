@@ -6,14 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Camera build phase: renderer-fed instruments via the ``camera`` module.
+"""Camera build phase: renderer-fed ``camera`` modules for ``[[camera]]``.
 
-Runs after :func:`bskforge.build.viz.build_viz` (which retains the interface
-handle on the context) and registers each ``[[camera]]`` entry so the renderer
-produces its frames. The ordering here is a Basilisk contract, not a style
-choice: the camera parameters must be set *before* ``addCamMsgToModule``
-(that call allocates an image slot), and ``imageInMsg`` may subscribe only
-*after* it - the slot it subscribes to does not exist until then.
+Runs after the visualization phase. Camera parameters must be set before
+``addCamMsgToModule``, and ``imageInMsg`` subscribed only after it.
 """
 
 from __future__ import annotations
@@ -28,15 +24,8 @@ from bskforge.errors import BuildError
 def build_cameras(ctx: SimContext) -> None:
     """Attach each ``[[camera]]`` entry to the visualization interface.
 
-    Args:
-        ctx: Build context whose ``viz`` handle was set by the
-            visualization phase.
-
     Raises:
-        BuildError: A camera is configured but no visualization interface was
-            built (the schema guarantees ``[visualization].enabled`` for a
-            non-empty ``[[camera]]``, so this only fires when the interface
-            build was skipped for another reason).
+        BuildError: Cameras are configured but no visualization interface exists.
     """
     if not ctx.config.camera:
         return
@@ -64,12 +53,10 @@ def build_cameras(ctx: SimContext) -> None:
             if cam.save_dir is not None:
                 module.saveDir = cam.save_dir
 
-        # Register with the interface FIRST: allocates opnavImageOutMsgs[index].
+        # addCamMsgToModule allocates opnavImageOutMsgs[index].
         ctx.viz.addCamMsgToModule(module.cameraConfigOutMsg)
-        # NOW the slot exists; subscribe the image input to it.
         module.imageInMsg.subscribeTo(ctx.viz.opnavImageOutMsgs[index])
 
-        # The camera rides its own task, paced at the render rate.
         task_name = f"cameraTask{index}"
         process.addTask(
             ctx.sim.CreateNewTask(task_name, macros.sec2nano(cam.render_rate))

@@ -6,22 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Load profiles: how much a scenario document may express for itself.
+"""Load profiles: whether a scenario may use the schema escape surface.
 
-bskforge is a builder, and a builder needs an escape hatch. ``[custom]`` exposes
-the Basilisk primitives that the domain sections compile down to, and a device's
-``params`` table sets an attribute the schema does not name yet. Both are how a
-mission uses a capability of the installed Basilisk build before the schema grows
-a block for it, and taking them away would stop that - including the route by
-which a prototype becomes a declared type.
-
-A *consumer* that grades a scenario, however, can only grade what the schema
-names. Hardware wired in by hand has no type, so nothing downstream - flight
-software, ground identity, an acceptance gate - can say what it is or check what
-it produces. Its readings exist and nothing judges them, which fails quietly
-rather than loudly. ``profile="audited"`` is the request to refuse such a
-document at load, where the answer is a sentence, instead of three layers later
-where it is an investigation.
+``[custom]`` and ``params`` tables reach Basilisk directly, bypassing the declared
+schema. ``profile="audited"`` refuses them at load so every device has a type.
 """
 
 from __future__ import annotations
@@ -30,7 +18,7 @@ from typing import Any
 
 from bskforge.errors import AuditError
 
-#: The ordinary profile: the escape surface is available, as a builder should allow.
+#: The escape surface is available.
 STANDARD = "standard"
 
 #: Every device must be a declared type; the escape surface is refused.
@@ -39,11 +27,10 @@ AUDITED = "audited"
 #: The profiles :func:`bskforge.loader.load_scenario` accepts.
 PROFILES = (STANDARD, AUDITED)
 
-# Root-level sections that bypass the domain schema entirely. They are refused
-# only at the root, because a nested key of the same name is not this feature.
+# Root-level sections that bypass the schema; a nested key of the same name does not.
 _ESCAPE_SECTIONS = frozenset({"custom"})
 
-# The per-device attribute table that bypasses the device schema, at any depth.
+# Per-device attribute table that bypasses the device schema, at any depth.
 _PARAM_TABLE = "params"
 
 _WHY = {
@@ -63,9 +50,7 @@ def audit_document(
         profile: the profile being enforced, named in the message.
 
     Raises:
-        AuditError: every use of the escape surface, listed together. A gate
-            that reports one violation per trip teaches slowly, and a document
-            with two of them is one decision, not two.
+        AuditError: listing every use of the escape surface.
     """
     uses = _escape_uses(data)
     if not uses:
@@ -89,9 +74,7 @@ def audit_document(
 def _escape_uses(data: Any, path: str = "") -> list[tuple[str, str]]:
     """Every ``(what, where)`` pair where the document steps outside the schema.
 
-    An escape section is reported once, at the root, and not descended into:
-    ``params`` inside a hand-written primitive is the same decision as the
-    primitive itself, and listing both would read like two problems.
+    An escape section is reported once and not descended into.
     """
     uses: list[tuple[str, str]] = []
     if isinstance(data, dict):

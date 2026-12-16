@@ -8,9 +8,8 @@
 
 """Visualization models: ``[visualization]`` and ``[[camera]]``.
 
-"the renderer" is the separate program that consumes the Basilisk
-``vizInterface`` stream and returns camera frames; Basilisk itself only
-streams state and receives images.
+An external renderer consumes the Basilisk ``vizInterface`` stream and returns
+camera frames.
 """
 
 from __future__ import annotations
@@ -24,20 +23,15 @@ from bskforge.schema.base import ScenarioModel
 
 
 class VisualizationSection(ScenarioModel):
-    """``[visualization]``: stream the world to a renderer, live or recorded.
+    """``[visualization]``: stream the scene to a renderer, live or recorded.
 
     Attributes:
         enabled: Attach the Basilisk ``vizInterface`` module.
         live_stream: Stream state in real time (adds a clock-sync module).
         broadcast_stream: Broadcast messages for listening renderers.
-        save_file: Record the scene stream to this file instead of only
-            streaming it, so the flight can be replayed later without the
-            world. A name ending in ``.bin`` is written exactly there; any
-            other name follows Basilisk and becomes
-            ``<dir>/_VizFiles/<stem>_UnityViz.bin``. Either way the directory
-            is created at build time - the module itself opens the path,
-            logs an error and carries on with no recording when it cannot.
-        no_display: Run without a display window (headless: CI capture).
+        save_file: Recording path. A ``.bin`` name is used as is; any other
+            name becomes ``<dir>/_VizFiles/<stem>_UnityViz.bin``.
+        no_display: Run without a display window.
     """
 
     enabled: bool = False
@@ -48,14 +42,9 @@ class VisualizationSection(ScenarioModel):
 
 
 class CameraSection(ScenarioModel):
-    """``[[camera]]``: an instrument whose image the renderer produces.
+    """``[[camera]]``: a camera whose images the renderer produces.
 
-    The Basilisk ``camera`` module receives frames back over the interface
-    channel and lands them on its ``opnavImageOutMsg``.
-    The wiring order is Basilisk's contract, not a preference: parameters
-    must be set before the interface registers the camera, and
-    ``imageInMsg`` may subscribe only after registration - the image slot
-    does not exist until then. Slots are allocated in registration order.
+    Frames arrive on the Basilisk ``camera`` module's ``opnavImageOutMsg``.
 
     Attributes:
         parent: ModelTag of the spacecraft the camera is mounted on.
@@ -68,25 +57,13 @@ class CameraSection(ScenarioModel):
         sky_box: Skybox name for the rendered scene.
         save_images: Write every received frame to disk as PNG.
         save_dir: Saved-image filename prefix (the directory must exist).
-        record_rate: The store outlet's cadence door - save one of every
-            N captured frames. 0 (the default) closes it: a pure
-            navigation camera ships zero image bytes and the absence is
-            visible.
-        record_mode: Which door fills the store outlet. "cadence" (the
-            default) files every ``record_rate``-th capture. "snap"
-            files ONLY shutter-pulse deliveries - the eye renders and
-            feeds the estimator continuously while the store hears
-            nothing until the ground commands a snapshot. "snap" with a
-            nonzero ``record_rate`` is refused: one outlet, one door.
-        downlink: Recorded frames are eligible for file transfer. An
-            outlet with nothing to downlink is a typo, not a config, so
-            this requires an open door: a nonzero ``record_rate`` or
-            ``record_mode = "snap"``.
-
-        The bytes an open outlet writes land in the vehicle's recorder,
-        which is a :class:`~bskforge.schema.store.StoreSection` - declared
-        once per vehicle payload, not once per eye, because two eyes on the
-        same vehicle write into the same store.
+        record_rate: Store every Nth captured frame; 0 stores nothing.
+        record_mode: ``"cadence"`` stores every ``record_rate``-th frame;
+            ``"snap"`` stores only commanded snapshots and needs
+            ``record_rate = 0``.
+        downlink: Make recorded frames eligible for file transfer; requires
+            frames to be recorded. Recording also requires a ``[[store]]``
+            for the parent vehicle.
     """
 
     parent: str

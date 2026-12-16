@@ -8,8 +8,7 @@
 
 """Data export: Basilisk recorders → pandas frames → CSV/parquet/npz files.
 
-Recorder fields are discovered from the recorder object's own internal
-field vectors, so new message types export without bskforge changes.
+Recorder fields are discovered from the recorder's own storage vectors.
 """
 
 from __future__ import annotations
@@ -59,11 +58,10 @@ def hold_frames(
 ) -> dict[str, pd.DataFrame]:
     """Add each holding vehicle's station-keeping budget as ``<name>.hold``.
 
-    Both authorities produce the same columns, which is the point: under ideal
-    force authority ``pulses_open`` is zero and ``fuel_kg`` does not move, so a
-    modelled propellant bill cannot be read as a paid one. ``demanded_impulse_Ns``
-    is what the law asked for, ``applied_impulse_Ns`` what the plant received --
-    equal under ideal authority, and equal only after quantisation under pulses.
+    ``demanded_impulse_Ns`` is what the controller requested and
+    ``applied_impulse_Ns`` what the dynamics received; they differ only by
+    thruster pulse quantisation. Under ideal force authority ``pulses_open`` is
+    zero and ``fuel_kg`` is constant.
 
     Args:
         frames: Streams from :func:`frames_from_recorders`.
@@ -96,8 +94,7 @@ def hold_frames(
             if mass is not None:
                 times = fuel["time"].to_numpy(float)
                 series = fuel[mass].to_numpy(float)
-                # A recorder sample taken before the tank's own write reads
-                # zero; the first mass the tank publishes is the load.
+                # Samples before the tank's first write read zero.
                 published = np.flatnonzero(series > 0.0)
                 if published.size:
                     start = int(published[0])

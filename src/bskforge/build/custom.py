@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Layer-3 build phase: ``[custom]`` Basilisk-native primitives."""
+"""Custom build phase: ``[custom]`` tasks, modules, connections and events."""
 
 from __future__ import annotations
 

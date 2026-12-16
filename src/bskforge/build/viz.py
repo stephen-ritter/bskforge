@@ -21,19 +21,11 @@ from bskforge.errors import BuildError
 
 
 def recording_path(requested: str) -> Path:
-    """Where the scene stream will land, with a directory able to hold it.
+    """Return the recording path ``vizSupport`` will write, creating its directory.
 
-    ``vizSupport`` takes one string and turns it into a file two different ways:
-    a name ending in ``.bin`` is used exactly as given, while any other name is
-    rewritten to ``<dir>/_VizFiles/<stem>_UnityViz.bin``. Neither branch makes
-    the directory it writes into. ``vizInterface`` opens the path, and on failure
-    logs ``Unable to open file`` at BSK_ERROR and carries on - so a scenario that
-    named a directory that does not exist runs its whole duration and leaves no
-    recording, with one line in a log nobody reads as the only trace.
-
-    Resolving here means the path a scenario asked for is the path that appears,
-    and a path that cannot hold it fails during the build, where the message says
-    what to change.
+    A ``.bin`` name is used as given; any other becomes
+    ``<dir>/_VizFiles/<stem>_UnityViz.bin``. ``vizInterface`` only logs when it
+    cannot open the file, so a missing directory is created or fails the build here.
     """
     given = Path(requested)
     if given.suffix.lower() == ".bin":
@@ -51,13 +43,9 @@ def recording_path(requested: str) -> Path:
 
 
 def build_viz(ctx: SimContext) -> None:
-    """Attach the Basilisk ``vizSupport`` module when visualization is enabled.
+    """Attach Basilisk ``vizSupport`` when visualization is enabled.
 
-    Vehicles, RW effectors and per-vehicle model-dictionary keys are passed
-    as parallel lists. Live streaming additionally registers a clock-sync
-    module so the renderer's pacing matches the simulated clock. The interface
-    handle is retained on the context so the camera phase (which runs
-    after this one) can register instruments against it.
+    Stores the interface on ``ctx.viz`` for the camera phase.
     """
     viz_cfg = ctx.config.visualization
     if not viz_cfg.enabled:
@@ -91,11 +79,8 @@ def build_viz(ctx: SimContext) -> None:
         clock.accelFactor = 1.0  # real-time pacing
         ctx.add_dyn(clock)
 
-    # The interface's message-load timeout (~35 s) must start
-    # counting when this world starts waiting for it, not when the
-    # renderer's container booted. A launcher that runs the renderer
-    # beside the world gates it on this sentinel: unlink-then-write so
-    # the mtime always says "the flight now running entered its wait".
+    # Touch the wait file so a launcher starts the renderer once this run waits
+    # for it; the file's mtime marks the start of the interface's connect timeout.
     wait_file = os.environ.get("BSKFORGE_VIZ_WAIT_FILE", "")
     if wait_file:
         marker = Path(wait_file)
@@ -107,8 +92,7 @@ def build_viz(ctx: SimContext) -> None:
         ctx.sim,
         DYN_TASK,
         [bundle.sc for bundle in bundles],
-        # one entry per spacecraft: the RW effector module (or None);
-        # vizSupport reads ``rwEffectorList[c].rwOutMsgs`` directly
+        # one RW effector (or None) per spacecraft
         rwEffectorList=[
             bundle.rw.effector if bundle.rw is not None else None for bundle in bundles
         ],

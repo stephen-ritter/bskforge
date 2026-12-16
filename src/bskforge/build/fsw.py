@@ -66,17 +66,7 @@ from bskforge.schema.fsw import (
 
 
 def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
-    """Assemble the vehicle's flight-software stack and message graph.
-
-    Order: estimator (navigation) → guidance → attitude tracking error →
-    control → allocation → momentum management → desaturation. The
-    commanded torque reaches the hub directly only when no allocation is
-    configured; otherwise the effectors provide the torque.
-
-    Args:
-        ctx: Simulation build context.
-        bundle: Vehicle whose ``fsw`` section is built.
-    """
+    """Assemble the vehicle's flight-software stack and message graph."""
     cfg = bundle.config.fsw
     if cfg is None:
         return
@@ -100,8 +90,7 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         ctrl = _build_control(ctx, bundle, cfg.control, err_msg)
         bundle.fsw["control"] = ctrl
         if cfg.allocation is None:
-            # with no effector allocation, the commanded torque acts on the
-            # hub directly; otherwise only the allocation may actuate
+            # without an allocation the commanded torque acts on the hub directly
             bundle.ext_ft.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
         else:
             _build_allocation(ctx, bundle, cfg.allocation, ctrl)
@@ -118,7 +107,7 @@ def _build_estimator(
     if cfg.estimator is None:
         if not needs_nav and cfg.control is None:
             return bundle.sc.scStateOutMsg
-        # the control chain needs a NavAttMsg; insert a silent truth pass
+        # the control chain needs a NavAttMsg; insert a noiseless truth nav
         nav = simpleNav.SimpleNav()
         nav.ModelTag = f"{bundle.config.name}_nav"
         nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
@@ -191,8 +180,7 @@ def _build_inertial_ukf(
         ukf.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
         ukf.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
     else:
-        # the module requires every port connected; written-zero messages
-        # simply neutralize those inputs
+        # the module requires every port connected; zero messages disable them
         dummies += [messaging.RWArrayConfigMsg(), messaging.RWSpeedMsg()]
         dummies[1].write(messaging.RWArrayConfigMsgPayload())  # ty: ignore
         dummies[2].write(messaging.RWSpeedMsgPayload())  # ty: ignore
@@ -269,12 +257,7 @@ def _diag_flat_36(*variances: float) -> list[float]:
 
 
 def _sensor_mount(ctx: SimContext, bundle: SpacecraftBundle, name: str) -> np.ndarray:
-    """Return the mounting rotation a star tracker reports through.
-
-    The tracker senses along its own axes; the filter needs the body
-    attitude, so the declared rotation composes with the measurement. A
-    sensor that carries no mount reads as aligned.
-    """
+    """Return a star tracker's case-to-body DCM, identity when unmounted."""
     module = ctx.modules_by_tag.get(f"{bundle.config.name}_{name}")
     dcm = getattr(module, "dcm_CB", None)
     if dcm is None:
@@ -283,12 +266,7 @@ def _sensor_mount(ctx: SimContext, bundle: SpacecraftBundle, name: str) -> np.nd
 
 
 class _StSensorToAttBridge(sysModel.SysModel):
-    """Re-publish star-tracker quaternion outputs as ``STAttMsg``.
-
-    Basilisk sensor modules write ``STSensorMsg`` (quaternion), while the
-    inertial filter modules read ``STAttMsg`` (MRP); this small Python
-    ``SysModel`` performs that conversion once per FSW tick.
-    """
+    """Convert star-tracker ``STSensorMsg`` quaternions to ``STAttMsg`` MRPs."""
 
     def __init__(self) -> None:
         """Initialize the message pair lists."""
@@ -322,10 +300,8 @@ class _StSensorToAttBridge(sysModel.SysModel):
 class _DumpRearm(sysModel.SysModel):
     """Re-arm a ``thrMomentumManagement`` module on a fixed period.
 
-    The module computes its delta-H request only once per ``Reset`` and
-    ``thrMomentumDumping`` discards requests stamped at ``t = 0``, so a
-    plain chain would never fire; this bridge re-triggers the evaluation
-    every ``period`` seconds after start-up.
+    The module computes delta-H only on ``Reset`` and ``thrMomentumDumping``
+    ignores requests stamped at ``t = 0``, so without re-arming nothing fires.
     """
 
     def __init__(self, desat: Any, period: float) -> None:
@@ -380,12 +356,7 @@ def pointing_attitude(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
 
 
 def ensure_trans_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
-    """Return the vehicle's ``NavTransMsg``, adding a silent truth pass.
-
-    The orbit-aware guidance modules read ``NavTransMsg``; ``SimpleNav``
-    produces one, so it is reused from the estimator when possible and
-    inserted silently otherwise.
-    """
+    """Return the vehicle's ``NavTransMsg``, adding a truth ``SimpleNav`` if needed."""
     cached = bundle.fsw.get("trans_msg")
     if cached is not None:
         return cached
@@ -483,12 +454,7 @@ def _body_ephem(ctx: SimContext, name: str, purpose: str) -> Any:
 
 
 class _GroundStateWriter(sysModel.SysModel):
-    """Publish the inertial state of a fixed point on a SPICE body.
-
-    ``locationPointing`` wants a ``GroundStateMsg``; this bridge converts
-    geodetic coordinates to an inertial vector every FSW tick using the
-    planet's SPICE orientation.
-    """
+    """Publish a ``GroundStateMsg`` for a fixed geodetic point on a SPICE body."""
 
     def __init__(
         self,
@@ -637,8 +603,7 @@ def _build_guidance(
         latlon = guid.target_latlon or []
         ref.pHat_B = list(guid.point_axis_B)
         ref.cHat_B = list(guid.scan_axis_B)
-        # A site rides the rotating central body and the module resolves it through
-        # the vehicle's own attitude; a fixed attitude here loses the site.
+        # Ground targets rotate with the planet, so the module needs own attitude.
         ref.scAttInMsg.subscribeTo(nav_msg)
         ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
         if guid.target_body is not None:
@@ -679,18 +644,14 @@ def _build_guidance(
     if guid.type == "vehiclePoint":
         ref = locationPointing.locationPointing()
         ref.ModelTag = f"{name}_vehiclePoint"
-        # Fed by scTargetInMsg the module aligns pHat_B with own position minus
-        # target position, so the named axis is written negated: point_axis_B is
-        # the body axis that carries the sightline, as documented. (The ground
-        # site arrives on locationInMsg and needs no negation.)
+        # With scTargetInMsg the module aligns pHat_B with own minus target
+        # position, so the axis is negated to point at the target.
         ref.pHat_B = [-float(v) for v in guid.point_axis_B]
         ref.cHat_B = list(guid.scan_axis_B)
-        # Not the vehicle's own attitude: the module offers it back as the reference,
-        # so the error reads zero and a sightline turning with the orbit walks away.
+        # Own attitude here would be echoed back as the reference, zeroing the error.
         ref.scAttInMsg.subscribeTo(pointing_attitude(ctx, bundle))
         ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-        # The sister's module is registered before this one, so tick 1 reads a
-        # written state rather than the zero payload Basilisk refuses.
+        # The target's nav is registered first so tick 1 reads a written state.
         ref.scTargetInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
         apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
         ctx.add_fsw(ref)
@@ -748,7 +709,7 @@ def _build_tracking_error(
 def _build_deadband(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: PointingDeadbandConfig, err_msg: Any
 ) -> Any:
-    """Zero the tracked error inside the band, so the law commands nothing."""
+    """Zero the tracking error inside the deadband so control commands nothing."""
     deadband = simpleDeadband.simpleDeadband()
     deadband.ModelTag = f"{bundle.config.name}_deadband"
     deadband.innerAttThresh = float(np.radians(cfg.inner_att_deg))
@@ -848,8 +809,6 @@ def _build_allocation(
                 f"spacecraft {bundle.config.name!r}: rwMotorTorque allocation "
                 "requires a reactionWheels effector"
             )
-        # torque commands live in the full body frame; the allocation
-        # spreads them across however many wheels the set contains
         alloc.numControlAxes = 3
         alloc.controlAxes_B = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
         alloc.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
@@ -976,12 +935,7 @@ def _require_mtb_torque_path(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
 
 
 def _body_field_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
-    """Return the local magnetic field in body frame for dipole steering.
-
-    Builds an internal magnetometer + ``tamComm`` pair fed from the
-    vehicle's environment field message (the pattern used by
-    ``scenarioMtbMomentumManagementSimple``).
-    """
+    """Return the body-frame magnetic field from an internal magnetometer."""
     field_msg = ctx.env_msgs.get((bundle.config.name, MAGNETIC_FIELD))
     if field_msg is None:
         raise BuildError(
@@ -1008,9 +962,7 @@ def _body_field_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
 def _default_dipole_steering(bundle: SpacecraftBundle) -> list[float]:
     """Least-squares steering matrix (N x 3, row-major) for the MTB set.
 
-    Maps a body-frame dipole request to per-bar dipoles via the
-    pseudo-inverse of the bar-axis matrix; ``dipoleMapping``'s own default
-    is a zero matrix, so an explicit steering is required.
+    ``dipoleMapping`` defaults to a zero matrix, so one must always be set.
     """
     bars = [
         bar
@@ -1082,9 +1034,6 @@ def _build_momentum_management(
         desat.hs_min = management.hs_min
         desat.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
         desat.rwConfigDataInMsg.subscribeTo(bundle.rw.cfg_msg)
-        # ``thrMomentumManagement`` computes delta-H only once per reset,
-        # and ``thrMomentumDumping`` ignores requests time-stamped at zero;
-        # periodically re-arming closes the dumping loop after start-up.
         rearm = _DumpRearm(desat, management.rearm_period)
         rearm.ModelTag = f"{bundle.config.name}_thrDumpRearm"
         ctx.add_fsw(rearm)

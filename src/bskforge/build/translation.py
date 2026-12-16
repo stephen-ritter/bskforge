@@ -6,36 +6,13 @@
 #
 #  See LICENSE for full terms.
 
-"""``[spacecraft.fsw.translation]``: holding a point in a sister's Hill frame.
+"""``[spacecraft.fsw.translation]``: hold a point in another vehicle's Hill frame.
 
-The law is Basilisk's ``hillFrameRelativeControl`` and the relative state is
-the one ``[[formations]]`` already records. What this module owns is the part
-Basilisk does not ship: the road from the law's inertial force to the plant.
-
-Two authorities reach the plant, and the difference is the point of naming
-them. ``ideal`` writes the force into the vehicle's own ``extForceTorque``, so
-the loop, the gains and the disturbance rejection are real while the
-propellant is modelled rather than drawn. ``pulses`` allocates the force across
-the declared thruster set -- non-negative magnitudes, rotated into the body
-frame, floor-limited by each device's ``min_on_time`` -- and hands the
-on-times to Basilisk's firing stage, so the set lights and the tank drains.
-
-The two are not equally tight, and the columns say so. Under ``ideal`` a 10 m
-displacement settles below 0.1 m; under ``pulses`` the same law and gains
-settle near 7 m with 0.5 N devices. ``hold_applied`` is the force the gate
-handed the plant, never an inference about what the hub felt: what the vehicle
-did is read from the ``[[formations]]`` relative state, which is where a
-formation is judged.
-
-``forceTorqueThrForceMapping`` cannot carry the force leg: run standalone on a
-set with force-capable pairs it answers a torque command and publishes
-all-zero pulse forces for any force command, alone or together. Nothing else
-in the installed ``fswAlgorithms`` rotates an inertial force into the body
-frame the pulses live in, so the allocation is written here.
-
-Firing commands carry force only: the attitude loop keeps the wheels, and any
-torque the pulse set leaves behind lands on that loop rather than being
-cancelled by the same thrusters.
+Basilisk's ``hillFrameRelativeControl`` computes an inertial force from the
+``[[formations]]`` relative state. Authority ``ideal`` applies it through
+``extForceTorque``; ``pulses`` allocates it across the thruster set (non-negative,
+body frame, limited by ``min_on_time``) and drives Basilisk's firing stage.
+Thrusters carry force only; attitude stays with the wheels.
 """
 
 from __future__ import annotations
@@ -57,10 +34,7 @@ MAX_PULSES = 36  # Basilisk's fixed thruster-array width
 def _nnls(matrix: np.ndarray, target: np.ndarray, iterations: int = 400) -> np.ndarray:
     """Least-squares solution of ``matrix @ x = target`` with ``x >= 0``.
 
-    Multiplicative updates: every iterate is non-negative, so a set of
-    unilaterally-acting thrusters cannot be commanded to pull. The gradient
-    ratio is floored because a device whose column cannot help the current
-    iterate would otherwise divide by zero.
+    Uses multiplicative updates so thrusters are never commanded to pull.
     """
     gram = matrix.T @ matrix
     right = matrix.T @ target
@@ -75,12 +49,7 @@ def _nnls(matrix: np.ndarray, target: np.ndarray, iterations: int = 400) -> np.n
 
 
 def _to_body(att_msg: Any, vector_N: np.ndarray) -> np.ndarray:
-    """Rotate an inertial vector into the body frame.
-
-    ``MRP2C(sigma_BN)`` is the N-to-B matrix in Basilisk's convention, so the
-    rotation is applied without a transpose; getting this backwards commands a
-    force mirrored in the roll axis, which a translation loop then chases.
-    """
+    """Rotate an inertial vector into the body frame (``MRP2C`` is N-to-B)."""
     from Basilisk.utilities import RigidBodyKinematics as rbk
 
     return rbk.MRP2C(np.array(att_msg.read().sigma_BN, dtype=float)) @ vector_N
@@ -94,16 +63,15 @@ def _to_inertial(att_msg: Any, vector_B: np.ndarray) -> np.ndarray:
 
 
 class HoldGate(sysModel.SysModel):
-    """Deadband, ceiling and update period between the law and the plant.
+    """Deadband, force limit and update period between controller and dynamics.
 
-    A formation is not flown with a continuous force: the decision is made
-    every ``period`` seconds and held between them, and a vehicle inside its
-    deadband is left alone. The deadband is two-valued, like the pointing one:
-    one threshold makes a bird parked at the limit fire on every tick.
+    The force is re-decided every ``period`` seconds and held in between; the
+    deadband has inner and outer thresholds so a vehicle at the edge does not
+    fire every tick.
 
     Attributes:
-        commanded_msg: Inertial force the gate passed to the plant.
-        applied_msg: Inertial force the plant actually received.
+        commanded_msg: Inertial force passed to the dynamics.
+        applied_msg: Inertial force the dynamics received.
         pulses_msg: Per-device on-times; all zero under ideal authority.
     """
 
@@ -143,9 +111,7 @@ class HoldGate(sysModel.SysModel):
         self.commanded_msg = messaging.CmdForceInertialMsg()
         self.applied_msg = messaging.CmdForceInertialMsg()
         self.thrForceCmdOutMsg = messaging.THRArrayCmdForceMsg()
-        # The pulse row exists under both authorities: under ideal authority it
-        # is written zero every tick, so a modelled bill cannot be mistaken for
-        # a paid one.
+        # Written as zeros under ideal authority.
         self.pulses_msg = messaging.THRArrayOnTimeCmdMsg()
         self._tick = 0
         self._engaged = False
@@ -174,8 +140,6 @@ class HoldGate(sysModel.SysModel):
         """Re-evaluate the deadband and re-allocate the commanded force."""
         state = self.hill_msg.read()
         error = np.array(state.r_DC_H, dtype=float) - self.hold_H
-        # Basilisk reports the offset of the vehicle from the chief, so the
-        # distance to the hold point is the error against the declared point.
         offset = float(np.linalg.norm(error))
         if offset > self.outer_m:
             self._engaged = True
@@ -201,25 +165,17 @@ class HoldGate(sysModel.SysModel):
         moments = self.moments
         thrusts = self.thrusts
         if directions is None or moments is None or thrusts is None:
-            return  # ideal authority: the set is not wired, so nothing allocates
+            return  # ideal authority: no thruster set is wired
         force_B = _to_body(self.att_msg, force_N)
         stack = np.vstack((directions.T, moments.T))
         target = np.concatenate((force_B, np.zeros(3)))
         magnitudes = _nnls(stack, target)
-        # A device cannot fire shorter than its floor, so the smallest force it
-        # can hand over in one tick is ``peak * floor / dt``. A demand below
-        # that is not a small pulse: it is a full one, and a full one on an
-        # axis the law barely wants pushes the vehicle off hold. Those devices
-        # are dropped and the force is re-split across the rest.
+        # A demand below ``peak * min_on_time / dt`` would fire a full minimum
+        # pulse, so those devices are dropped and the force re-split.
         quantum = thrusts * self.min_floor / self.dt_s
         keep = magnitudes >= quantum
         if not keep.any():
-            # Nothing can be honoured this tick. A token demand sent to the
-            # firing stage becomes a full minimum firing on every device it
-            # touches, and that rectified force is far larger than what the
-            # law asked for: the vehicle is pushed off the point it is trying
-            # to reach. Silence is the only honest command here, and the
-            # deadband decides whether the drift is worth re-arming for.
+            # Any command now would overshoot; fire nothing this tick.
             self._forces = np.zeros(MAX_PULSES)
             return
         if not np.array_equal(keep, np.ones_like(keep)):
@@ -252,14 +208,9 @@ class HoldGate(sysModel.SysModel):
 
 
 def build_translations(ctx: SimContext) -> None:
-    """Build every ``[spacecraft.fsw.translation]`` law and force path.
+    """Build every ``[spacecraft.fsw.translation]`` controller and force path.
 
-    Runs after ``[[formations]]``, which is where the relative state the law
-    reads is produced: a law built with the vehicles would subscribe to a
-    converter that does not exist yet.
-
-    Args:
-        ctx: Simulation build context.
+    Must run after ``[[formations]]``, which creates the Hill-frame converters.
     """
     for bundle in ctx.bundles.values():
         section = bundle.config.fsw if bundle.config.fsw is not None else None
@@ -270,7 +221,7 @@ def build_translations(ctx: SimContext) -> None:
 
 
 def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
-    """Wire one hold: law, gate, authority, recorders."""
+    """Wire one hold: controller, deadband stage, authority and recorders."""
     name = bundle.config.name
     target = ctx.bundles[cfg.target]
     converter = _hill_converter(ctx, name, cfg.target)
@@ -322,15 +273,10 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
 
     if cfg.authority == "pulses":
         floor = _declared_floor(bundle)
-        # The firing threshold is the deliverable force quantum: one pulse of
-        # ``floor`` seconds at peak force, spread over the tick that applies it.
-        # Expressed as a fraction of peak, it is ``floor / dt``. The allocator
-        # already drops anything below it; this keeps the firing stage from
-        # re-lighting a device the allocation let go. Hysteresis belongs to the
-        # position deadband, so on and off levels are the same.
+        # Fire threshold is one minimum pulse as a fraction of peak, ``floor / dt``;
+        # on and off levels match because hysteresis lives in the position deadband.
         threshold = floor / ctx.config.simulation.dt.fsw
-        # Schmitt firing, not "round": the round stage reads a device field
-        # Basilisk does not provide, so the hysteresis stage is the one that fires.
+        # Schmitt firing: the round stage reads a device field Basilisk does not set.
         on_times_msg = _build_firing_logic(
             ctx,
             bundle,
@@ -375,7 +321,7 @@ def _hill_converter(ctx: SimContext, member: str, target: str) -> Any:
 
 
 def _thruster_set(bundle: SpacecraftBundle) -> Any:
-    """The vehicle's thruster set, or a build error naming the gap."""
+    """Return the vehicle's thruster set or raise ``BuildError``."""
     if bundle.thruster is None:
         raise BuildError(
             f"spacecraft {bundle.config.name!r}: holding with pulses requires "
@@ -385,11 +331,7 @@ def _thruster_set(bundle: SpacecraftBundle) -> Any:
 
 
 def _declared_floor(bundle: SpacecraftBundle) -> float:
-    """The set's smallest firing, as declared rather than as the wheel reports.
-
-    Basilisk's firing stage takes one floor for the set, so the strictest
-    declared floor is the one that shapes every pulse.
-    """
+    """Return the largest declared ``min_on_time``; the firing stage takes one value."""
     floors = [
         device.min_on_time
         for cfg in bundle.config.effectors

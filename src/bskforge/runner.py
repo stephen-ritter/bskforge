@@ -73,8 +73,7 @@ class ScenarioRunner:
         """Execute the scenario to completion and collect recorded data.
 
         Args:
-            duration: Optional override of the configured duration (useful
-                for quick smoke tests).
+            duration: Override of the configured duration [s].
             output_directory: Override of ``[logging].directory`` for export.
 
         Returns:

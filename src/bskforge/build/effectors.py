@@ -62,13 +62,7 @@ def effector_builder(type_name: str) -> Callable[[Callable], Callable]:
 def build_reaction_wheels(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: ReactionWheelsConfig
 ) -> None:
-    """Attach a reaction-wheel state effector built from ``simIncludeRW``.
-
-    Args:
-        ctx: Simulation build context.
-        bundle: The vehicle this RW set belongs to.
-        cfg: Reaction-wheel set configuration.
-    """
+    """Attach a reaction-wheel state effector built from ``simIncludeRW``."""
     if not cfg.wheels:
         raise BuildError(
             f"spacecraft {bundle.config.name!r}: reactionWheels effector has no wheels"
@@ -83,9 +77,7 @@ def build_reaction_wheels(
             Js=cfg.inertia,
             maxMomentum=cfg.inertia * wheel.max_speed,
             Omega=wheel.initial_speed,  # [rpm]
-            # with no explicit limit, command torques verbatim; the
-            # factory otherwise clamps to an enormous u_max and pins the
-            # wheel at its speed limit within milliseconds
+            # without a declared limit, pass torques through unclamped
             useMaxTorque=wheel.max_torque is not None,
             u_max=wheel.max_torque if wheel.max_torque is not None else 1e10,
             RWModel=JITTER_MODELS[wheel.jitter_model],
@@ -116,13 +108,7 @@ def _wheel_label(wheel: WheelConfig, index: int) -> str:
 def build_thrusters(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: ThrustersConfig
 ) -> None:
-    """Attach a thruster dynamic effector built from ``simIncludeThruster``.
-
-    Args:
-        ctx: Simulation build context.
-        bundle: The vehicle this thruster set belongs to.
-        cfg: Thruster set configuration.
-    """
+    """Attach a thruster dynamic effector built from ``simIncludeThruster``."""
     factory = simIncludeThruster.thrusterFactory()
     for index, device in enumerate(cfg.thrusters):
         kwargs: dict[str, Any] = dict(device.params)
@@ -145,14 +131,8 @@ def build_thrusters(
     tank = None
     tank_model = None
     if cfg.fuel_tank is not None:
-        # Basilisk's tank is a state effector in its own right: it drains
-        # natively from the set's commanded thrust (addThrusterSet) and
-        # reports fuelMass on its output message. Note what it does NOT do:
-        # gate the force. Measured on bsk 2.12, a set with an empty tank
-        # keeps producing thrust tick after tick - the tank is an honest
-        # accountant, not a door. Whoever wants a dry tank to stop the burn
-        # must read this tank and withhold the command; the plant merely
-        # keeps the books.
+        # The tank drains with thrust but does not cut thrust when empty;
+        # callers that need that must read fuelMass and withhold commands.
         tank = fuelTank.FuelTank()
         tank_model = fuelTank.FuelTankModelConstantVolume()
         tank_model.propMassInit = cfg.fuel_tank.fuel_mass
@@ -177,11 +157,6 @@ def build_thrusters(
 @effector_builder("mtb")
 def build_mtb(ctx: SimContext, bundle: SpacecraftBundle, cfg: MtbConfig) -> None:
     """Attach a magnetic torque-bar effector with its array configuration.
-
-    Args:
-        ctx: Simulation build context.
-        bundle: The vehicle this MTB set belongs to.
-        cfg: Torque-bar configuration.
 
     Raises:
         BuildError: No magnetic field model is configured for the vehicle.

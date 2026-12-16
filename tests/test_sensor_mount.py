@@ -6,12 +6,9 @@
 #
 #  See LICENSE for full terms.
 
-"""A star tracker's declared mount must not move the estimated attitude.
+"""A star tracker's declared mount does not bias the estimated body attitude.
 
-The tracker senses along its own axes. The filter needs the body attitude,
-so the mount composes with the measurement: a vehicle flying straight with a
-crooked tracker reports straight, and a vehicle flying crooked reports
-crooked. The mount is known, so it is not noise.
+The filter composes the known mount with the measurement.
 """
 
 from __future__ import annotations
@@ -23,7 +20,7 @@ from bskforge.runner import ScenarioRunner
 
 
 def ukf_scenario(sigma_SB: list[float]) -> dict:
-    """One craft flying a known attitude, estimated from a mounted tracker."""
+    """One spacecraft at a known attitude, estimated from a mounted tracker."""
     return {
         "simulation": {"duration": 60.0},
         "spacecraft": [
@@ -46,7 +43,7 @@ def ukf_scenario(sigma_SB: list[float]) -> dict:
 
 
 def mean_gap(document: dict) -> float:
-    """Fly ``document`` and report the settled estimate-to-truth attitude gap."""
+    """Run ``document`` and return the settled estimate-to-truth attitude error."""
     frames = ScenarioRunner(validate_scenario(document)).run(duration=60.0).frames
     est_frame = frames["sc1.nav_state"]
     truth_frame = frames["sc1.state"]

@@ -122,14 +122,10 @@ class SimContext:
         self.link_budgets: dict[tuple[str, str], Any] = {}
         self._planet_feed_msg: Any = None
         self.viz: Any = None
-        # Basilisk ``write()`` copies a payload's FIELD POINTERS, not its
-        # strings: a payload holding a ``PlanetName`` whose owner dies
-        # leaves the message reading freed memory (measured: "\udcf7x"
-        # where "earth" was written). Every payload we write into a static
-        # message is parked here so the message always outlives its author.
+        # ``write()`` keeps the payload's field pointers, so every payload
+        # written to a static message is held here for the context's lifetime.
         self._static_payloads: list[Any] = []
-        # And the static messages themselves: a Python-built message
-        # whose proxy is collected has its BUFFER freed under subscribers.
+        # A Python-built message frees its buffer when its proxy is collected.
         self._central_state_msg: dict[str, Any] = {}
 
         self._create_processes()
@@ -139,11 +135,8 @@ class SimContext:
     def _create_processes(self) -> None:
         """Create the dynamics and FSW processes.
 
-        Basilisk steps processes in descending priority, so the dynamics
-        process (priority 3) runs *before* the FSW process (priority 2)
-        and any custom process (default priority 1) last: every FSW tick
-        then reads ephemerides and sensor messages written in the same
-        time step.
+        Dynamics (priority 3) runs before FSW (priority 2), so each FSW tick
+        reads messages written in the same time step.
         """
         sim = self.sim
         dyn_process = sim.CreateNewProcess(DYN_PROCESS, priority=3)
@@ -181,25 +174,13 @@ class SimContext:
         self.sim.AddModelToTask(task_name, model, ModelPriority=priority)
 
     def ensure_process(self, name: str, priority: int) -> Any:
-        """Return the named process, creating it if it does not exist yet.
-
-        Args:
-            name: Process name.
-            priority: Priority used if the process must be created.
-
-        Returns:
-            The Basilisk process object.
-        """
+        """Return the named process, creating it with ``priority`` if missing."""
         if name not in self.processes:
             self.processes[name] = self.sim.CreateNewProcess(name, priority=priority)
         return self.processes[name]
 
     def register_tag(self, tag: str, module: Any) -> None:
         """Register a module under ``tag`` so ``[custom]`` can address it.
-
-        Args:
-            tag: ModelTag-style handle used in ``[custom.connections]``.
-            module: The Basilisk module instance.
 
         Raises:
             BuildError: The tag is already registered.
@@ -210,7 +191,7 @@ class SimContext:
 
     @property
     def tasks(self) -> dict[str, str]:
-        """Map of logical task name to Basilisk task name (identity today)."""
+        """Map of logical task name to Basilisk task name."""
         return self._tasks
 
     @property
@@ -229,12 +210,7 @@ class SimContext:
     # -- shared messages -----------------------------------------------------
 
     def ensure_sun_msg(self) -> Any:
-        """Return the shared sun ephemeris message, creating it on demand.
-
-        With SPICE enabled and the sun among the gravity bodies, the live
-        ``SpicePlanetStateMsg`` is used; otherwise the sun is the fixed
-        inertial vector from ``[world.sun]``.
-        """
+        """Return the sun ephemeris: SPICE when available, else ``[world.sun]``."""
         if self._sun_msg is None:
             spice_msg = self.planet_state_msgs.get("sun")
             if spice_msg is not None:
@@ -273,11 +249,7 @@ class SimContext:
         self.scenario_recorders.append(RecorderSpec(key=key, recorder=recorder))
 
     def central_state_msg(self) -> Any:
-        """Return the central body's ``SpicePlanetStateMsg``.
-
-        SPICE-driven when available; otherwise a static message with the
-        central body at the (fixed) inertial origin.
-        """
+        """Return the central body state: SPICE when available, else static."""
         key = self.config.world.central_body.lower()
         msg = self.planet_state_msgs.get(key)
         if msg is not None:
@@ -285,46 +257,25 @@ class SimContext:
         cached = self._central_state_msg.get(key)
         if cached is not None:
             return cached
-        # The name is not decoration: Basilisk modules that resolve a
-        # body by SPICE name (eclipse refuses "unrecognized planetSpiceName"
-        # outright) read it, and an analytic Earth is still Earth.
+        # Modules such as eclipse resolve the body by its SPICE name.
         name = sys.intern(key)
         payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
             PositionVector=[0.0, 0.0, 0.0], PlanetName=name
         )
         static = messaging.SpicePlanetStateMsg()
-        # Both objects are parked on ctx, and this is the field law of
-        # Basilisk messaging, not belt-and-braces: a message built in
-        # Python whose proxy dies has its buffer FREED (eclipse then reads
-        # the freed name - measured as "\x0b|" where "earth" was written),
-        # and ``write()`` likewise hands out the payload's field memory.
-        # The message lives as long as the world that subscribes to it.
+        # Payload, name and message are held on the context so subscribers
+        # never read freed memory.
         self._static_payloads.append((payload, name))
         static.write(payload)
         self._central_state_msg[key] = static
         return static
 
     def rotating_planet_msg(self) -> Any:
-        """Return a planet-state message that SPINS.
+        """Return a rotating planet-state message for ground stations and RF links.
 
-        For readers that need a ground track: stations, and the RF ends
-        mounted on them.
-
-        SPICE-driven worlds hand over their ephemeris message. An analytic
-        world publishes the sidereal feed on first request, once per
-        scenario, so every station in the graph stands on the same rotating
-        planet.
-
-        Deliberately NOT :meth:`central_state_msg`. That one hands a parked
-        placeholder to consumers that never asked for a rotating world, and
-        switching it would move worlds nobody declared. A site fed by the
-        placeholder does not drift: its antenna's phase centre collapses to
-        the planet's centre and its horizon reads ``NaN``, while the link
-        budget still reports a self-consistent, constant, wrong number.
-
-        Returns:
-            The ``SpicePlanetStateMsg`` readers subscribe to for access and
-            RF geometry.
+        Uses the SPICE ephemeris when available, else one shared sidereal feed.
+        Ground sites must not use :meth:`central_state_msg`: its static state
+        does not rotate and yields ``NaN`` horizons.
         """
         key = self.config.world.central_body.lower()
         msg = self.planet_state_msgs.get(key)

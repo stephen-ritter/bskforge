@@ -104,19 +104,10 @@ class SpacecraftSection(ScenarioModel):
         environment: Per-vehicle override of the global ``[environment]``.
         logging: Recorder switches for this vehicle.
         viz: Per-vehicle scene appearance hints.
-        ground_stations: Names of ``[[ground_station]]`` entries this
-            vehicle can contact; empty means the vehicle references no
-            site. A reference names a site the world computes access for.
-        link: One ``[[spacecraft.link]]`` per site this craft talks to
-            radio-wise. A reference says the world computes a horizon for
-            this craft at that site; a tie additionally says there is a
-            radio path to budget, and it is the craft's antenna that makes
-            the fade, so the tie lives here and not at the site.
-        power: Electrical system - battery, one array, loads. Omitted
-            means NO power modules at all: a craft that never speaks of
-            watts keeps the graph (and the digests) it had before power.
-        thermal: Thermal nodes and the thermometers that report them.
-            Omitted means NO thermal modules at all.
+        ground_stations: ``[[ground_station]]`` names to compute access for.
+        link: RF links to ground stations, one per station.
+        power: Electrical system; absent builds no power modules.
+        thermal: Thermal nodes and gauges; absent builds no thermal modules.
     """
 
     name: str

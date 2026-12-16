@@ -25,14 +25,12 @@ class CoarseSunSensorConfig(PassthroughModel):
         name: Sensor ModelTag; unique within the vehicle.
         boresight_B: Unit boresight direction ``nHat_B`` in the body frame.
         fov_deg: Half-angle field of view.
-        noise_sigma: Stationary sigma on the cosine output: redrawn every
-            call, or remembered across calls with ``correlation_time_s``.
-        correlation_time_s: Error memory ``tau`` [s]; needs ``noise_sigma``.
+        noise_sigma: Stationary sigma on the cosine output.
+        correlation_time_s: Error correlation time; needs ``noise_sigma``.
         bias: Additive sensor bias on the cosine output.
         scale: Scale factor ``scaleFactor`` (1 is nominal).
         max_output: Upper output ``maxOutput``; a cosine above it is clipped.
-        fault_state: Failure applied from the start of the run; a sensor
-            stuck at maximum reports a cosine of one.
+        fault_state: Failure applied from the start of the run.
         fault_noise_sigma: Sigma of the readings under ``"random"``.
     """
 
@@ -70,9 +68,8 @@ class StarTrackerConfig(PassthroughModel):
         name: Sensor ModelTag; unique within the vehicle.
         sigma_SB: MRP orientation of sensor frame relative to body frame.
         noise_sigma: Attitude random-walk standard deviation [rad].
-        white_noise: Stationary measurement error sigma [rad]: redrawn every
-            call, or remembered across calls with ``correlation_time_s``.
-        correlation_time_s: Error memory ``tau`` [s]; needs ``white_noise``.
+        white_noise: Stationary measurement error sigma [rad].
+        correlation_time_s: Error correlation time; needs ``white_noise``.
     """
 
     type: Literal["starTracker"] = "starTracker"
@@ -100,10 +97,8 @@ class StarTrackerConfig(PassthroughModel):
 class ImuSensorConfig(PassthroughModel):
     """Inertial measurement unit: ``type = "imuSensor"``.
 
-    A declared sigma is the stationary one-sigma of the instrument error.
-    Without ``correlation_time_s`` the error is redrawn every call; with one
-    it is a Gauss-Markov bias that remembers, reaching that same sigma
-    whatever the task rate.
+    Sigmas are stationary one-sigma errors; a correlation time makes the error
+    a Gauss-Markov process instead of white noise.
 
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
@@ -114,12 +109,11 @@ class ImuSensorConfig(PassthroughModel):
         accel_walk: Accelerometer random-walk bounds [m/s^2].
         gyro_noise_sigma: Stationary gyro error sigma [rad/s].
         accel_noise_sigma: Stationary accelerometer error sigma [m/s^2].
-        gyro_correlation_time_s: Gyro error memory ``tau`` [s].
-        accel_correlation_time_s: Accelerometer error memory ``tau`` [s].
+        gyro_correlation_time_s: Gyro error correlation time [s].
+        accel_correlation_time_s: Accelerometer error correlation time [s].
         gyro_scale: Per-axis gyro scale factor ``gyroScale`` (1 is nominal).
         accel_scale: Per-axis accelerometer scale factor ``accelScale``.
-        gyro_limit: Gyro output limit ``senRotMax`` [rad/s]; the reading
-            saturates there instead of being reported honestly.
+        gyro_limit: Gyro saturation limit ``senRotMax`` [rad/s].
         accel_limit: Accelerometer output limit ``senTransMax`` [m/s^2].
         rng_seed: Noise-process seed; a derived constant when omitted.
     """
@@ -173,18 +167,15 @@ class MagnetometerConfig(PassthroughModel):
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
         sigma_SB: MRP orientation of sensor frame relative to body frame.
-        noise_sigma: Stationary field error sigma per axis [T]: redrawn
-            every call, or remembered across calls with ``correlation_time_s``.
-        correlation_time_s: Error memory ``tau`` [s]; needs ``noise_sigma``.
+        noise_sigma: Stationary field error sigma per axis [T].
+        correlation_time_s: Error correlation time; needs ``noise_sigma``.
         bias: Additive sensor bias [T].
         scale: Scale factor ``scaleFactor`` (1 is nominal).
-        output_limit: Symmetric output limit [T]; the reading is clipped
-            there, which is what a saturating probe actually reports.
+        output_limit: Symmetric output clipping limit [T].
         fault_state: Failure applied to every axis unless ``axis`` narrows it.
         stuck_value: Value reported under ``"stuck_value"`` [T].
         spike_probability: Chance per call of a spike under ``"spiking"``.
-        spike_amount: Factor the reading is multiplied by under
-            ``"spiking"`` (``spikeAmount``).
+        spike_amount: Reading multiplier under ``"spiking"``.
         axis: Single sensor axis (0, 1 or 2) the fault is applied to.
     """
 
@@ -222,21 +213,13 @@ class MagnetometerConfig(PassthroughModel):
 class GpsReceiverConfig(PassthroughModel):
     """GNSS receiver: ``type = "gpsReceiver"``.
 
-    The plant's opinion of position and velocity: Basilisk's native
-    ``SimpleNav`` superimposes an 18-state Gauss-Markov error process on the
-    true translational state and writes the estimate to ``navTransMsg``.
-    The declared sigmas set the noise strength of the position and velocity
-    states (three-sigma safety bounds on the draws, per Basilisk's own unit
-    tests the error can never leave); the remaining states stay silent: a
-    receiver fixes the orbit, not the attitude. The fixed default seed keeps
-    the noise realization independent of the vehicle's name: renaming a
-    spacecraft must never re-draw its instrument's luck.
+    A ``SimpleNav`` with Gauss-Markov error on position and velocity only,
+    written to ``navTransMsg``.
 
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
-        pos_sigma_m: Position error scale [m].
-        vel_sigma_m_s: Velocity error scale [m/s].
-        rng_seed: Basilisk RNG seed for the error process (non-zero).
+        rng_seed: Error-process RNG seed; the fixed default keeps the noise
+            independent of the vehicle name.
     """
 
     type: Literal["gpsReceiver"] = "gpsReceiver"
@@ -262,11 +245,8 @@ class LandmarkConfig(ScenarioModel):
 class CameraConfig(PassthroughModel):
     """Pinhole landmark camera: ``type = "camera"``.
 
-    Ships with the optional ``bsk-opnav`` wheel; building one without it
-    raises a clear error. The target's ephemeris comes from ``[world.spice]``
-    (landmark lighting is computed from the real sun line), so the target
-    must also appear in ``[[world.gravities]]``. The field of view follows
-    from the optics: ``2 * atan(nx * pixel_size / (2 * focal_length))``.
+    Requires the optional ``bsk-opnav`` package and ``[world.spice]``; the
+    target must appear in ``[[world.gravities]]``.
 
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.
@@ -276,9 +256,8 @@ class CameraConfig(PassthroughModel):
         resolution: Image size in pixels ``[nx, ny]``.
         target: Gravity-body name; defaults to the central body.
         landmarks: Landmarks projected into the image.
-        sun_mask_angle: Minimum solar incidence angle for a landmark to be
-            considered lit, radians; the Basilisk default (``-pi/2``) accepts
-            any illuminated surface.
+        sun_mask_angle: Minimum solar incidence angle for a lit landmark [rad];
+            the Basilisk default is ``-pi/2``.
     """
 
     type: Literal["camera"] = "camera"
@@ -302,8 +281,7 @@ class CameraConfig(PassthroughModel):
 class CssConstellationConfig(ScenarioModel):
     """Aggregates several CSS sensors into one sunline measurement.
 
-    Feeds the ``cssWlsEst`` / ``sunlineSuKF`` estimators through
-    ``[spacecraft.fsw.estimator]``.
+    Feeds the ``cssWlsEst`` / ``sunlineSuKF`` estimators.
 
     Attributes:
         name: Handle referenced by estimators.

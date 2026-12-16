@@ -6,17 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Structure build phase: hinged appendages on the vehicle's dynamics.
+"""Structure build phase: ``[[spacecraft.hinge]]`` hinged rigid bodies.
 
-One ``[[spacecraft.hinge]]`` row becomes a Basilisk hinged rigid body added
-to the spacecraft system, so its two states -- hinge angle and rate -- are
-integrated with the hub and its momentum exchange with the bus is real. The
-declared inertia is diagonal in the hinge frame, which is the module's own
-assumption; the center of mass sits on the hinge frame's ``s1`` axis at the
-declared distance.
-
-Absence law: an empty list builds no module. A vehicle with no declared
-hinge integrates the hub it had before hinges existed.
+Inertia is diagonal in the hinge frame and the centre of mass lies on its ``s1``
+axis. An empty list builds no modules.
 """
 
 from __future__ import annotations

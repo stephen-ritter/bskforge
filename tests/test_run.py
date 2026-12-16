@@ -485,7 +485,7 @@ def _css_cluster(name: str) -> dict:
 
 
 class TestGpsReceiver:
-    """``type = "gpsReceiver"``: a plant GNSS fix via native SimpleNav."""
+    """``type = "gpsReceiver"``: a simulated GNSS fix via native SimpleNav."""
 
     @staticmethod
     def _scenario():
@@ -533,9 +533,8 @@ class TestGpsReceiver:
         result = ScenarioRunner(self._scenario()).run(duration=300.0)
         dr, dv = self._fix_minus_truth(result)
         pos_sigma, vel_sigma = 15.0, 0.01
-        # Basilisk's Gauss-Markov clamps every state component at its
-        # three-sigma bound, so the norm can never leave the cube's diagonal;
-        # and a working receiver must actually disagree with truth.
+        # Gauss-Markov clamps each component at 3 sigma, bounding the norm by
+        # the cube diagonal; a working receiver must differ from truth.
         assert dr.max() <= 3.0 * np.sqrt(3.0) * pos_sigma
         assert np.median(dr) >= 0.1 * pos_sigma
         assert dv.max() <= 3.0 * np.sqrt(3.0) * vel_sigma
@@ -1149,7 +1148,7 @@ class TestThrustersAndMtb:
             ScenarioRunner(config).build()
 
 
-# -- Phase 5: guidance laws and control laws -----------------------------
+# -- guidance and control ----------------------------------------------------
 
 SIGMA = ["sigma_BN[0]", "sigma_BN[1]", "sigma_BN[2]"]
 OMEGA = ["omega_BN_B[0]", "omega_BN_B[1]", "omega_BN_B[2]"]
@@ -1215,7 +1214,7 @@ def _guidance_config(
 
 
 class TestGuidanceAndControl:
-    """Each guidance law flies a closed loop; each control law converges."""
+    """Each guidance mode flies a closed loop; each controller converges."""
 
     def _tracking_metrics(
         self,
@@ -1358,7 +1357,7 @@ class TestGuidanceAndControl:
         assert np.linalg.norm(frame[OMEGA].to_numpy()[-1]) < 0.02
 
     def test_mrp_pd_and_rate_servo_build_same_reference(self):
-        # the two control laws must consume the same reference chain
+        # both controllers consume the same reference chain
         for control in ({"type": "mrpPD"}, {"type": "rateServo"}):
             err_norm, _ = self._tracking_metrics({"type": "hillPoint"}, control, 180.0)
             assert err_norm < 5e-3, control["type"]
@@ -1393,7 +1392,7 @@ class TestGuidanceAndControl:
             )
 
 
-# -- Phase 6: comm links ----------------------------------------------------
+# -- comm links --------------------------------------------------------------
 
 
 def _comm_config(links: list[dict], *, world: dict | None = None) -> dict:
@@ -1421,21 +1420,11 @@ def _comm_config(links: list[dict], *, world: dict | None = None) -> dict:
 def _tie_config(
     ties: dict[str, dict] | None = None, *, site: dict | None = None
 ) -> dict:
-    """Two equatorial craft at 7000 km, one equatorial site, and craft ties.
-
-    The site sits on the equator because that is what an equatorial orbit
-    passes over, so the default document has a real arc to budget. The
-    reference list says which horizons the world computes; ``ties`` says
-    which craft actually has a radio to that site.
+    """Two equatorial spacecraft at 7000 km linked to one equatorial site.
 
     Args:
-        ties: vehicle name -> ``[[spacecraft.link]]`` body. Empty builds a
-            site with no radio anywhere.
-        site: the ``[[ground_station]]`` row; pass one to bend a law.
-
-    Returns:
-        A scenario document with no ``[world]`` section at all: an analytic
-        world, no ephemerides.
+        ties: vehicle name -> ``[[spacecraft.link]]`` body; empty builds no radio.
+        site: the ``[[ground_station]]`` row, to override the default site.
     """
     if site is None:
         site = {
@@ -1497,7 +1486,7 @@ class TestCommLinks:
         assert np.all(link["CNR2"].to_numpy() >= 0.0)
 
     def test_tie_budgets_the_downlink_without_ephemerides(self):
-        """A station needs no kernels: the registry world spins its planet."""
+        """A ground station needs no SPICE kernels: the analytic world rotates."""
         result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
         link = result.frames["a_mesa.link"]
         dist = link["distance"].to_numpy()[1:]
@@ -1506,28 +1495,20 @@ class TestCommLinks:
         assert np.all(dist < 2.0 * 7000e3)
         site = result.frames["gs_mesa.antenna"]
         assert np.allclose(site["frequency"].to_numpy()[1:], 8.4e9)
-        # One site, one module: the horizon's own slant range and the RF
-        # phase centre agree, so a link cannot describe a different ground
-        # than the one it lands on.
+        # The access slant range and the RF link distance share one site module.
         slant = result.frames["gs_mesa.a.access"]["slantRange"].to_numpy()[1:]
         agreed = np.isfinite(slant) & (slant > 0.0)
         assert agreed.any()
         assert np.max(np.abs(dist[agreed] - slant[agreed])) < 5.0
 
     def test_margin_is_arithmetic_a_consumer_can_redo(self):
-        """CNR is LINEAR, and it is EIRP + G_rx - FSPL - noise, to the digit.
-
-        The yard gates a link on this number, so it has to be reproducible
-        from what the graph publishes - not a value a consumer is asked to
-        trust. Everything below comes out of the recorders.
-        """
+        """Recorded CNR is linear and equals EIRP + G_rx - FSPL - noise."""
         result = ScenarioRunner(validate_scenario(_tie_config())).run(duration=300.0)
         link = result.frames["a_mesa.link"]
         cnr = link["CNR2"].to_numpy()[1:]
         # pointing loss defaults off: no tick may report the sentinel
         assert np.all(cnr > 0.0)
-        # the craft's end transmits, so its own CNR is the module's "not a
-        # receiver" marker - a number that must never be read as a measurement
+        # the spacecraft end transmits, so its CNR holds the "not a receiver" zero
         assert np.all(link["CNR1"].to_numpy()[1:] == 0.0)
         site = result.frames["gs_mesa.antenna"]
         lam = 299792458.0 / 8.4e9
@@ -1542,7 +1523,7 @@ class TestCommLinks:
         assert gap < 1e-6, f"the margin is not reproducible: {gap:.3g} dB"
 
     def test_one_site_two_ties_one_module(self):
-        """Two craft at one site: one place, one antenna, two budgets."""
+        """Two spacecraft linked to one site share its antenna, with two budgets."""
         built = ScenarioRunner(
             validate_scenario(
                 _tie_config(
@@ -1562,7 +1543,7 @@ class TestCommLinks:
         assert sorted(built.context.link_budgets) == [("mesa", "a"), ("mesa", "b")]
 
     def test_a_reference_without_a_radio_builds_no_rf(self):
-        """Naming a site computes a horizon; only a tie buys a radio."""
+        """Naming a site computes access only; a link adds the radio."""
         built = ScenarioRunner(validate_scenario(_tie_config(ties={}))).build()
         tags = built.context.modules_by_tag
         assert "gs_mesa" in tags
@@ -1570,12 +1551,7 @@ class TestCommLinks:
         assert built.context.link_budgets == {}
 
     def test_directivity_below_the_model_bound_is_refused(self):
-        """No omni antenna exists here: the module's 9 dB floor is a law.
-
-        Both ends meet it, because a site is as unable to be omni as a
-        craft is - and the refusal is a load error naming the field, not a
-        Basilisk throw halfway through the build.
-        """
+        """Both ends refuse directivity at or below 9 dB at load, naming the field."""
         with pytest.raises(ConfigError, match="directivity_db"):
             validate_scenario(
                 _tie_config(
@@ -1595,7 +1571,7 @@ class TestCommLinks:
             )
 
     def test_old_downlink_shape_names_the_new_surface(self):
-        """The deleted shape refuses to load with a map, not a mystery."""
+        """The removed downlink shape fails to load and names its replacement."""
         with pytest.raises(ConfigError, match=r"\[\[spacecraft\.link\]\]"):
             validate_scenario(
                 _comm_config(
@@ -1641,7 +1617,7 @@ class TestCommLinks:
             )
 
 
-# -- Phase 6: formation flying ----------------------------------------------
+# -- formation flying --------------------------------------------------------
 
 
 def _formation_config(spacecraft: list[dict], formation: dict) -> dict:
@@ -1740,7 +1716,7 @@ class TestFormationFlying:
             )
 
 
-# -- Phase 6: Monte Carlo ----------------------------------------------------
+# -- Monte Carlo -------------------------------------------------------------
 
 
 class TestMonteCarlo:
@@ -1885,10 +1861,8 @@ class TestFuelTank:
         fuel = result.frames["sc1.fuel"]
         col = next(c for c in fuel.columns if c.startswith("fuelMass"))
         series = fuel[col].to_numpy(dtype=float)
-        # The first recorded sample predates the tank's first message write
-        # (recorder quirk: an unwritten message reads zero), so the full load
-        # is proven by its maximum, not by row zero. These 8x20 N devices
-        # out-burn 0.05 kg within the window, so the honest end state is dry.
+        # Row zero precedes the tank's first write and reads zero, so check the
+        # full load by its maximum; 8x20 N devices empty 0.05 kg in this window.
         assert series.max() == pytest.approx(0.05, rel=1e-3), (
             "the tank never reported its full load"
         )
@@ -1906,14 +1880,10 @@ class TestFuelTank:
 
 
 class TestTieNamingRegression:
-    """The name that killed a yard flight, built green.
+    """A ten-character site name builds its antenna within the char[20] tag.
 
-    contact_door.toml radios a site named bench_gate - ten characters,
-    every one of them legitimate. v0.11.0 derived the site antenna tag
-    gs_bench_gate_antenna (21) and Basilisk's char[20] name buffer killed
-    the world at init. The shortened pattern must build the same scenario
-    shape, and the RECORDER keeps its long name: frame names are Python
-    keys, not payload buffers, and the yard's readers learned them.
+    Recorder frame names keep the full site name: they are Python keys, not
+    Basilisk name buffers.
     """
 
     def test_ten_character_site_builds_its_rf_end(self) -> None:

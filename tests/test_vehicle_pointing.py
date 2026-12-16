@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""``vehiclePoint``: a reference that tracks a moving sister vehicle."""
+"""``vehiclePoint``: a reference that tracks another moving vehicle."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _bird(name: str, along_track: float, fsw: dict) -> dict:
 
 
 def _stack(axis: list[float], scan: list[float]) -> dict:
-    """The pointing stack: gaze, law, wheels."""
+    """The pointing stack: vehiclePoint guidance, mrpFeedback, wheel allocation."""
     return {
         "guidance": {
             "type": "vehiclePoint",
@@ -127,16 +127,15 @@ def _gazer(
 
 
 def _co_orbital() -> dict:
-    """A pair 200 m apart on one circle, each bird holding the other on target.
+    """Two vehicles 200 m apart on one circle, each starting on the other's sightline.
 
-    Both birds start on target and the spacing is a constant of the motion, so the
-    only motion left for the gaze to follow is the orbit turning the sightline.
+    The spacing is constant, so only the orbit rotates the sightline.
     """
     chief_r = [R_CIRC, 0.0, 0.0]
     chief_v = [0.0, V_CIRC, 0.0]
     angle = SEPARATION / R_CIRC
-    # -Z_B on the sister and +Y_B on the orbit normal. The deputy's roll is its
-    # own: matching the chief exactly would start it on the 180 deg MRP switch.
+    # -Z_B on the other vehicle, +Y_B on the orbit normal; the deputy's roll
+    # differs from the chief's to avoid starting on the 180 deg MRP switch.
     chief_frame = _frame([1.0, 0, 0], [0, 0, 1], [0, -1, 0])
     deputy_frame = _frame([1.0, 0, 0], [0, 0, -1], [0, 1, 0])
     chief = _gazer("chief", chief_r, chief_v, rbk.C2MRP(chief_frame), "deputy")
@@ -184,12 +183,12 @@ def _sightlines(frames: dict) -> tuple[np.ndarray, np.ndarray]:
 
 @pytest.fixture(scope="module")
 def mutual_frames() -> dict:
-    """One mutual-stare flight, shared by the seats that read it."""
+    """One mutual-pointing run, shared by the tests below."""
     return ScenarioRunner(validate_scenario(_mutual())).run(duration=DURATION).frames
 
 
 def test_each_bird_walks_its_own_axis_onto_the_sightline(mutual_frames: dict) -> None:
-    """Two axes, one sightline, both closed from 90 deg off."""
+    """Each vehicle slews its own axis onto the shared sightline from 90 deg off."""
     to_deputy, to_chief = _sightlines(mutual_frames)
     deputy = mutual_frames["deputy.state"]
     chief = mutual_frames["chief.state"]
@@ -199,14 +198,12 @@ def test_each_bird_walks_its_own_axis_onto_the_sightline(mutual_frames: dict) ->
     end = _bore_deg(deputy.iloc[-1], [0.0, 0.0, 1.0], to_chief[-1])
     assert start > 5.0, "a pair that starts on target proves nothing"
     assert middle > end, "the error must be closing, not wandering"
-    # A 90 deg slew is not finished at this horizon with these gains: the seat is
-    # the approach, and the hold itself is the seat below.
     assert end < 1.0, f"deputy held {end:.3f} deg off the sightline"
     assert _bore_deg(chief.iloc[-1], [0.0, 0.0, -1.0], to_deputy[-1]) < 1.0
 
 
 def test_the_reference_keeps_up_with_the_orbit_rate(mutual_frames: dict) -> None:
-    """The sightline turns 17.8 deg in this horizon; the boresight turns with it."""
+    """The boresight follows the sightline's 17.8 deg turn over the run."""
     _, to_chief = _sightlines(mutual_frames)
     deputy = mutual_frames["deputy.state"]
     turn = math.degrees(N_MEAN * DURATION)
@@ -216,17 +213,13 @@ def test_the_reference_keeps_up_with_the_orbit_rate(mutual_frames: dict) -> None
 
 @pytest.fixture(scope="module")
 def hold_frames() -> dict:
-    """One quiet-pointing flight, shared by the seats that read it."""
+    """One run starting on target, shared by the tests below."""
     document = validate_scenario(_co_orbital())
     return ScenarioRunner(document).run(duration=DURATION).frames
 
 
 def test_a_pair_that_starts_on_target_stays_on_target(hold_frames: dict) -> None:
-    """The gaze holds a sister it was already holding as the orbit turns the line.
-
-    A reference built from the vehicle's own attitude is a fixed point: the error
-    reads zero, nothing commands, and the sightline leaves at the orbit rate.
-    """
+    """A pair starting on target stays on target as the orbit turns the sightline."""
     to_deputy, to_chief = _sightlines(hold_frames)
     chief, deputy = hold_frames["chief.state"], hold_frames["deputy.state"]
     spacing = np.linalg.norm(to_deputy, axis=1)
@@ -243,7 +236,7 @@ def test_a_pair_that_starts_on_target_stays_on_target(hold_frames: dict) -> None
 
 
 def test_an_inertial_reference_loses_the_sister() -> None:
-    """The same pair and horizon under ``inertial3D``: the frame walks away."""
+    """Under ``inertial3D`` the same pair drifts off the sightline."""
     attitude = {
         "guidance": {"type": "inertial3D", "sigma_R0N": [0.0, 0.0, 0.0]},
         "estimator": {"type": "simpleNav"},

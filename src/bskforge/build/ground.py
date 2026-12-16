@@ -6,20 +6,11 @@
 #
 #  See LICENSE for full terms.
 
-"""Ground-segment build phase: stations, access verdicts, the planet feed.
+"""Ground-station build phase: one ``GroundLocation`` per ``[[ground_station]]``.
 
-``[[ground_station]]`` entries become one Basilisk ``GroundLocation`` per
-site; every vehicle referencing a site is added to that module's
-multi-spacecraft access list, so one station computes one verdict per
-craft. ``ctx.ground_access_msgs[(station, vehicle)]`` exposes each
-``AccessMsg`` for samplers.
-
-A non-rotating planet makes every ground track repeat a single inertial
-line, so an analytic world gives its stations a real spin: the planet
-state comes from ``ctx.rotating_planet_msg()``, which rides SPICE when the
-world has it and the world's sidereal feed when it does not. Absent the
-registry this phase adds NOTHING - no modules, no messages, no graph
-change, and no planet feed either.
+Each referencing vehicle is added to the station's access list, exposed as
+``ctx.ground_access_msgs[(station, vehicle)]``. Stations use
+``ctx.rotating_planet_msg()`` so ground tracks rotate without SPICE.
 """
 
 from __future__ import annotations
@@ -32,11 +23,7 @@ from bskforge.build.context import SimContext
 
 
 def build_ground_stations(ctx: SimContext) -> None:
-    """Build every ``[[ground_station]]`` entry and its per-vehicle access.
-
-    Every referencing vehicle must already be built (the phase runs after
-    the spacecraft phase), adding it to the site's access list.
-    """
+    """Build every ``[[ground_station]]`` entry and its per-vehicle access."""
     if not ctx.config.ground_station:
         return
     planet_msg = ctx.rotating_planet_msg()

@@ -6,7 +6,7 @@
 #
 #  See LICENSE for full terms.
 
-"""``[spacecraft.fsw.translation]``: holding a point in a sister's Hill frame."""
+"""``[spacecraft.fsw.translation]``: holding a point in another vehicle's Hill frame."""
 
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def _pair(
     offset: float = 110.0,
     deputy_fsw: dict | None = None,
 ) -> dict:
-    """Chief on the reference orbit, deputy 100 m along-track plus ``offset - 100``."""
+    """Chief on the reference orbit, deputy ``offset`` m along-track of it."""
     stack = {**ATTITUDE, "translation": _hold(authority=authority)}
     deputy = _bird(
         "deputy",
@@ -157,16 +157,14 @@ def _hold_error(frames: dict) -> tuple[np.ndarray, np.ndarray]:
 
 @pytest.fixture(scope="module")
 def held_frames() -> dict:
-    """One closed-loop hold under ideal authority, shared by the seats."""
+    """One closed-loop hold under ideal authority, shared by the tests below."""
     return ScenarioRunner(validate_scenario(_pair())).run(duration=1800.0).frames
 
 
 def test_the_hold_closes_on_the_declared_point(held_frames: dict) -> None:
-    """A bird 10 m outside its hold point walks in and stays inside its band.
+    """A spacecraft 10 m off its hold point closes in and stays in the band.
 
-    A force held for a whole decision interval overshoots, so the settled
-    motion is a limit cycle about the point: the deadband is what bounds the
-    error, the gains only set how fast it closes.
+    The settled motion is a limit cycle bounded by the deadband.
     """
     time, error = _hold_error(held_frames)
     assert error[0] == pytest.approx(10.0, abs=0.5)
@@ -177,7 +175,7 @@ def test_the_hold_closes_on_the_declared_point(held_frames: dict) -> None:
 
 
 def test_the_hold_fires_no_pulses_under_ideal_authority(held_frames: dict) -> None:
-    """The pulse row exists and is flat, so a modelled bill is not a paid one."""
+    """Ideal authority records a flat pulse row and uses no fuel."""
     pulses = held_frames["deputy.hold_pulses"]
     columns = [c for c in pulses.columns if c.startswith("OnTimeRequest")]
     assert not (pulses[columns].to_numpy(float) > 0.0).any()
@@ -185,7 +183,7 @@ def test_the_hold_fires_no_pulses_under_ideal_authority(held_frames: dict) -> No
 
 
 def test_the_budget_rows_come_out_whole(held_frames: dict) -> None:
-    """Demand and applied integrate side by side, with the fuel load alongside."""
+    """The budget row reports demanded and applied impulse and the fuel load."""
     budget = held_frames["deputy.hold"]
     assert list(budget.columns) == [
         "time",
@@ -205,11 +203,7 @@ def test_the_budget_rows_come_out_whole(held_frames: dict) -> None:
 
 
 def test_the_deadband_leaves_a_bird_inside_the_band_alone(held_frames: dict) -> None:
-    """At every decision inside the inner bound the command is exactly zero.
-
-    A held bird also rests between firings rather than thrusting: the gate is
-    a deadband, not a continuous thrust profile.
-    """
+    """Every decision inside the inner bound commands exactly zero force."""
     command = held_frames["deputy.hold_command"]
     axes = [f"forceRequestInertial[{i}]" for i in range(3)]
     force = np.linalg.norm(command[axes].to_numpy(float), axis=1)
@@ -224,20 +218,17 @@ def test_the_deadband_leaves_a_bird_inside_the_band_alone(held_frames: dict) -> 
 
 @pytest.fixture(scope="module")
 def pulsed_frames() -> dict:
-    """One closed-loop hold under pulse authority, shared by the seats."""
+    """One closed-loop hold under pulse authority, shared by the tests below."""
     return ScenarioRunner(validate_scenario(_pair("pulses"))).run(duration=900.0).frames
 
 
 def test_pulse_authority_lights_the_set_and_drains_the_tank(
     pulsed_frames: dict,
 ) -> None:
-    """Pulses are not decoration: devices fire and the propellant goes down.
+    """Under pulse authority the thrusters fire and the tank drains.
 
-    The pinned closure is what this Basilisk build delivers. The allocation
-    hands the plant the commanded force - 200 N s against a 201 N s demand -
-    and the set lights, but the vehicle settles near 7 m where the same law
-    under ideal authority settles below 0.1 m. A tighter number here means the
-    pulse-to-hub leg changed, and this seat is where that shows up.
+    Applied impulse matches demand, but the hold settles near 7 m rather than
+    below 0.1 m; a change in that band means the pulse-to-hub path changed.
     """
     budget = pulsed_frames["deputy.hold"]
     pulses = pulsed_frames["deputy.hold_pulses"]
@@ -258,7 +249,7 @@ def test_pulse_authority_lights_the_set_and_drains_the_tank(
 def test_both_authorities_report_the_same_columns(
     held_frames: dict, pulsed_frames: dict
 ) -> None:
-    """The bill is readable across the two paths, or the comparison is void."""
+    """Both authorities report the same budget columns."""
     assert list(held_frames["deputy.hold"].columns) == list(
         pulsed_frames["deputy.hold"].columns
     )
@@ -269,7 +260,7 @@ def test_both_authorities_report_the_same_columns(
 
 
 def test_pulse_authority_is_the_default() -> None:
-    """A file that names no authority flies the hard path."""
+    """``authority`` defaults to ``pulses``."""
     document = _pair()
     del document["spacecraft"][1]["fsw"]["translation"]["authority"]
     fsw = validate_scenario(document).spacecraft[1].fsw
@@ -299,7 +290,7 @@ def test_a_vehicle_may_not_hold_a_point_in_its_own_frame() -> None:
 
 
 def test_a_hold_needs_a_declared_tank() -> None:
-    """Holding costs propellant under either authority; the bill is finite or absent."""
+    """A hold requires the thruster set to declare a fuel tank."""
     document = _pair()
     del document["spacecraft"][1]["effectors"][1]["fuel_tank"]
     with pytest.raises(ConfigError, match="declare the set's"):
@@ -328,7 +319,7 @@ def test_the_deadband_needs_a_band_between_its_thresholds() -> None:
 
 
 def test_a_hold_that_needs_torque_off_the_pulse_set_is_refused() -> None:
-    """`thrusterTorque` and the hold would both command the same pulses."""
+    """``thrusterTorque`` allocation and a pulse hold cannot share one set."""
     stack = {**ATTITUDE, "translation": _hold(authority="pulses")}
     stack["allocation"] = {"type": "thrusterTorque"}
     with pytest.raises(ConfigError, match="same pulse set"):
@@ -336,7 +327,7 @@ def test_a_hold_that_needs_torque_off_the_pulse_set_is_refused() -> None:
 
 
 def test_no_translation_row_builds_no_hold(held_frames: dict) -> None:
-    """A fleet that does not ask to hold gains no hold rows and no hold modules."""
+    """Without a translation row no hold modules or recorders are built."""
     document = _pair()
     del document["spacecraft"][1]["fsw"]["translation"]
     frames = ScenarioRunner(validate_scenario(document)).run(duration=60.0).frames
@@ -345,7 +336,7 @@ def test_no_translation_row_builds_no_hold(held_frames: dict) -> None:
 
 
 def test_the_shipped_example_holds_its_point() -> None:
-    """examples/formation_hold.toml closes its own hold and pays nothing."""
+    """examples/formation_hold.toml closes its hold and uses no fuel."""
     config = load_scenario(EXAMPLES / "formation_hold.toml")
     frames = ScenarioRunner(config).run().frames
     time, error = _hold_error(frames)

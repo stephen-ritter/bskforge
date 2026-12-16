@@ -6,37 +6,11 @@
 #
 #  See LICENSE for full terms.
 
-"""Power build phase: the electrical budget of a craft that declares one.
+"""Power build phase: ``[spacecraft.power]`` battery, solar array and loads.
 
-``[spacecraft.power]`` assembles four Basilisk module families into the
-graph the schema promises: one ``SimpleBattery`` (storage, and the single
-place the bus balance is kept), one ``SimpleSolarPanel`` (the earner: its
-normal, the sun, and the planet's shadow decide the watts), one
-``SimplePowerSink`` (the housekeeping demand), and one
-``ReactionWheelPower`` per wheel when the craft has wheels and the schema
-has not refused them. Each node reports itself onto the bus; the battery
-sums them, integrates joules, and says what is left.
-
-Two laws govern this phase, and both are visible in the code:
-
-Absence law. No ``[spacecraft.power]``, no modules - not a module that
-does nothing, no modules at all. A scenario that never speaks of watts
-keeps the graph, the tick cadence and the trajectory digests it had
-before power existed, so every bench written before this phase keeps
-reproducing byte for byte.
-
-Read-only law. Power WATCHES the mission and never touches it. The panel
-and wheel loads subscribe to state that already exists (hub state, the
-sun, the shadow, the wheels' own state messages); nothing here writes a
-torque, caps a command or dims a sensor. A dead battery is a loud,
-recorded fact for the operator - enforcement (load shedding, brownout
-modes) is a different, louder rung and would arrive here as new schema,
-never smuggled in as a side effect.
-
-Ordering is the same one the recorder phase trusts: producers get one
-priority, the battery that consumes their current-tick outputs gets a
-later one, the recorder (priority 100) therefore reads the closed books
-of the tick it samples.
+Builds one ``SimpleBattery``, one ``SimpleSolarPanel``, a housekeeping
+``SimplePowerSink`` and one ``ReactionWheelPower`` per wheel. Power only reads
+vehicle state; it never limits commands. No section builds no modules.
 """
 
 from __future__ import annotations
@@ -56,20 +30,13 @@ from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.environment import ensure_eclipse_msg
 from bskforge.build.registry import apply_params
 
-# Producers first, storage second: within one tick the battery must
-# integrate the watts its nodes actually reported THIS tick, not last.
+# Nodes run before storage so the battery integrates this tick's power.
 _NODE_PRIORITY = 40
 _STORAGE_PRIORITY = 60
 
 
 def build_power(ctx: SimContext) -> None:
-    """Build the electrical system of every vehicle declaring one.
-
-    Args:
-        ctx: Build context, with spacecraft, environment and effectors
-            already built (the panel needs the hub state and the shadow,
-            the wheel loads need the wheels).
-    """
+    """Build the electrical system of every vehicle that declares one."""
     for bundle in ctx.bundles.values():
         section = bundle.config.power
         if section is None:
@@ -83,7 +50,7 @@ def build_power(ctx: SimContext) -> None:
 def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
     """Build every producer and consumer node feeding one battery."""
     cfg = bundle.config.power
-    assert cfg is not None  # caller checked; keeps mypy honest
+    assert cfg is not None
     name = bundle.config.name
     nodes: list[Any] = []
 
@@ -93,9 +60,6 @@ def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
     panel.setPanelParameters(normal, cfg.array.area_m2, cfg.array.efficiency)
     panel.stateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     panel.sunInMsg.subscribeTo(ctx.ensure_sun_msg())
-    # The earner must know when it is dark. A scenario that declared an
-    # eclipse model shares it; one that did not gets the same penumbra
-    # module every later consumer will share, born here, never doubled.
     panel.sunEclipseInMsg.subscribeTo(ensure_eclipse_msg(ctx, bundle))
     apply_params(panel, cfg.array.params, f"array {panel.ModelTag!r}")
     ctx.add_dyn(panel, priority=_NODE_PRIORITY)
@@ -105,24 +69,19 @@ def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
     if cfg.loads.housekeeping_w > 0.0:
         sink = simplePowerSink.SimplePowerSink()
         sink.ModelTag = f"{name}_hk"
-        # Basilisk's sign law: a node NEGATIVE is a demand on the bus.
+        # Basilisk convention: negative node power is a load.
         sink.nodePowerOut = -cfg.loads.housekeeping_w
         ctx.add_dyn(sink, priority=_NODE_PRIORITY)
         ctx.register_tag(sink.ModelTag, sink)
         nodes.append(sink)
 
     if cfg.loads.wheels and bundle.rw is not None:
-        # The effector's per-wheel state messages are the wheels' own
-        # books; one power node per wheel, in the factory's order, so a
-        # reader can tie a watt back to a device without a second map.
+        # One node per wheel, in factory order.
         for index in range(len(bundle.rw.effector.rwOutMsgs)):
             load = ReactionWheelPower.ReactionWheelPower()
             load.ModelTag = f"{name}_rwp{index}"
             load.basePowerNeed = cfg.loads.wheel_base_w
-            # A motor's loss is a generator's loss: one number, both
-            # directions, so regen can never pay out more than spinning
-            # up cost. The module names its halves separately; keep them
-            # married here.
+            # One efficiency for both directions so regen never exceeds drive cost.
             load.elecToMechEfficiency = cfg.loads.wheel_efficiency
             load.mechToElecEfficiency = cfg.loads.wheel_efficiency
             load.rwStateInMsg.subscribeTo(bundle.rw.effector.rwOutMsgs[index])
@@ -134,7 +93,7 @@ def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
 
 
 def _build_battery(ctx: SimContext, bundle: SpacecraftBundle, nodes: list[Any]) -> None:
-    """Build the one storage node and hand it every node's books."""
+    """Build the battery and connect every power node to it."""
     cfg = bundle.config.power
     assert cfg is not None
     battery = simpleBattery.SimpleBattery()
@@ -163,13 +122,7 @@ def _build_monitor(ctx: SimContext, bundle: SpacecraftBundle, nodes: list[Any]) 
 
 
 def _unit(vector: list[float]) -> list[float]:
-    """Normalize a direction, the law the schema promised on ``nHat_B``.
-
-    The panel module multiplies by its normal without looking back, so a
-    vector of length 2 would silently double the watts; the schema
-    refuses the zero vector at load, so here there is always a direction
-    and only the magnitude is the build's to settle.
-    """
+    """Normalize a non-zero vector; the panel scales power by its normal's length."""
     norm = math.sqrt(sum(component * component for component in vector))
     return [component / norm for component in vector]
 

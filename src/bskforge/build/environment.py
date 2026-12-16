@@ -8,11 +8,8 @@
 
 """Environment build phase: magnetic field, atmosphere, eclipse models.
 
-Environment modules are shared across vehicles with an identical
-configuration: a Basilisk environment module can serve several spacecraft
-(one output message each via ``addSpacecraftToModel``). A vehicle-level
-``[spacecraft.environment]`` table is deep-merged over the global
-``[environment]`` section before resolution.
+Vehicles with identical configuration share one module. ``[spacecraft.environment]``
+is deep-merged over the global ``[environment]`` section.
 """
 
 from __future__ import annotations
@@ -63,15 +60,7 @@ def resolve_environment(
     global_env: EnvironmentSection | None,
     vehicle_env: EnvironmentSection | None,
 ) -> EnvironmentSection | None:
-    """Deep-merge a vehicle environment override over the global section.
-
-    Args:
-        global_env: Scenario-wide ``[environment]`` (may be ``None``).
-        vehicle_env: ``[spacecraft.environment]`` (may be ``None``).
-
-    Returns:
-        The resolved section, or ``None`` when nothing is configured.
-    """
+    """Deep-merge a vehicle environment over the global one; ``None`` if empty."""
     if global_env is None and vehicle_env is None:
         return None
     base = global_env.model_dump(mode="json", exclude_none=True) if global_env else {}
@@ -87,11 +76,7 @@ def resolve_environment(
 
 
 def build_environment(ctx: SimContext) -> None:
-    """Create shared environment modules and wire them to each vehicle.
-
-    After this phase ``ctx.env_msgs[(sc_name, kind)]`` carries the output
-    message each consumer (sensors, disturbances) subscribes to.
-    """
+    """Create shared environment modules and fill ``ctx.env_msgs[(sc, kind)]``."""
     _reject_unsupported(ctx)
     for bundle in ctx.bundles.values():
         env = resolve_environment(ctx.config.environment, bundle.config.environment)
@@ -215,14 +200,9 @@ def _sw_payload(value: float) -> Any:
 def ensure_eclipse_msg(
     ctx: SimContext, bundle: SpacecraftBundle, params: dict[str, Any] | None = None
 ) -> Any:
-    """Return this vehicle's shadow message, creating the shared module once.
+    """Return this vehicle's eclipse message, creating the shared module once.
 
-    A consumer that needs the planet's shadow without the scenario having
-    declared ``[environment.eclipse]`` (a power array earns nothing in the
-    dark and must be told when it is dark) calls this instead of building a
-    second shadow module: one place, one penumbra model, one set of books.
-    ``params`` apply only when this call is the module's birth; a declared
-    environment section wins, because its phase ran first.
+    ``params`` apply only when this call creates the module.
     """
     key = (bundle.config.name, ECLIPSE)
     existing = ctx.env_msgs.get(key)

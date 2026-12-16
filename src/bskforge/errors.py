@@ -20,16 +20,11 @@ class ConfigError(BskForgeError):
 
 
 class AuditError(ConfigError):
-    """A document used the escape surface under a profile that forbids it.
-
-    Its own type because the consumer that asked for ``profile="audited"`` is
-    the one party that can say what the refusal costs *in its own system*, and
-    it needs to catch this refusal without also swallowing typos in field names.
-    """
+    """A document used ``[custom]`` or ``params`` under ``profile="audited"``."""
 
 
 class UnsupportedError(BskForgeError):
-    """A configured feature is not yet covered by the current phase."""
+    """A configured feature is not supported."""
 
 
 class BuildError(BskForgeError):

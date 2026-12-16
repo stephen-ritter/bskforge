@@ -29,11 +29,8 @@ def load_scenario(path: str | Path, *, profile: str = STANDARD) -> ScenarioConfi
 
     Args:
         path: Filesystem path to a scenario TOML file.
-        profile: How much the document may express for itself. ``'standard'``
-            (the default) allows the schema's escape surface; ``'audited'``
-            refuses a document that wires hardware in by hand, because a
-            consumer of the result can only grade what the schema names - see
-            :mod:`bskforge.profiles`.
+        profile: ``'standard'`` allows ``[custom]`` and ``params``; ``'audited'``
+            refuses them. See :mod:`bskforge.profiles`.
 
     Returns:
         A validated :class:`ScenarioConfig`.
@@ -70,8 +67,7 @@ def validate_scenario(
     data = dict(data)
     data.pop("extends", None)
     if profile != STANDARD:
-        # Before the schema: the audit is about what the document *did*, and a
-        # pydantic error would bury it under field-by-field complaints.
+        # Audit before schema validation so field errors do not bury the refusal.
         audit_document(data, source=source, profile=profile)
     try:
         config = ScenarioConfig(**data)
@@ -83,12 +79,7 @@ def validate_scenario(
 
 
 def _require_profile(profile: str) -> None:
-    """Refuse a misspelled profile rather than quietly loading as 'standard'.
-
-    A consumer that asks for the audited profile and typos it would otherwise
-    get the permissive loader and a green run - the one failure mode a profile
-    system has to make impossible.
-    """
+    """Refuse an unknown profile rather than loading as 'standard'."""
     if profile not in PROFILES:
         raise ConfigError(
             f"unknown scenario profile {profile!r} (known profiles: "

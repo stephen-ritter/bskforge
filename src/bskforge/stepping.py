@@ -6,14 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Stepping for harnesses that drive the plant themselves.
+"""Single-step helpers for harnesses that drive the simulation themselves.
 
-Basilisk checks events only inside ``ExecuteSimulation()``. A harness that calls
-``TotalSim.SingleStepProcesses()`` -- a lockstep rig, an acceptance probe, a
-hardware-in-the-loop bridge -- never checks one, so every event the scenario
-declared stays silently inert. ``step_processes`` puts the check back on the
-scan, at the point ``ExecuteSimulation()`` makes it: verdicts at ``t`` act on
-the plant before the scan that leaves ``t``.
+Basilisk checks events only inside ``ExecuteSimulation()``; ``step_processes``
+checks them before each ``SingleStepProcesses()`` scan, at the same point.
 """
 
 from __future__ import annotations
@@ -24,10 +20,7 @@ from Basilisk.utilities import SimulationBaseClass
 def run_events(sim: SimulationBaseClass.SimBaseClass) -> None:
     """Check every active event once, at the current simulated time.
 
-    ``activeEvents()`` returns an immutable snapshot, so an action that changes
-    which events are active takes effect on the next call rather than re-opening
-    the one that ran -- the same at-most-once-per-cycle rule
-    ``ExecuteSimulation()`` enforces.
+    An action that changes which events are active takes effect on the next call.
     """
     now = sim.TotalSim.CurrentNanos
     for event in sim.activeEvents():

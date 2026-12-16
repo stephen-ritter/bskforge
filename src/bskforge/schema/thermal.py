@@ -6,35 +6,12 @@
 #
 #  See LICENSE for full terms.
 
-"""Thermal state and the thermometers that read it: ``[spacecraft.thermal]``.
+"""Thermal nodes and temperature gauges: ``[spacecraft.thermal]``.
 
-Two kinds of thing live here and the difference is the point. A *node* is
-plant: a body-mounted panel that heats under sunlight and radiates to deep
-space, or a reaction-wheel motor that warms as its own losses accumulate. A
-*gauge* is an instrument: it reads one node through the node's own message
-and reports a number that may be noisy, biased, stuck or spiking. A node
-without a gauge is a truth the operator never sees; a gauge without a node
-names something that does not exist and is refused.
-
-Omitted means no thermal modules at all — no node, no thermometer — so a
-scenario that never speaks of degrees keeps the graph, the cadence and the
-digests it had before thermal existed.
-
-Temperatures are Celsius because that is what Basilisk's thermal modules
-declare: the payload says ``[Celsius]``, the nodes say ``[C]``, and the gauge's
-bias, noise and stuck value say ``[C]``. The declared number is handed over
-unchanged; RF fields are kelvin, and every field name carries its scale.
-
-``sensorThermal`` radiates ``emissivity * sigma * area * T**4`` against the
-number it is given, so a node at 0 deg C radiates nothing: a node is a
-temperature state with a gauge on it, not a thermal balance. ``motorThermal``
-sheds heat through a resistance, where a Celsius degree and a kelvin are the
-same size.
-
-Sigmas are the stationary one-sigma of the reported error, the same convention
-the sensors use: with ``correlation_time_s`` the error remembers, without it
-the error is redrawn every call. Basilisk's own ``senNoiseStd`` is the per-call
-innovation, so the builder converts.
+A node is simulated thermal state (a panel or a wheel motor); a gauge is a
+thermometer reading one node with optional noise and faults. Temperatures are
+Celsius, as in Basilisk's thermal modules. Gauge sigmas are the stationary
+one-sigma of the reported error; the builder converts to ``senNoiseStd``.
 """
 
 from __future__ import annotations
@@ -49,20 +26,11 @@ GAUGE_FAULTS = ("nominal", "stuck_current", "stuck_value", "spiking")
 class ThermalNodeConfig(PassthroughModel):
     """A body-mounted thermal node: ``[[spacecraft.thermal.sensors]]``.
 
-    The node integrates absorbed sunlight and dissipated power against
-    radiated heat, so it warms in sun and cools in eclipse without anyone
-    writing a curve.
+    Integrates absorbed sunlight and dissipated power against radiated heat.
 
     Attributes:
-        name: Node name; the gauge's ``reads`` refers to it.
-        initial_temperature_C: Temperature at t=0.
-        mass_kg: Node mass.
-        specific_heat: Specific heat [J/(kg*K)].
-        area_m2: Radiating area.
-        emissivity: Infra-red emissivity, in [0, 1].
-        absorptivity: Solar absorptivity, in [0, 1].
-        normal_B: Surface normal in the body frame; sets what the sun sees.
-        dissipated_power_W: Internal heat source.
+        name: Node name; a gauge's ``reads`` refers to it.
+        normal_B: Surface normal in the body frame.
     """
 
     name: str
@@ -79,20 +47,12 @@ class ThermalNodeConfig(PassthroughModel):
 class MotorThermalConfig(PassthroughModel):
     """One wheel's motor heat: ``[[spacecraft.thermal.motors]]``.
 
-    The node heats on the wheel's rate times the torque it was *commanded*
-    (``u_current``), so it is warm only when the control law routes through a
-    wheel allocation stage. A law that drives the hub directly commands no
-    wheel, and the node reads ambient forever: correct for that vehicle, and a
-    gauge on it grades a tautology.
+    Heats from the wheel's commanded torque, so it stays at ambient unless the
+    control torque is allocated to the wheels.
 
     Attributes:
-        wheel: Label of the wheel whose state message drives this node; a
-            vehicle with no wheel of that name is refused.
-        ambient_temperature_C: Temperature the motor sheds heat toward.
-        ambient_thermal_resistance_C_per_W: Conduction path to ambient.
-        heat_capacity_J_per_C: Motor heat capacity.
-        efficiency: Motor efficiency; the losses are what heats it.
-        initial_temperature_C: Temperature at t=0.
+        wheel: Label of the wheel whose state message drives this node.
+        efficiency: Motor efficiency; the losses heat the motor.
     """
 
     wheel: str
@@ -116,19 +76,17 @@ class TemperatureGaugeConfig(PassthroughModel):
 
     Attributes:
         name: Gauge ModelTag suffix; unique within the vehicle.
-        reads: Name of the node this gauge is attached to.
+        reads: Name of the node this gauge reads.
         noise_sigma_C: Stationary one-sigma of the reported error [deg C].
-        correlation_time_s: How long the error remembers [s]; without it the
-            error is redrawn every call.
-        bias_C: Fixed offset added to every reading [deg C].
-        walk_limit_C: Clamp on the error magnitude [deg C]; unset means unbounded.
-        fault_state: ``nominal``, ``stuck_current`` (frozen at the reading
-            when the fault was raised), ``stuck_value`` or ``spiking``.
+        correlation_time_s: Error correlation time; without it the error is
+            redrawn every call.
+        walk_limit_C: Clamp on the error magnitude; unset means unbounded.
+        fault_state: ``nominal``, ``stuck_current``, ``stuck_value`` or
+            ``spiking``.
         stuck_value_C: Reported value under ``"stuck_value"``.
         spike_probability: Chance per call of a spike under ``"spiking"``.
-        spike_amount: Factor the reading is multiplied by under ``"spiking"``.
-        rng_seed: Error-process RNG seed; two gauges sharing a seed report
-            the same error realization.
+        spike_amount: Reading multiplier under ``"spiking"``.
+        rng_seed: Error-process RNG seed.
     """
 
     name: str
@@ -168,7 +126,7 @@ class TemperatureGaugeConfig(PassthroughModel):
 
 
 class ThermalSection(ScenarioModel):
-    """``[spacecraft.thermal]``: what gets hot and what reports it.
+    """``[spacecraft.thermal]``: thermal nodes and the gauges that read them.
 
     Attributes:
         sensors: Body-mounted thermal nodes.

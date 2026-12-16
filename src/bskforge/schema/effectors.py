@@ -98,17 +98,11 @@ class ThrusterDevice(PassthroughModel):
 class FuelTankConfig(ScenarioModel):
     """Optional propellant tank feeding the thruster set.
 
-    A declared tank is plant hardware with two jobs: it drains natively as
-    the set fires (Basilisk's ``FuelTank`` effector, coupled through
-    ``addThrusterSet``), and it makes the set's total authority finite.
-    Without a tank the set fires on constant mass forever, which is a fine
-    idealization until someone budgets a burn.
+    The tank drains as the set fires; without one the set never runs dry.
 
     Attributes:
-        fuel_mass: Propellant load at simulation start [kg].
-        radius_m: Tank radius for the constant-volume model [m]; the model
-            keeps the load centered in the tank, so only mass (not CoM
-            migration) enters the plant.
+        radius_m: Constant-volume tank radius; the load stays centered, so only
+            mass (not CoM migration) enters the dynamics.
         position_B: Tank center in the body frame [m].
     """
 
@@ -122,8 +116,7 @@ class ThrustersConfig(PassthroughModel):
 
     Attributes:
         thrusters: Individual thruster devices of this set.
-        fuel_tank: Optional propellant tank; omitted means the set never
-            runs dry (constant-mass idealization, unchanged behavior).
+        fuel_tank: Optional propellant tank; without one the set never runs dry.
     """
 
     type: Literal["thrusters"] = "thrusters"
@@ -157,8 +150,7 @@ class MtbBar(PassthroughModel):
 class MtbConfig(PassthroughModel):
     """Magnetic torque-bar set: ``type = "mtb"``.
 
-    Producing torque requires an ``[environment.magnetic_field]`` model:
-    the effector and its dipole chain read the local field vector.
+    Requires an ``[environment.magnetic_field]`` model.
 
     Attributes:
         bars: Individual torque-bar devices of this set.
@@ -179,8 +171,7 @@ class MtbConfig(PassthroughModel):
 class GravityGradientDisturbance(PassthroughModel):
     """Gravity-gradient torque: ``type = "gravityGradient"``.
 
-    Uses the central body's ``mu`` and the vehicle's mass properties
-    (hub inertia and CoM offset) automatically.
+    Uses the central body's ``mu`` and the vehicle's mass properties.
     """
 
     type: Literal["gravityGradient"] = "gravityGradient"
@@ -275,7 +266,7 @@ class SolarRadiationPressureDisturbance(PassthroughModel):
 
 
 class ExternalTorqueDisturbance(PassthroughModel):
-    """A push with no actuator behind it: ``type = "externalTorque"``.
+    """Constant external torque and force: ``type = "externalTorque"``.
 
     Attributes:
         name: Disturbance ModelTag; unique within the vehicle.
@@ -301,10 +292,8 @@ class ExternalTorqueDisturbance(PassthroughModel):
 class TorquePulseDisturbance(PassthroughModel):
     """Torque arriving in pulses: ``type = "torquePulse"``.
 
-    The amplitude holds for ``on_ticks`` intervals, then the same
-    amplitude reversed for ``on_ticks`` more, then rests for
-    ``off_ticks``: a cycle that hands the vehicle momentum and takes it
-    back, which is what a repeated deployment slap does.
+    Each cycle applies the amplitude for ``on_ticks``, its reverse for
+    ``on_ticks``, then rests for ``off_ticks``; the net momentum per cycle is zero.
 
     Attributes:
         name: Disturbance ModelTag; unique within the vehicle.

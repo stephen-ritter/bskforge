@@ -79,11 +79,7 @@ class GravityBody(PassthroughModel):
 
 
 class SunConfig(ScenarioModel):
-    """Sun source for sensors and SRP.
-
-    In the current phase the sun is a fixed inertial point relative to the
-    scenario origin; SPICE-driven ephemerides arrive in Phase 2.
-    """
+    """Fixed inertial sun position for sensors and SRP when SPICE is off."""
 
     position: Vec3 = [1.496e11, 0.0, 0.0]
 
@@ -92,14 +88,12 @@ class SpiceConfig(ScenarioModel):
     """SPICE ephemerides: ``[world.spice]``.
 
     Attributes:
-        enabled: Drive all non-central body ephemerides (and the sun
-            source) from SPICE kernels; requires ``[world].epoch``.
-        kernels: Basilisk ``DataFile.EphemerisData`` keys
-            (e.g. ``"de430"``, ``"naif0012"``); empty uses the standard
-            default kernel set.
-        zero_base: Body at the inertial origin; defaults to the central
-            body. Landmark cameras need ``"sun"`` (their sun line is
-            derived from the target's origin-relative position).
+        enabled: Drive non-central body and sun ephemerides from SPICE;
+            requires ``[world].epoch``.
+        kernels: Basilisk ``DataFile.EphemerisData`` keys (e.g. ``"de430"``);
+            empty uses the default kernel set.
+        zero_base: Body at the inertial origin; defaults to the central body.
+            Landmark cameras need ``"sun"``.
     """
 
     enabled: bool = False
@@ -111,14 +105,10 @@ class WorldSection(ScenarioModel):
     """``[world]``: gravitational environment shared by all vehicles.
 
     Attributes:
-        central_body: Name of the central gravitating body. A preset planet
-            that is auto-created when not listed in ``gravities``.
-        gravities: Full body list for multi-body scenarios.
+        central_body: Central body; created from presets if not in ``gravities``.
         epoch: SPICE time string, e.g. ``"2026-01-01 00:00:00.0 TDB"``;
-            required when SPICE is enabled, also feeds WMM epoch.
-        spice: SPICE configuration.
-        sun: Fixed sun position source for sun-based sensors; ignored
-            when SPICE is enabled and the sun is among ``gravities``.
+            required with SPICE and also sets the WMM epoch.
+        sun: Fixed sun position; ignored when SPICE provides the sun.
     """
 
     central_body: str = "earth"

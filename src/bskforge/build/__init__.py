@@ -38,23 +38,10 @@ class BuiltScenario:
 
 
 def build_scenario(config: ScenarioConfig) -> BuiltScenario:
-    """Assemble the complete Basilisk graph for one scenario document.
+    """Assemble the complete Basilisk graph for one scenario.
 
-    Phases, in order: custom tasks → world → spacecraft → environment →
-    disturbances → effectors → sensors → FSW → custom modules → custom
-    connections → formations → translations → comm links → ground stations →
-    station links
-    → downlinks → power → thermal → recorders → custom events → visualization →
-    cameras. A
-    station is built before any tie to it, so a site has one module in the
-    graph; power and thermal ride after every module they read (hub state,
-    wheels, the shadow) and before the recorders that sample them.
-
-    Args:
-        config: Validated scenario configuration.
-
-    Returns:
-        The built scenario wrapping a :class:`SimContext`.
+    Ground stations precede station links; power and thermal follow every
+    module they read and precede the recorders that sample them.
 
     Raises:
         UnsupportedError: A configured feature is scheduled for a later phase.

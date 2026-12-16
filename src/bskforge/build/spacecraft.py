@@ -23,19 +23,7 @@ from bskforge.schema.spacecraft import SpacecraftSection
 
 
 def build_vehicle(ctx: SimContext, sc_cfg: SpacecraftSection) -> SpacecraftBundle:
-    """Create one spacecraft rigid body and its initial-state configuration.
-
-    The vehicle is added to the dynamics task, connected to the shared
-    gravity bodies, and given an ``extForceTorque`` effector so later FSW
-    phases can inject commanded torque.
-
-    Args:
-        ctx: The simulation build context.
-        sc_cfg: Validated spacecraft configuration.
-
-    Returns:
-        The assembled per-vehicle bundle (registered in ``ctx``).
-    """
+    """Create one spacecraft hub with gravity, initial state and ``extForceTorque``."""
     sc = spacecraft.Spacecraft()
     sc.ModelTag = sc_cfg.name
 

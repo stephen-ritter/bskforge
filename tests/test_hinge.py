@@ -6,15 +6,9 @@
 #
 #  See LICENSE for full terms.
 
-"""Hinged structure: an appendage that stores and returns angular momentum.
+"""Hinged appendages: coupled dynamics that exchange angular momentum with the bus.
 
-A declared hinge is a real dynamic element: it is in the vehicle's mass
-properties, it swings with a period set by its own stiffness and inertia, and
-it trades momentum with the bus. A stiffened hinge settles at its reference
-angle; an undamped one keeps its swing.
-
-The recorder stream is the hinge angle and rate, so pointing error can be
-attributed to the structure instead of to the estimator.
+A damped hinge settles at its reference angle; an undamped one keeps swinging.
 """
 
 from __future__ import annotations
@@ -63,7 +57,7 @@ def panel(**fields) -> dict:
 
 
 def hinge_frame(vehicle: dict, name: str = "array") -> pd.DataFrame:
-    """The recorded hinge states of a flown document."""
+    """The recorded hinge states of a run."""
     result = ScenarioRunner(validate_scenario(vehicle)).run(duration=200.0)
     return result.frames[f"sc1.hinge_{name}"]
 
@@ -81,7 +75,7 @@ def peaks(frame: pd.DataFrame) -> np.ndarray:
 
 
 def flown(hinges: list[dict] | None, seconds: float, rate: list[float] | None = None):
-    """Fly a document for ``seconds`` and return its frames."""
+    """Run a document for ``seconds`` and return its frames."""
     return (
         ScenarioRunner(validate_scenario(document(hinges, rate=rate)))
         .run(duration=seconds)
@@ -131,8 +125,7 @@ class TestPanelDynamics:
     def test_an_undamped_panel_keeps_its_swing(self):
         frame = hinge_frame(document([panel()]))
         angle = frame["theta"].to_numpy()
-        # The hinge is initialized from the declaration, not from a zeroed
-        # message: its first sample is the declared angle.
+        # The first sample is the declared initial angle.
         assert angle[0] == pytest.approx(np.radians(INIT_ANGLE_DEG), rel=1e-9)
         maxima = peaks(frame)
         assert len(maxima) > 10, "the panel never oscillated"
@@ -148,7 +141,7 @@ class TestPanelDynamics:
         assert abs(frame["thetaDot"].to_numpy()[-1]) < 1e-3
 
     def test_a_swinging_panel_moves_the_bus(self):
-        """The panel is coupled, not decorative: the hub answers for it."""
+        """A swinging panel changes the hub's attitude motion."""
         tumbling = [0.02, 0.01, 0.005]
         rigid = flown(None, 120.0, rate=tumbling)
         flexed = flown([panel(angle_init_deg=8.0)], 120.0, rate=tumbling)
