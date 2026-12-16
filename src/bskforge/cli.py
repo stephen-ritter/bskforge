@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import traceback
 from pathlib import Path
 
 from bskforge import __version__
@@ -33,12 +34,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.handler(args)
-    except BskForgeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (BskForgeError, OSError) as exc:
+        _report(exc, str(exc), args.debug)
         return 1
-    except Exception as exc:  # Basilisk/runtime failures
-        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:
+        hint = "" if args.debug else " (rerun with --debug for the full traceback)"
+        _report(exc, f"{type(exc).__name__}: {exc}{hint}", args.debug)
         return 2
+
+
+def _report(exc: BaseException, message: str, debug: bool) -> None:
+    """Print ``message`` to stderr, preceded by the traceback under ``--debug``."""
+    if debug:
+        traceback.print_exception(exc)
+    print(f"error: {message}", file=sys.stderr)
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -202,6 +211,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--version", action="version", version=f"bskforge {__version__}"
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="print the full traceback when a command fails",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

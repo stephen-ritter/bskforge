@@ -8,8 +8,8 @@
 
 """Monte Carlo campaigns: dispersions from TOML via MonteCarlo.Controller.
 
-The controller runs each case in a worker, so its hooks are picklable
-module-level functions that read the scenario from :data:`_SCENARIO`.
+The controller pickles its hooks into worker processes, so the creation hook
+is a :class:`_SimulationFactory` instance that carries its own scenario.
 """
 
 from __future__ import annotations
@@ -35,8 +35,6 @@ from bskforge.errors import BuildError
 from bskforge.schema.monte_carlo import MonteCarloSection
 from bskforge.schema.root import ScenarioConfig
 
-_SCENARIO: ScenarioConfig | None = None
-
 
 @dataclass
 class MonteCarloResult:
@@ -56,19 +54,22 @@ class MonteCarloResult:
     runs: int = 0
 
 
-def _create_simulation() -> SimulationBaseClass.SimBaseClass:
-    """Build one nominal scenario instance (MonteCarlo creation hook)."""
-    if _SCENARIO is None:  # pragma: no cover - worker guard
-        raise BuildError("monte carlo scenario was not initialized")
-    built = build_scenario(_SCENARIO)
-    ctx = built.context
-    sim = ctx.sim
-    sim.ConfigureStopTime(macros.sec2nano(_SCENARIO.simulation.duration))
-    #: retention hooks resolve message logs through ``msgRecList``
-    sim.msgRecList = {}  # ty: ignore
-    sim.bskforge_bundles = ctx.bundles  # ty: ignore
-    sim.bskforge_mu = ctx.central_mu  # ty: ignore
-    return sim
+class _SimulationFactory:
+    """Picklable creation hook that builds one nominal instance of a scenario."""
+
+    def __init__(self, config: ScenarioConfig) -> None:
+        self.config = config
+
+    def __call__(self) -> SimulationBaseClass.SimBaseClass:
+        built = build_scenario(self.config)
+        ctx = built.context
+        sim = ctx.sim
+        sim.ConfigureStopTime(macros.sec2nano(self.config.simulation.duration))
+        #: retention hooks resolve message logs through ``msgRecList``
+        sim.msgRecList = {}  # ty: ignore
+        sim.bskforge_bundles = ctx.bundles  # ty: ignore
+        sim.bskforge_mu = ctx.central_mu  # ty: ignore
+        return sim
 
 
 def _execute_simulation(sim: SimulationBaseClass.SimBaseClass) -> None:
@@ -221,7 +222,6 @@ def run_monte_carlo(
     Returns:
         A :class:`MonteCarloResult` with the per-run summary frame.
     """
-    global _SCENARIO
     if config.monte_carlo is None:
         raise BuildError("scenario has no [monte_carlo] section")
     section = config.monte_carlo
@@ -241,9 +241,8 @@ def run_monte_carlo(
     elements = _nominal_elements(nominal.context.sim, mu)
     del nominal
 
-    _SCENARIO = config
     controller = Controller()
-    controller.setSimulationFunction(_create_simulation)
+    controller.setSimulationFunction(_SimulationFactory(config))
     controller.setExecutionFunction(_execute_simulation)
     controller.setExecutionCount(n_runs)
     controller.setThreadCount(section.threads)

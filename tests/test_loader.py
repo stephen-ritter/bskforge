@@ -44,6 +44,20 @@ class TestValidation:
         with pytest.raises(ConfigError, match="simulation"):
             validate_scenario(data)
 
+    def test_unknown_key_in_sensor_entry_suggests_sensor_field(self):
+        data = minimal_scenario()
+        data["spacecraft"][0]["sensors"] = [
+            {"type": "starTracker", "name": "st", "white_nosie": 1e-5}
+        ]
+        with pytest.raises(ConfigError, match="did you mean 'white_noise'"):
+            validate_scenario(data)
+
+    def test_unknown_key_in_effector_entry_suggests_effector_field(self):
+        data = minimal_scenario()
+        data["spacecraft"][0]["effectors"] = [{"type": "reactionWheels", "wheel": []}]
+        with pytest.raises(ConfigError, match="did you mean 'wheels'"):
+            validate_scenario(data)
+
     def test_inertia_table_normalizes_to_flat(self):
         data = minimal_scenario()
         data["spacecraft"][0]["hub"] = {
@@ -288,6 +302,39 @@ class TestValidateCli:
         assert "# `bskforge` scenario format reference" in out.read_text()
         assert main(["reference", "--toml"]) == 0
         assert "bskforge scenario template" in capsys.readouterr().out
+
+
+class TestCliErrors:
+    def test_library_error_prints_one_line(self, tmp_path, capsys):
+        from bskforge.cli import main
+
+        assert main(["validate", str(tmp_path / "missing.toml")]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith("error: scenario file not found"), err
+        assert "Traceback" not in err
+
+    def test_debug_prints_the_traceback(self, tmp_path, capsys):
+        from bskforge.cli import main
+
+        assert main(["--debug", "validate", str(tmp_path / "missing.toml")]) == 1
+        err = capsys.readouterr().err
+        assert "Traceback" in err, err
+        assert "error: scenario file not found" in err
+
+    def test_unexpected_error_points_at_debug(self, tmp_path, monkeypatch, capsys):
+        import bskforge.loader
+        from bskforge.cli import main
+
+        def explode(*_args, **_kwargs):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(bskforge.loader, "load_scenario", explode)
+        assert main(["validate", str(tmp_path / "any.toml")]) == 2
+        err = capsys.readouterr().err
+        assert "error: RuntimeError: boom" in err, err
+        assert "--debug" in err
+        assert main(["--debug", "validate", str(tmp_path / "any.toml")]) == 2
+        assert "Traceback" in capsys.readouterr().err
 
 
 class TestAntennaNaming:

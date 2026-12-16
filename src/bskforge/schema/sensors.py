@@ -53,7 +53,7 @@ class CoarseSunSensorConfig(PassthroughModel):
 
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> CoarseSunSensorConfig:
-        if self.correlation_time_s is not None and not self.noise_sigma:
+        if self.correlation_time_s is not None and self.noise_sigma is None:
             raise ValueError("correlation_time_s needs noise_sigma")
         return self
 
@@ -83,7 +83,7 @@ class StarTrackerConfig(PassthroughModel):
 
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> StarTrackerConfig:
-        if self.correlation_time_s is not None and not self.white_noise:
+        if self.correlation_time_s is not None and self.white_noise is None:
             raise ValueError("correlation_time_s needs white_noise")
         return self
 
@@ -120,10 +120,10 @@ class ImuSensorConfig(PassthroughModel):
     gyro_walk: Vec3 | None = Field(None, description="Gyro random walk")
     accel_walk: Vec3 | None = Field(None, description="Accel random walk")
     gyro_noise_sigma: float | None = Field(
-        None, gt=0, description="Stationary gyro error sigma [rad/s]"
+        None, ge=0, description="Stationary gyro error sigma [rad/s]"
     )
     accel_noise_sigma: float | None = Field(
-        None, gt=0, description="Stationary accel error sigma [m/s^2]"
+        None, ge=0, description="Stationary accel error sigma [m/s^2]"
     )
     gyro_correlation_time_s: float | None = Field(
         None, gt=0, description="Gyro correlation time [s]"
@@ -194,7 +194,7 @@ class MagnetometerConfig(PassthroughModel):
 
     @model_validator(mode="after")
     def _correlation_needs_sigma(self) -> MagnetometerConfig:
-        if self.correlation_time_s is not None and not self.noise_sigma:
+        if self.correlation_time_s is not None and self.noise_sigma is None:
             raise ValueError("correlation_time_s needs noise_sigma")
         return self
 

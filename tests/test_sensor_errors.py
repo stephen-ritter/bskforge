@@ -392,3 +392,21 @@ class TestCoarseSunSensorErrorModel:
     def test_correlation_without_a_sigma_is_refused(self):
         with pytest.raises(ConfigError, match="noise_sigma"):
             validate_scenario(css_cluster(correlation_time_s=300.0))
+
+
+@pytest.mark.parametrize(
+    ("sensor", "sigma_key", "tau_key"),
+    [
+        ({"type": "coarseSunSensor"}, "noise_sigma", "correlation_time_s"),
+        ({"type": "starTracker"}, "white_noise", "correlation_time_s"),
+        ({"type": "magnetometer"}, "noise_sigma", "correlation_time_s"),
+        ({"type": "imuSensor"}, "gyro_noise_sigma", "gyro_correlation_time_s"),
+        ({"type": "imuSensor"}, "accel_noise_sigma", "accel_correlation_time_s"),
+    ],
+)
+def test_zero_sigma_with_a_correlation_time_is_accepted(sensor, sigma_key, tau_key):
+    entry = {**sensor, sigma_key: 0.0, tau_key: 60.0}
+    config = validate_scenario({"spacecraft": [{"name": "sc1", "sensors": [entry]}]})
+    loaded = getattr(config.spacecraft[0].sensors[0], sigma_key)
+    assert loaded == 0.0, f"{sigma_key} was {loaded}"
+    assert getattr(config.spacecraft[0].sensors[0], tau_key) == 60.0

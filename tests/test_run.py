@@ -1773,6 +1773,28 @@ class TestMonteCarlo:
             result_b.summary["sc1.a"].to_numpy(),
         )
 
+    def test_creation_hook_carries_its_own_scenario(self, tmp_path):
+        import pickle
+
+        from bskforge.montecarlo import _SimulationFactory
+
+        first = self._campaign_config(tmp_path)
+        second = self._campaign_config(tmp_path, runs=2)
+        second["simulation"]["duration"] = 30.0
+        hook = _SimulationFactory(validate_scenario(first))
+        run_monte_carlo(validate_scenario(second))
+        restored = pickle.loads(pickle.dumps(hook))
+        for factory in (hook, restored):
+            stop = factory().StopTime
+            assert stop == 60_000_000_000, f"stop time {stop} is not the 60 s scenario"
+
+    def test_parallel_campaign_runs_in_worker_processes(self, tmp_path):
+        document = self._campaign_config(tmp_path, runs=2)
+        document["monte_carlo"]["threads"] = 2
+        result = run_monte_carlo(validate_scenario(document))
+        assert result.failures == [], f"failed cases: {result.failures}"
+        assert len(result.summary) == 2
+
     def test_monte_carlo_rejects_unknown_spacecraft(self):
         with pytest.raises(ConfigError, match="not a"):
             validate_scenario(

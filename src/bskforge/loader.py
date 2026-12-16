@@ -196,47 +196,62 @@ def _known_keys_at(
     Discriminated unions are resolved by reading the ``type`` value in the
     raw document ``data`` at that position.
     """
-    current_model: type[BaseModel] = model
+    annotation: Any = model
     node: Any = data
     for part in loc:
         if isinstance(part, int):
-            if isinstance(node, list) and part < len(node):
-                node = node[part]
+            annotation = _list_item(annotation)
+            node = node[part] if isinstance(node, list) and part < len(node) else None
             continue
-        fields = current_model.model_fields
-        if part not in fields:
+        current = _resolve_model(annotation, node)
+        if current is None:
             return []
-        annotation = fields[part].annotation
-        if isinstance(node, dict) and part in node:
-            node = node[part]
-        current_model = _descend(annotation, node)
-    return list(current_model.model_fields)
+        if part in current.model_fields:
+            annotation = current.model_fields[part].annotation
+            node = node.get(part) if isinstance(node, dict) else None
+        elif isinstance(node, dict) and node.get("type") == part:
+            # Pydantic inserts the discriminator tag into the error location.
+            annotation = current
+        else:
+            return []
+    current = _resolve_model(annotation, node)
+    return list(current.model_fields) if current is not None else []
 
 
-def _descend(annotation: Any, node: Any) -> type[BaseModel]:
-    """Reduce a field annotation to the concrete model for the given data."""
-    origin = typing.get_origin(annotation)
-    if origin is list:
-        (inner,) = typing.get_args(annotation)
-        return _descend(inner, node)
-    args = typing.get_args(annotation)
-    if args:  # Union / discriminated union
-        if isinstance(node, dict) and "type" in node:
-            for arg in args:
-                model = (
-                    arg
-                    if isinstance(arg, type) and issubclass(arg, BaseModel)
-                    else None
-                )
-                disc = model.model_fields.get("type") if model else None
-                if disc is not None:
-                    default = disc.default
-                    if default == node["type"]:
-                        return arg
-        for arg in args:
-            if isinstance(arg, type) and issubclass(arg, BaseModel):
-                return arg
-        return ScenarioConfig
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+def _unwrap(annotation: Any) -> Any:
+    """Strip ``Annotated`` metadata from a type."""
+    while typing.get_origin(annotation) is typing.Annotated:
+        annotation = typing.get_args(annotation)[0]
+    return annotation
+
+
+def _is_model(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, BaseModel)
+
+
+def _list_item(annotation: Any) -> Any:
+    """Return the element type of a (possibly optional) list annotation."""
+    annotation = _unwrap(annotation)
+    for candidate in (annotation, *typing.get_args(annotation)):
+        candidate = _unwrap(candidate)
+        if typing.get_origin(candidate) is list:
+            return typing.get_args(candidate)[0]
+    return None
+
+
+def _resolve_model(annotation: Any, node: Any) -> type[BaseModel] | None:
+    """Reduce an annotation to the concrete model for the given data."""
+    annotation = _unwrap(annotation)
+    if _is_model(annotation):
         return annotation
-    return ScenarioConfig
+    models = [
+        arg for arg in map(_unwrap, typing.get_args(annotation)) if _is_model(arg)
+    ]
+    if len(models) == 1:
+        return models[0]
+    if isinstance(node, dict) and "type" in node:
+        for candidate in models:
+            tag = candidate.model_fields.get("type")
+            if tag is not None and tag.default == node["type"]:
+                return candidate
+    return None
