@@ -645,7 +645,11 @@ def _build_guidance(
         # message rather than the zero payload Basilisk refuses.
         ref = locationPointing.locationPointing()
         ref.ModelTag = f"{name}_vehiclePoint"
-        ref.pHat_B = list(guid.point_axis_B)
+        # Fed by scTargetInMsg the module aligns pHat_B with own position minus
+        # target position, so the named axis is written negated: point_axis_B is
+        # the body axis that carries the sightline, as documented. (The ground
+        # site arrives on locationInMsg and needs no negation.)
+        ref.pHat_B = [-float(v) for v in guid.point_axis_B]
         ref.cHat_B = list(guid.scan_axis_B)
         ref.scAttInMsg.subscribeTo(nav_msg)
         ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))

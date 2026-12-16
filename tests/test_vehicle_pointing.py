@@ -98,9 +98,7 @@ def _mutual() -> dict:
 def _bore_deg(state: pd.Series, boresight_B: list[float], sight: np.ndarray) -> float:
     """Angle between a body axis and ``sight`` (inertial), in degrees."""
     sigma = [state[f"sigma_BN[{i}]"] for i in range(3)]
-    bore = rbk.MRP2C(np.array(sigma, dtype=float)).T @ np.array(
-        boresight_B, dtype=float
-    )
+    bore = rbk.MRP2C(np.array(sigma, dtype=float)) @ np.array(boresight_B, dtype=float)
     vector = np.asarray(sight, dtype=float)
     cosine = float(bore @ vector / (np.linalg.norm(bore) * np.linalg.norm(vector)))
     return float(math.degrees(math.acos(min(1.0, max(-1.0, cosine)))))
