@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
-from bskforge.schema.base import ScenarioModel
+from bskforge.schema.base import ScenarioModel, duplicates
 
 
 class FormationConfig(ScenarioModel):
@@ -36,8 +36,7 @@ class FormationConfig(ScenarioModel):
 
     @model_validator(mode="after")
     def _members_unique(self) -> FormationConfig:
-        if len(self.members) != len(set(self.members)):
-            dupes = sorted({m for m in self.members if self.members.count(m) > 1})
+        if dupes := duplicates(self.members):
             raise ValueError(f"formation {self.name!r}: duplicate members {dupes}")
         if self.relative_to is not None and self.relative_to not in self.members:
             raise ValueError(

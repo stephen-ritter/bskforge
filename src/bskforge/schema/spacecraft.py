@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import Field, field_validator, model_validator
 
 from bskforge.schema.attitude import AttitudeConfig
-from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3
+from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.effectors import (
     DisturbanceConfig,
@@ -135,15 +135,13 @@ class SpacecraftSection(ScenarioModel):
                 getattr(item, "name", None) or getattr(item, "type", "")
                 for item in group
             ]
-            dupes = {n for n in names if names.count(n) > 1}
-            if dupes:
+            if dupes := duplicates(names):
                 raise ValueError(
                     f"duplicate component names in spacecraft "
-                    f"{self.name!r}: {', '.join(sorted(dupes))}"
+                    f"{self.name!r}: {', '.join(dupes)}"
                 )
         css_names = {s.name for s in self.sensors if s.type == "coarseSunSensor"}
-        cluster_names = [c.name for c in self.css_constellations]
-        if len(cluster_names) != len(set(cluster_names)):
+        if duplicates(c.name for c in self.css_constellations):
             raise ValueError(
                 f"duplicate css_constellations names in spacecraft {self.name!r}"
             )

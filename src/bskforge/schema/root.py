@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pydantic import Field, PrivateAttr, model_validator
 
-from bskforge.schema.base import ScenarioModel
+from bskforge.schema.base import ScenarioModel, duplicates
 from bskforge.schema.comm import (
     ANTENNA_NAME_LIMIT,
     CommLinkConfig,
@@ -72,89 +72,100 @@ class ScenarioConfig(ScenarioModel):
 
     @model_validator(mode="after")
     def _cross_check(self) -> ScenarioConfig:
-        if not self.world.spice.enabled:
-            riders = [body.name for body in self.world.gravities if not body.central]
-            if riders:
-                raise ValueError(
-                    f"world.gravities {riders}: a non-central body is placed by "
-                    "SPICE ephemerides; without [world.spice] its position is "
-                    "NaN. Enable [world.spice] or remove the body ([world.sun] "
-                    "gives a fixed sun vector without SPICE)."
-                )
         names = [sc.name for sc in self.spacecraft]
-        if len(names) != len(set(names)):
-            dupes = sorted({n for n in names if names.count(n) > 1})
-            raise ValueError(f"duplicate spacecraft names: {', '.join(dupes)}")
+        self._check_spice_bodies()
+        _refuse_duplicates("spacecraft names", names)
         for sc in self.spacecraft:
-            if sc.fsw is not None and sc.fsw.allocation is not None:
-                effector_type = {
-                    "rwMotorTorque": "reactionWheels",
-                    "thrusterTorque": "thrusters",
-                    "dipoleMapping": "mtb",
-                }[sc.fsw.allocation.type]
-                if not sc.has_effector(effector_type):
-                    raise ValueError(
-                        f"spacecraft {sc.name!r} declares an fsw allocation "
-                        f"but has no {effector_type} effector to allocate to"
-                    )
-            if sc.fsw is not None and sc.fsw.momentum_management is not None:
-                kind = sc.fsw.momentum_management.type
-                needed = (
-                    ("reactionWheels", "thrusters")
-                    if kind == "thrMomentumDumping"
-                    else ("reactionWheels", "mtb")
-                )
-                if not all(sc.has_effector(name) for name in needed):
-                    raise ValueError(
-                        f"spacecraft {sc.name!r}: {kind} requires "
-                        f"{' and '.join(needed)} effectors"
-                    )
-            if sc.fsw is not None and sc.fsw.guidance is not None:
-                guid = sc.fsw.guidance
-                if guid.type == "vehiclePoint":
-                    if guid.target == sc.name:
-                        raise ValueError(
-                            f"spacecraft {sc.name!r}: vehiclePoint target is itself"
-                        )
-                    if guid.target not in names:
-                        raise ValueError(
-                            f"spacecraft {sc.name!r}: vehiclePoint target "
-                            f"{guid.target!r} is not a [[spacecraft]] name"
-                        )
-                    if sc.fsw.control is None:
-                        raise ValueError(
-                            f"spacecraft {sc.name!r}: vehiclePoint needs a "
-                            "controller to track it; declare [spacecraft.fsw.control]"
-                        )
-                needs_spice = guid.type == "celestialTwoBodyPoint" or (
-                    guid.type == "locationPointing" and guid.target_latlon is not None
-                )
-                if needs_spice and not self.world.spice.enabled:
-                    raise ValueError(
-                        f"spacecraft {sc.name!r}: guidance "
-                        f"{guid.type!r} needs SPICE ephemerides; add a "
-                        "[world.spice] section"
-                    )
-            fsw = sc.fsw
-            if fsw is not None and fsw.translation is not None:
-                self._check_hold(sc, fsw, fsw.translation, names)
-        formation_names = [form.name for form in self.formations]
-        if len(formation_names) != len(set(formation_names)):
-            dupes = sorted({n for n in formation_names if formation_names.count(n) > 1})
-            raise ValueError(f"duplicate formation names: {', '.join(dupes)}")
-        station_names = [station.name for station in self.ground_station]
-        if len(station_names) != len(set(station_names)):
-            dupes = sorted({n for n in station_names if station_names.count(n) > 1})
-            raise ValueError(f"duplicate ground station names: {', '.join(dupes)}")
-        station_by_name = {station.name: station for station in self.ground_station}
-        for sc in self.spacecraft:
-            unknown = [s for s in sc.ground_stations if s not in station_names]
-            if unknown:
+            self._check_fsw(sc, names)
+        self._check_formations(names)
+        self._check_ground_stations()
+        self._check_comm_links(names)
+        self._check_monte_carlo(names)
+        self._check_stores(names)
+        self._check_downlinks(names)
+        self._check_cameras(names)
+        return self
+
+    def _check_spice_bodies(self) -> None:
+        """Refuse non-central gravity bodies when SPICE cannot place them."""
+        if self.world.spice.enabled:
+            return
+        riders = [body.name for body in self.world.gravities if not body.central]
+        if riders:
+            raise ValueError(
+                f"world.gravities {riders}: a non-central body is placed by "
+                "SPICE ephemerides; without [world.spice] its position is "
+                "NaN. Enable [world.spice] or remove the body ([world.sun] "
+                "gives a fixed sun vector without SPICE)."
+            )
+
+    def _check_fsw(self, sc: SpacecraftSection, names: list[str]) -> None:
+        """Check one vehicle's FSW against its effectors and the scenario."""
+        fsw = sc.fsw
+        if fsw is None:
+            return
+        if fsw.allocation is not None:
+            effector_type = {
+                "rwMotorTorque": "reactionWheels",
+                "thrusterTorque": "thrusters",
+                "dipoleMapping": "mtb",
+            }[fsw.allocation.type]
+            if not sc.has_effector(effector_type):
                 raise ValueError(
-                    f"spacecraft {sc.name!r}: ground_stations {unknown} are "
-                    "not [[ground_station]] names"
+                    f"spacecraft {sc.name!r} declares an fsw allocation "
+                    f"but has no {effector_type} effector to allocate to"
                 )
-            self._check_station_links(sc, station_by_name)
+        if fsw.momentum_management is not None:
+            kind = fsw.momentum_management.type
+            needed = (
+                ("reactionWheels", "thrusters")
+                if kind == "thrMomentumDumping"
+                else ("reactionWheels", "mtb")
+            )
+            if not all(sc.has_effector(name) for name in needed):
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: {kind} requires "
+                    f"{' and '.join(needed)} effectors"
+                )
+        if fsw.guidance is not None:
+            self._check_guidance(sc, fsw, names)
+        if fsw.translation is not None:
+            self._check_hold(sc, fsw, fsw.translation, names)
+
+    def _check_guidance(
+        self, sc: SpacecraftSection, fsw: FswSection, names: list[str]
+    ) -> None:
+        """Check a guidance mode's target and ephemeris needs."""
+        guid = fsw.guidance
+        if guid is None:
+            return
+        if guid.type == "vehiclePoint":
+            if guid.target == sc.name:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: vehiclePoint target is itself"
+                )
+            if guid.target not in names:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: vehiclePoint target "
+                    f"{guid.target!r} is not a [[spacecraft]] name"
+                )
+            if fsw.control is None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: vehiclePoint needs a "
+                    "controller to track it; declare [spacecraft.fsw.control]"
+                )
+        needs_spice = guid.type == "celestialTwoBodyPoint" or (
+            guid.type == "locationPointing" and guid.target_latlon is not None
+        )
+        if needs_spice and not self.world.spice.enabled:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: guidance "
+                f"{guid.type!r} needs SPICE ephemerides; add a "
+                "[world.spice] section"
+            )
+
+    def _check_formations(self, names: list[str]) -> None:
+        _refuse_duplicates("formation names", [form.name for form in self.formations])
         for form in self.formations:
             missing = [m for m in form.members if m not in names]
             if missing:
@@ -162,14 +173,27 @@ class ScenarioConfig(ScenarioModel):
                     f"formation {form.name!r}: members {missing} are not "
                     "[[spacecraft]] names"
                 )
+
+    def _check_ground_stations(self) -> None:
+        station_by_name = {station.name: station for station in self.ground_station}
+        _refuse_duplicates(
+            "ground station names", [station.name for station in self.ground_station]
+        )
+        for sc in self.spacecraft:
+            unknown = [s for s in sc.ground_stations if s not in station_by_name]
+            if unknown:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: ground_stations {unknown} are "
+                    "not [[ground_station]] names"
+                )
+            self._check_station_links(sc, station_by_name)
+
+    def _check_comm_links(self, names: list[str]) -> None:
         # Parsing rejects the removed "downlink" type, so every link is a crosslink.
         crosslinks = [
             link for link in self.comm_links if isinstance(link, CrosslinkConfig)
         ]
-        link_names = [link.name for link in crosslinks]
-        if len(link_names) != len(set(link_names)):
-            dupes = sorted({n for n in link_names if link_names.count(n) > 1})
-            raise ValueError(f"duplicate comm link names: {', '.join(dupes)}")
+        _refuse_duplicates("comm link names", [link.name for link in crosslinks])
         for link in crosslinks:
             if link.transmitter not in names:
                 raise ValueError(
@@ -194,23 +218,23 @@ class ScenarioConfig(ScenarioModel):
                     f"SimpleAntenna requires fewer than {ANTENNA_NAME_LIMIT}. "
                     "Shorten the link name"
                 )
-        if self.monte_carlo is not None:
-            for disp in self.monte_carlo.dispersions:
-                if disp.spacecraft not in names:
-                    raise ValueError(
-                        f"monte_carlo dispersion on {disp.spacecraft!r}: "
-                        "not a [[spacecraft]] name"
-                    )
-        store_keys = [(store.parent, store.payload) for store in self.store]
-        if len(store_keys) != len(set(store_keys)):
-            dupes = sorted(
-                f"{parent}/{payload}"
-                for parent, payload in set(store_keys)
-                if store_keys.count((parent, payload)) > 1
-            )
+
+    def _check_monte_carlo(self, names: list[str]) -> None:
+        if self.monte_carlo is None:
+            return
+        for disp in self.monte_carlo.dispersions:
+            if disp.spacecraft not in names:
+                raise ValueError(
+                    f"monte_carlo dispersion on {disp.spacecraft!r}: "
+                    "not a [[spacecraft]] name"
+                )
+
+    def _check_stores(self, names: list[str]) -> None:
+        dupes = duplicates((store.parent, store.payload) for store in self.store)
+        if dupes:
             raise ValueError(
                 "duplicate [[store]] rows (one per vehicle and payload): "
-                + ", ".join(dupes)
+                + ", ".join(f"{parent}/{payload}" for parent, payload in dupes)
             )
         for store in self.store:
             if store.parent not in names:
@@ -218,15 +242,14 @@ class ScenarioConfig(ScenarioModel):
                     f"store {store.payload!r}: parent {store.parent!r} "
                     "is not a [[spacecraft]] name"
                 )
+
+    def _check_downlinks(self, names: list[str]) -> None:
+        _refuse_duplicates(
+            "[[downlinks]] names", [downlink.name for downlink in self.downlinks]
+        )
         station_links = {
             (link.station, sc.name) for sc in self.spacecraft for link in sc.link
         }
-        downlink_names = [downlink.name for downlink in self.downlinks]
-        if len(downlink_names) != len(set(downlink_names)):
-            dupes = {n for n in downlink_names if downlink_names.count(n) > 1}
-            raise ValueError(
-                "duplicate [[downlinks]] names: " + ", ".join(sorted(dupes))
-            )
         for downlink in self.downlinks:
             if downlink.parent not in names:
                 raise ValueError(
@@ -238,40 +261,41 @@ class ScenarioConfig(ScenarioModel):
                     f"downlink {downlink.name!r}: {downlink.parent!r} has no "
                     f"[[spacecraft.link]] to station {downlink.station!r}"
                 )
+
+    def _check_cameras(self, names: list[str]) -> None:
+        if not self.camera:
+            return
+        if not self.visualization.enabled:
+            raise ValueError(
+                "[[camera]] frames come from the renderer; add a "
+                "[visualization] section with enabled = true"
+            )
+        if duplicates(cam.camera_id for cam in self.camera):
+            raise ValueError("camera_id must be unique across [[camera]] entries")
         store_parents = {store.parent for store in self.store}
-        if self.camera:
-            if not self.visualization.enabled:
+        for cam in self.camera:
+            if cam.parent not in names:
                 raise ValueError(
-                    "[[camera]] frames come from the renderer; add a "
-                    "[visualization] section with enabled = true"
+                    f"camera {cam.camera_id}: parent {cam.parent!r} "
+                    "is not a [[spacecraft]] name"
                 )
-            cam_ids = [cam.camera_id for cam in self.camera]
-            if len(cam_ids) != len(set(cam_ids)):
-                raise ValueError("camera_id must be unique across [[camera]] entries")
-            for cam in self.camera:
-                if cam.parent not in names:
-                    raise ValueError(
-                        f"camera {cam.camera_id}: parent {cam.parent!r} "
-                        "is not a [[spacecraft]] name"
-                    )
-                if cam.record_mode == "snap" and cam.record_rate:
-                    raise ValueError(
-                        f"camera {cam.camera_id}: record_mode = 'snap' stores only "
-                        "triggered captures; record_rate must be 0, got "
-                        f"{cam.record_rate}"
-                    )
-                stores_frames = cam.record_rate > 0 or cam.record_mode == "snap"
-                if cam.downlink and not stores_frames:
-                    raise ValueError(
-                        f"camera {cam.camera_id}: downlink = true but the camera "
-                        "stores no frames (record_rate = 0, cadence mode)"
-                    )
-                if stores_frames and cam.parent not in store_parents:
-                    raise ValueError(
-                        f"camera {cam.camera_id}: stored frames need a recorder; "
-                        f"add a [[store]] row with parent = {cam.parent!r}"
-                    )
-        return self
+            if cam.record_mode == "snap" and cam.record_rate:
+                raise ValueError(
+                    f"camera {cam.camera_id}: record_mode = 'snap' stores only "
+                    "triggered captures; record_rate must be 0, got "
+                    f"{cam.record_rate}"
+                )
+            stores_frames = cam.record_rate > 0 or cam.record_mode == "snap"
+            if cam.downlink and not stores_frames:
+                raise ValueError(
+                    f"camera {cam.camera_id}: downlink = true but the camera "
+                    "stores no frames (record_rate = 0, cadence mode)"
+                )
+            if stores_frames and cam.parent not in store_parents:
+                raise ValueError(
+                    f"camera {cam.camera_id}: stored frames need a recorder; "
+                    f"add a [[store]] row with parent = {cam.parent!r}"
+                )
 
     def _check_hold(
         self,
@@ -415,3 +439,9 @@ class ScenarioConfig(ScenarioModel):
         if not self.spacecraft:
             raise ValueError("scenario defines no [[spacecraft]]")
         return self.spacecraft[0]
+
+
+def _refuse_duplicates(label: str, values: list[str]) -> None:
+    """Raise if any of ``values`` repeats, naming the repeats under ``label``."""
+    if dupes := duplicates(values):
+        raise ValueError(f"duplicate {label}: {', '.join(dupes)}")

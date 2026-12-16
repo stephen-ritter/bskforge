@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
-from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3
+from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 
 GAUGE_FAULTS = ("nominal", "stuck_current", "stuck_value", "spiking")
 
@@ -148,9 +148,8 @@ class ThermalSection(ScenarioModel):
                     f"which is not on this spacecraft; declared nodes: "
                     f"{sorted(nodes)}"
                 )
-        dupes = {n for n in nodes if nodes.count(n) > 1}
-        if dupes:
-            raise ValueError(f"duplicate thermal node names: {sorted(dupes)}")
+        if dupes := duplicates(nodes):
+            raise ValueError(f"duplicate thermal node names: {dupes}")
         return self
 
 

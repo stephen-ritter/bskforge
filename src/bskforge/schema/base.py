@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
@@ -37,6 +39,11 @@ class PassthroughModel(ScenarioModel):
     """
 
     params: dict[str, Any] = {}
+
+
+def duplicates(values: Iterable[Any]) -> list[Any]:
+    """Return the values that occur more than once, sorted."""
+    return sorted(value for value, count in Counter(values).items() if count > 1)
 
 
 def _exactly3(value: list[float]) -> list[float]:

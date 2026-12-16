@@ -58,6 +58,23 @@ class TestValidation:
         with pytest.raises(ConfigError, match="did you mean 'wheels'"):
             validate_scenario(data)
 
+    def test_duplicate_formation_and_link_names_are_listed(self):
+        data = minimal_scenario(
+            spacecraft=[{"name": "a"}, {"name": "b"}],
+            formations=[
+                {"name": "pair", "members": ["a", "b"]},
+                {"name": "pair", "members": ["b", "a"]},
+            ],
+        )
+        with pytest.raises(ConfigError, match="duplicate formation names: pair"):
+            validate_scenario(data)
+        link = {"type": "crosslink", "name": "x", "transmitter": "a", "receiver": "b"}
+        data = minimal_scenario(
+            spacecraft=[{"name": "a"}, {"name": "b"}], comm_links=[link, link]
+        )
+        with pytest.raises(ConfigError, match="duplicate comm link names: x"):
+            validate_scenario(data)
+
     def test_inertia_table_normalizes_to_flat(self):
         data = minimal_scenario()
         data["spacecraft"][0]["hub"] = {
