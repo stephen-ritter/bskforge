@@ -27,7 +27,10 @@ V_CIRC = math.sqrt(MU / R_CIRC)
 # An along-track pair's sightline turns at the mean rate, not at zero.
 N_MEAN = math.sqrt(MU / R_CIRC**3)
 DURATION = 300.0
+SEPARATION = 200.0
 AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+BORESIGHT = [0.0, 0.0, -1.0]
+SCAN = [0.0, 1.0, 0.0]
 
 
 def _bird(name: str, along_track: float, fsw: dict) -> dict:
@@ -95,6 +98,73 @@ def _mutual() -> dict:
     return document
 
 
+def _rotated(vector: list[float], angle: float) -> list[float]:
+    """Rotate a position or velocity about the orbit normal (+Z) by ``angle``."""
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    x, y, z = vector
+    return [cos_a * x - sin_a * y, sin_a * x + cos_a * y, z]
+
+
+def _gazer(
+    name: str,
+    position: list[float],
+    velocity: list[float],
+    sigma_BN: np.ndarray,
+    target: str,
+) -> dict:
+    """One wheeled vehicle with ``target`` already on its boresight."""
+    craft = _bird(name, 0.0, _stack(BORESIGHT, SCAN))
+    craft["orbit"]["rv"]["position"] = list(position)
+    craft["orbit"]["rv"]["velocity"] = list(velocity)
+    craft["attitude"] = {
+        "initial": {
+            "sigma_BN": [float(v) for v in sigma_BN],
+            "omega_BN_B": [0.0, 0.0, 0.0],
+        }
+    }
+    craft["fsw"]["guidance"]["target"] = target
+    return craft
+
+
+def _co_orbital() -> dict:
+    """A pair 200 m apart on one circle, each bird holding the other on target.
+
+    Both birds start on target and the spacing is a constant of the motion, so the
+    only motion left for the gaze to follow is the orbit turning the sightline.
+    """
+    chief_r = [R_CIRC, 0.0, 0.0]
+    chief_v = [0.0, V_CIRC, 0.0]
+    angle = SEPARATION / R_CIRC
+    # -Z_B on the sister and +Y_B on the orbit normal. The deputy's roll is its
+    # own: matching the chief exactly would start it on the 180 deg MRP switch.
+    chief_frame = _frame([1.0, 0, 0], [0, 0, 1], [0, -1, 0])
+    deputy_frame = _frame([1.0, 0, 0], [0, 0, -1], [0, 1, 0])
+    chief = _gazer("chief", chief_r, chief_v, rbk.C2MRP(chief_frame), "deputy")
+    deputy = _gazer(
+        "deputy",
+        _rotated(chief_r, angle),
+        _rotated(chief_v, angle),
+        rbk.C2MRP(deputy_frame),
+        "chief",
+    )
+    return {
+        "simulation": {
+            "name": "co-orbital gaze hold",
+            "duration": DURATION,
+            "dt": {"dynamics": 0.5, "fsw": 1.0},
+        },
+        "world": {"central_body": "earth"},
+        "spacecraft": [chief, deputy],
+    }
+
+
+def _frame(x_B: list[float], y_B: list[float], z_B: list[float]) -> np.ndarray:
+    """A rotation matrix from its axes, given as inertial components by column."""
+    return np.column_stack(
+        [np.array(x_B, float), np.array(y_B, float), np.array(z_B, float)]
+    )
+
+
 def _bore_deg(state: pd.Series, boresight_B: list[float], sight: np.ndarray) -> float:
     """Angle between a body axis and ``sight`` (inertial), in degrees."""
     sigma = [state[f"sigma_BN[{i}]"] for i in range(3)]
@@ -129,19 +199,47 @@ def test_each_bird_walks_its_own_axis_onto_the_sightline(mutual_frames: dict) ->
     end = _bore_deg(deputy.iloc[-1], [0.0, 0.0, 1.0], to_chief[-1])
     assert start > 5.0, "a pair that starts on target proves nothing"
     assert middle > end, "the error must be closing, not wandering"
-    # The residual is the gyroscopic lag of a proportional law holding a frame
-    # that turns at the orbit rate; the gaze itself is not what is left over.
+    # A 90 deg slew is not finished at this horizon with these gains: the seat is
+    # the approach, and the hold itself is the seat below.
     assert end < 1.0, f"deputy held {end:.3f} deg off the sightline"
     assert _bore_deg(chief.iloc[-1], [0.0, 0.0, -1.0], to_deputy[-1]) < 1.0
 
 
 def test_the_reference_keeps_up_with_the_orbit_rate(mutual_frames: dict) -> None:
-    """The sightline turns 20 deg in this horizon; the boresight does not."""
+    """The sightline turns 17.8 deg in this horizon; the boresight turns with it."""
     _, to_chief = _sightlines(mutual_frames)
     deputy = mutual_frames["deputy.state"]
     turn = math.degrees(N_MEAN * DURATION)
     end = _bore_deg(deputy.iloc[-1], [0.0, 0.0, 1.0], to_chief[-1])
     assert end < 0.05 * turn, f"held {end:.3f} deg against a {turn:.1f} deg turn"
+
+
+@pytest.fixture(scope="module")
+def hold_frames() -> dict:
+    """One quiet-pointing flight, shared by the seats that read it."""
+    document = validate_scenario(_co_orbital())
+    return ScenarioRunner(document).run(duration=DURATION).frames
+
+
+def test_a_pair_that_starts_on_target_stays_on_target(hold_frames: dict) -> None:
+    """The gaze holds a sister it was already holding as the orbit turns the line.
+
+    A reference built from the vehicle's own attitude is a fixed point: the error
+    reads zero, nothing commands, and the sightline leaves at the orbit rate.
+    """
+    to_deputy, to_chief = _sightlines(hold_frames)
+    chief, deputy = hold_frames["chief.state"], hold_frames["deputy.state"]
+    spacing = np.linalg.norm(to_deputy, axis=1)
+    assert spacing[0] - spacing[-1] < 1.0, "a co-orbital pair keeps its spacing"
+    half = len(deputy) // 2
+    start = _bore_deg(deputy.iloc[0], BORESIGHT, to_chief[0])
+    midway = _bore_deg(deputy.iloc[half], BORESIGHT, to_chief[half])
+    end = _bore_deg(deputy.iloc[-1], BORESIGHT, to_chief[-1])
+    turn = math.degrees(N_MEAN * DURATION)
+    assert start < 0.01, f"a hold starts on target, not {start:.3f} deg off"
+    assert end < 0.5, f"held {end:.4f} deg against a {turn:.1f} deg sightline turn"
+    assert end < midway + 0.05, "a settled hold stops growing"
+    assert _bore_deg(chief.iloc[-1], BORESIGHT, to_deputy[-1]) < 0.5
 
 
 def test_an_inertial_reference_loses_the_sister() -> None:

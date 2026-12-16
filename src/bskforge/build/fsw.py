@@ -343,6 +343,42 @@ class _DumpRearm(sysModel.SysModel):
             self.desat.Reset(CurrentSimNanos)
 
 
+class _ReferenceAttitude(sysModel.SysModel):
+    """Publish a fixed attitude for a pointing module to build its frame in."""
+
+    def __init__(self) -> None:
+        """Create the destination navigation message."""
+        super().__init__()
+        self.attMsg = messaging.NavAttMsg()
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Write an identity attitude so readers start valid."""
+        self._write(CurrentSimNanos)
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Re-write the identity attitude."""
+        self._write(CurrentSimNanos)
+
+    def _write(self, CurrentSimNanos: int) -> None:
+        """Emit an identity payload stamped with the current time."""
+        payload = messaging.NavAttMsgPayload()
+        payload.timeTag = CurrentSimNanos
+        self.attMsg.write(payload, CurrentSimNanos, self.moduleID)
+
+
+def pointing_attitude(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
+    """Return the fixed attitude message that ``bundle``'s pointing builds on."""
+    cached = bundle.fsw.get("pointing_attitude")
+    if cached is not None:
+        return cached
+    source = _ReferenceAttitude()
+    source.ModelTag = f"{bundle.config.name}_pointingAttitude"
+    ctx.add_fsw(source)
+    ctx.register_tag(source.ModelTag, source)
+    bundle.fsw["pointing_attitude"] = source.attMsg
+    return bundle.fsw["pointing_attitude"]
+
+
 def ensure_trans_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     """Return the vehicle's ``NavTransMsg``, adding a silent truth pass.
 
@@ -601,6 +637,8 @@ def _build_guidance(
         latlon = guid.target_latlon or []
         ref.pHat_B = list(guid.point_axis_B)
         ref.cHat_B = list(guid.scan_axis_B)
+        # A site rides the rotating central body and the module resolves it through
+        # the vehicle's own attitude; a fixed attitude here loses the site.
         ref.scAttInMsg.subscribeTo(nav_msg)
         ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
         if guid.target_body is not None:
@@ -639,10 +677,6 @@ def _build_guidance(
         bundle.fsw["guidance"] = ref
         return ref.attRefOutMsg, "ref"
     if guid.type == "vehiclePoint":
-        # locationPointing already points at a NavTransMsg; the sister's own
-        # navigation state is what makes the sightline move with her. Her
-        # module is registered before this one, so tick 1 reads a written
-        # message rather than the zero payload Basilisk refuses.
         ref = locationPointing.locationPointing()
         ref.ModelTag = f"{name}_vehiclePoint"
         # Fed by scTargetInMsg the module aligns pHat_B with own position minus
@@ -651,8 +685,12 @@ def _build_guidance(
         # site arrives on locationInMsg and needs no negation.)
         ref.pHat_B = [-float(v) for v in guid.point_axis_B]
         ref.cHat_B = list(guid.scan_axis_B)
-        ref.scAttInMsg.subscribeTo(nav_msg)
+        # Not the vehicle's own attitude: the module offers it back as the reference,
+        # so the error reads zero and a sightline turning with the orbit walks away.
+        ref.scAttInMsg.subscribeTo(pointing_attitude(ctx, bundle))
         ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+        # The sister's module is registered before this one, so tick 1 reads a
+        # written state rather than the zero payload Basilisk refuses.
         ref.scTargetInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
         apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
         ctx.add_fsw(ref)
