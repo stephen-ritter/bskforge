@@ -1,0 +1,120 @@
+# Two birds that stare at each other.
+#
+# Each holds the sister on its own body axis - the chief on -Z, the deputy
+# on +Z - so a pair looking the same way at each other needs no shared
+# attitude convention. The sightline of an along-track pair turns at the
+# orbit rate, so this reference moves with the target; `inertial3D` with the
+# same gains would hold the inertial frame and lose her.
+#
+# The `[[formations]]` row records the deputy's state in the chief's Hill
+# frame, which is the same relative state a translation law would hold.
+
+[simulation]
+name = "mutual-pointing"
+duration = 600.0
+
+[simulation.dt]
+dynamics = 0.5
+fsw = 1.0
+
+[[spacecraft]]
+name = "chief"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.2e6, 0.0, 0.0]
+velocity = [0.0, 7440.5, 0.0]
+
+[spacecraft.fsw.guidance]
+type = "vehiclePoint"
+target = "deputy"
+point_axis_B = [0.0, 0.0, -1.0]
+scan_axis_B = [0.0, 1.0, 0.0]
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 3.5
+p = 30.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+
+[[spacecraft]]
+name = "deputy"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.2e6, 200.0, 0.0]
+velocity = [0.0, 7440.5, 0.0]
+
+[spacecraft.fsw.guidance]
+type = "vehiclePoint"
+target = "chief"
+point_axis_B = [0.0, 0.0, 1.0]
+scan_axis_B = [0.0, 1.0, 0.0]
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 3.5
+p = 30.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+
+[[formations]]
+name = "pair"
+members = ["chief", "deputy"]
+relative_to = "chief"
+barycenter = false

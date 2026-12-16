@@ -17,6 +17,7 @@ Basilisk module at build time).
 
 from __future__ import annotations
 
+import math
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -110,6 +111,51 @@ class LocationPointingGuidance(PassthroughModel):
         return self
 
 
+class VehiclePointGuidance(PassthroughModel):
+    """Gaze at a sister vehicle: ``type = "vehiclePoint"``.
+
+    The target is another ``[[spacecraft]]`` of this scenario and is read
+    from its own navigation state, so the reference moves with the target
+    instead of being fixed inertially. The two axes belong to *this*
+    vehicle: a pair that stares at each other holds the same sightline on
+    opposite body axes.
+
+    Attributes:
+        target: Name of the vehicle to hold on the boresight.
+        point_axis_B: Body axis that carries the sightline.
+        scan_axis_B: Body axis that fixes roll about the sightline.
+    """
+
+    type: Literal["vehiclePoint"] = "vehiclePoint"
+    target: str
+    point_axis_B: Vec3 = [0.0, 0.0, -1.0]
+    scan_axis_B: Vec3 = [0.0, 1.0, 0.0]
+
+    @model_validator(mode="after")
+    def _axes_define_a_frame(self) -> VehiclePointGuidance:
+        """Refuse axes that leave roll about the sightline undefined."""
+        norms = [
+            math.sqrt(sum(coef * coef for coef in axis))
+            for axis in (self.point_axis_B, self.scan_axis_B)
+        ]
+        if any(norm == 0.0 for norm in norms):
+            raise ValueError(
+                "vehiclePoint: point_axis_B and scan_axis_B must be non-zero vectors"
+            )
+        point, scan = self.point_axis_B, self.scan_axis_B
+        cross = [
+            point[1] * scan[2] - point[2] * scan[1],
+            point[2] * scan[0] - point[0] * scan[2],
+            point[0] * scan[1] - point[1] * scan[0],
+        ]
+        if math.sqrt(sum(coef * coef for coef in cross)) < 1e-9 * norms[0] * norms[1]:
+            raise ValueError(
+                "vehiclePoint: point_axis_B and scan_axis_B are parallel, so they "
+                "cannot define roll about the sightline"
+            )
+        return self
+
+
 class CelestialTwoBodyPointGuidance(PassthroughModel):
     """Two-body constrained pointing: ``type = "celestialTwoBodyPoint"``.
 
@@ -151,6 +197,7 @@ GuidanceConfig = Annotated[
     | HillPointGuidance
     | SunSafePointGuidance
     | LocationPointingGuidance
+    | VehiclePointGuidance
     | CelestialTwoBodyPointGuidance
     | WaypointReferenceGuidance,
     Field(discriminator="type"),

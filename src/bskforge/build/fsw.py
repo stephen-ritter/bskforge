@@ -84,6 +84,7 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
     needs_nav = cfg.guidance is not None and cfg.guidance.type in {
         "sunSafePoint",
         "locationPointing",
+        "vehiclePoint",
     }
     nav_msg = _build_estimator(ctx, bundle, cfg, needs_nav)
     ref_msg, ref_kind = _build_guidance(ctx, bundle, cfg, nav_msg)
@@ -632,6 +633,23 @@ def _build_guidance(
             ctx.register_tag(writer.ModelTag, writer)
             ref.locationInMsg.subscribeTo(writer.out_msg)
             bundle.fsw["ground_state"] = writer
+        apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
+        ctx.add_fsw(ref)
+        ctx.register_tag(ref.ModelTag, ref)
+        bundle.fsw["guidance"] = ref
+        return ref.attRefOutMsg, "ref"
+    if guid.type == "vehiclePoint":
+        # locationPointing already points at a NavTransMsg; the sister's own
+        # navigation state is what makes the sightline move with her. Her
+        # module is registered before this one, so tick 1 reads a written
+        # message rather than the zero payload Basilisk refuses.
+        ref = locationPointing.locationPointing()
+        ref.ModelTag = f"{name}_vehiclePoint"
+        ref.pHat_B = list(guid.point_axis_B)
+        ref.cHat_B = list(guid.scan_axis_B)
+        ref.scAttInMsg.subscribeTo(nav_msg)
+        ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+        ref.scTargetInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
         apply_params(ref, guid.params, f"guidance {ref.ModelTag!r}")
         ctx.add_fsw(ref)
         ctx.register_tag(ref.ModelTag, ref)

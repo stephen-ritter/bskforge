@@ -117,6 +117,22 @@ class ScenarioConfig(ScenarioModel):
                     )
             if sc.fsw is not None and sc.fsw.guidance is not None:
                 guid = sc.fsw.guidance
+                if guid.type == "vehiclePoint":
+                    if guid.target == sc.name:
+                        raise ValueError(
+                            f"spacecraft {sc.name!r}: vehiclePoint target is itself; "
+                            "the sightline of a vehicle on itself has no direction"
+                        )
+                    if guid.target not in names:
+                        raise ValueError(
+                            f"spacecraft {sc.name!r}: vehiclePoint target "
+                            f"{guid.target!r} is not a [[spacecraft]] name"
+                        )
+                    if sc.fsw.control is None:
+                        raise ValueError(
+                            f"spacecraft {sc.name!r}: vehiclePoint writes a reference "
+                            "that nothing tracks; declare [spacecraft.fsw.control]"
+                        )
                 needs_spice = guid.type == "celestialTwoBodyPoint" or (
                     guid.type == "locationPointing" and guid.target_latlon is not None
                 )

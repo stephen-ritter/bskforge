@@ -293,6 +293,15 @@ class TestRun:
                     "chief.state",
                 },
             ),
+            (
+                "mutual_pointing.toml",
+                {
+                    "chief.state",
+                    "chief.rw_speeds",
+                    "deputy.state",
+                    "pair.rel_deputy",
+                },
+            ),
         ],
     )
     def test_examples_run_short_duration(self, example, expected_streams):
