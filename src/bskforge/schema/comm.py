@@ -49,6 +49,13 @@ class AntennaConfig(ScenarioModel):
     ambient_temperature_K: float | None = Field(None, description="T_Ambient [K]")
 
 
+class RateStep(ScenarioModel):
+    """A downlink data rate, in force while the margin is at least ``min_margin_db``."""
+
+    min_margin_db: float = Field(description="Lowest CNR margin over min_cnr_db [dB]")
+    bit_rate: float = Field(gt=0, description="Downlink data rate [bit/s]")
+
+
 class StationLinkConfig(ScenarioModel):
     """One ``[[spacecraft.link]]``: this spacecraft's link to a ground station.
 
@@ -58,6 +65,8 @@ class StationLinkConfig(ScenarioModel):
         station: Must also appear in this vehicle's ``ground_stations`` list.
         min_cnr_db: Minimum carrier-to-noise ratio, reported for consumers;
             bskforge does not apply it.
+        rate_steps: Downlink data rates by margin over ``min_cnr_db``, reported
+            for consumers; bskforge does not apply them.
         antenna: This spacecraft's antenna for the link.
         pointing_loss: Include ``LinkBudget``'s pointing-mismatch loss [dB]; off by
             default because an unpointed body-mounted antenna yields huge losses.
@@ -68,9 +77,27 @@ class StationLinkConfig(ScenarioModel):
     min_cnr_db: float | None = Field(
         None, description="Minimum carrier-to-noise ratio [dB]"
     )
+    rate_steps: list[RateStep] = Field(default_factory=list)
     antenna: AntennaConfig = Field(default_factory=AntennaConfig)
     pointing_loss: bool = False
     atmos_att: bool = False
+
+    @model_validator(mode="after")
+    def _steps_need_a_floor(self) -> StationLinkConfig:
+        """Refuse rate steps without ``min_cnr_db`` or with a repeated margin."""
+        if not self.rate_steps:
+            return self
+        if self.min_cnr_db is None:
+            raise ValueError(
+                f"link to {self.station!r}: rate_steps are margins over min_cnr_db, "
+                "which is not set"
+            )
+        margins = [step.min_margin_db for step in self.rate_steps]
+        if len(set(margins)) != len(margins):
+            raise ValueError(
+                f"link to {self.station!r}: rate_steps repeat a min_margin_db"
+            )
+        return self
 
 
 class CrosslinkConfig(ScenarioModel):

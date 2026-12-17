@@ -231,3 +231,44 @@ class TestContactGeometry:
         # elevation crosses the threshold as access arrives
         first_lit = frames.loc[lit, "elevation"].iloc[0]
         assert first_lit > math.radians(5.0)
+
+
+class TestRateSteps:
+    def _linked(self, **link):
+        return scenario(
+            [
+                dict(
+                    equatorial_vehicle("sc1", 0.0),
+                    ground_stations=["site"],
+                    link=[{"station": "site", **link}],
+                )
+            ],
+            [dict(station(), antenna={"directivity_db": 30.0})],
+        )
+
+    def test_rate_steps_load_with_a_floor(self):
+        config = validate_scenario(
+            self._linked(
+                min_cnr_db=10.0,
+                rate_steps=[
+                    {"min_margin_db": 0.0, "bit_rate": 4000.0},
+                    {"min_margin_db": 6.0, "bit_rate": 64000.0},
+                ],
+            )
+        )
+        steps = config.spacecraft[0].link[0].rate_steps
+        assert [(s.min_margin_db, s.bit_rate) for s in steps] == [
+            (0.0, 4000.0),
+            (6.0, 64000.0),
+        ]
+
+    def test_rate_steps_without_a_floor_are_refused(self):
+        with pytest.raises(ConfigError, match="min_cnr_db"):
+            validate_scenario(
+                self._linked(rate_steps=[{"min_margin_db": 0.0, "bit_rate": 4000.0}])
+            )
+
+    def test_a_repeated_margin_is_refused(self):
+        steps = [{"min_margin_db": 0.0, "bit_rate": 4000.0}] * 2
+        with pytest.raises(ConfigError, match="repeat"):
+            validate_scenario(self._linked(min_cnr_db=10.0, rate_steps=steps))

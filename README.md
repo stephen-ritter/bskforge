@@ -119,7 +119,9 @@ but lose signal at different times. `LinkBudget` is built per antenna pair,
 while one `GroundLocation` serves every vehicle that references the station.
 
 Basilisk reports the carrier-to-noise ratio; bskforge does not compare it.
-`min_cnr_db` is passed through for consumers. **CNR is linear** (losses are
+`min_cnr_db` is passed through for consumers, and so is `rate_steps`, a list
+of `{ min_margin_db, bit_rate }` naming the downlink data rate a consumer
+applies at each margin over `min_cnr_db`. **CNR is linear** (losses are
 in dB), and **`0` is a sentinel** for an invalid link or a non-receiving end,
 so the vehicle's own `CNR1` on a downlink is always 0. The antenna model has no
 omni pattern: directivity at or below 9 dB is refused, so `pointing_loss` and
