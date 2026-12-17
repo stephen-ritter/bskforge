@@ -21,6 +21,12 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
 | `[modules]` | array[table] |  |
 
+Top-level keys:
+
+| key | type | default | description |
+| --- | --- | --- | --- |
+| `external_sections` | array[str] |  | Top-level sections another tool owns; bskforge skips them |
+
 ## `[simulation]`
 [simulation]: global run parameters.
 

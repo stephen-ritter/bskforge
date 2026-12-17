@@ -57,13 +57,39 @@ def validate_scenario(data: dict[str, Any], source: str = "<dict>") -> ScenarioC
     """
     data = dict(data)
     data.pop("extends", None)
+    external = _take_external(data, source)
     try:
         config = ScenarioConfig(**data)
     except ValidationError as exc:
-        raise ConfigError(_format_validation_error(exc, data, source)) from exc
+        declared = [str(name) for name in data.get("external_sections", [])]
+        raise ConfigError(
+            _format_validation_error(exc, data, source, declared)
+        ) from exc
     if source != "<dict>":
         config.set_source_path(source)
+    config.set_external(external)
     return config
+
+
+def _take_external(data: dict[str, Any], source: str) -> dict[str, Any]:
+    """Remove the sections ``external_sections`` declares and return them.
+
+    A declared section may be absent; an undeclared unknown section still fails
+    validation.
+    """
+    declared = data.get("external_sections", [])
+    if not isinstance(declared, list) or not all(
+        isinstance(name, str) for name in declared
+    ):
+        raise ConfigError(
+            f"invalid scenario {source}:\n  external_sections: expected a list of "
+            f"section names, got {declared!r}"
+        )
+    return {
+        name: data.pop(name)
+        for name in declared
+        if name in data and name not in ScenarioConfig.model_fields
+    }
 
 
 def _load_with_extends(path: Path, seen: list[Path]) -> dict[str, Any]:
@@ -112,7 +138,10 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
 
 
 def _format_validation_error(
-    exc: ValidationError, data: dict[str, Any], source: str
+    exc: ValidationError,
+    data: dict[str, Any],
+    source: str,
+    external: list[str] | None = None,
 ) -> str:
     """Render a pydantic error with did-you-mean hints for unknown keys."""
     lines = [f"invalid scenario {source}:"]
@@ -122,6 +151,8 @@ def _format_validation_error(
         if err["type"] == "extra_forbidden":
             unknown = str(err["loc"][-1])
             known = _known_keys_at(ScenarioConfig, data, err["loc"][:-1])
+            if len(err["loc"]) == 1:
+                known += external or []
             close = difflib.get_close_matches(unknown, known, n=2, cutoff=0.4)
             hint = (
                 " (did you mean "
@@ -131,6 +162,10 @@ def _format_validation_error(
                 else ""
             )
             message = f"unknown key {unknown!r}{hint}"
+            if len(err["loc"]) == 1:
+                message += (
+                    "; a section another tool owns is listed in external_sections"
+                )
         elif err["type"] in {"union_tag_invalid", "literal_error"}:
             message = _with_value_hint(err)
         lines.append(f"  {location}: {message}")

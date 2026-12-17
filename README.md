@@ -192,6 +192,16 @@ record = ["cmdTorqueOutMsg"]     # stream sc1.torqueFilter.cmdTorqueOutMsg
 
 See [`examples/module_by_class.toml`](examples/module_by_class.toml).
 
+## Sections owned by another tool
+
+A tool that keeps its own top-level sections in the scenario file lists them in
+`external_sections`. bskforge skips exactly those (`config.external` holds them
+unvalidated); any other unknown section is still an error:
+
+```toml
+external_sections = ["events", "objectives"]
+```
+
 ## Raw parameters
 
 Every Basilisk object created by the domain builders accepts a free-form

@@ -287,10 +287,20 @@ def _shared_variant_tables(
     return shared, {k: owners[k] for k in shared}
 
 
+def _is_table(prop: dict) -> bool:
+    """Return whether a root field is a TOML table or an array of tables."""
+    target = _collapse_union(prop)
+    if target.get("type") == "array":
+        return _item_schema(target) is not None
+    return target.get("type") == "object" or "$ref" in target or "anyOf" in target
+
+
 def generate_markdown() -> str:
     """Render the full scenario-format field reference as Markdown."""
     schema = _schema()
-    root_props = schema["properties"]
+    all_props = schema["properties"]
+    root_props = {k: p for k, p in all_props.items() if _is_table(p)}
+    root_keys = {k: p for k, p in all_props.items() if not _is_table(p)}
     repeatable = [
         k for k, prop in root_props.items() if _type_name(prop).startswith("array")
     ]
@@ -316,6 +326,19 @@ def generate_markdown() -> str:
             f"| `[{key}]` | {_type_name(prop)} | {_summary(prop.get('description'))} |"
         )
     out.append("")
+    if root_keys:
+        out += [
+            "Top-level keys:",
+            "",
+            "| key | type | default | description |",
+            "| --- | --- | --- | --- |",
+        ]
+        for key, prop in root_keys.items():
+            out.append(
+                f"| `{key}` | {_type_name(prop)} | {_default_text(prop)} | "
+                f"{_summary(prop.get('description'))} |"
+            )
+        out.append("")
     for key, prop in root_props.items():
         target = _collapse_union(prop)
         if target.get("type") == "object" and target.get("properties"):

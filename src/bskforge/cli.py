@@ -149,6 +149,8 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
         lines.append(
             f"modules by class: {len(config.modules)} world, {owned} on spacecraft"
         )
+    if config.external_sections:
+        lines.append("not read by bskforge: " + ", ".join(config.external_sections))
     return lines
 
 

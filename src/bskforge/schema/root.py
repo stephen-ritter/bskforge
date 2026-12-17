@@ -58,6 +58,13 @@ class ScenarioConfig(ScenarioModel):
     monte_carlo: MonteCarloSection | None = None
     modules: list[ModuleConfig] = Field(default_factory=list)
 
+    external_sections: list[str] = Field(
+        default_factory=list,
+        description="Top-level sections another tool owns; bskforge skips them",
+    )
+
+    #: sections named in ``external_sections``, as found in the document
+    _external: dict[str, object] = PrivateAttr(default_factory=dict)
     #: scenario file the document was loaded from (``None`` for dicts)
     _source_path: str | None = PrivateAttr(default=None)
 
@@ -69,6 +76,29 @@ class ScenarioConfig(ScenarioModel):
     def set_source_path(self, path: str) -> None:
         """Record the scenario file path (called by :mod:`bskforge.loader`)."""
         self._source_path = path
+
+    @property
+    def external(self) -> dict[str, object]:
+        """The sections named in ``external_sections``, unvalidated."""
+        return self._external
+
+    def set_external(self, sections: dict[str, object]) -> None:
+        """Record the external sections (called by :mod:`bskforge.loader`)."""
+        self._external = dict(sections)
+
+    @model_validator(mode="after")
+    def _external_names_are_free(self) -> ScenarioConfig:
+        """Refuse an external name that bskforge defines, or a repeated one."""
+        own = [
+            name for name in self.external_sections if name in type(self).model_fields
+        ]
+        if own:
+            raise ValueError(
+                f"external_sections {own} name bskforge sections; only sections "
+                "bskforge does not define can belong to another tool"
+            )
+        _refuse_duplicates("external sections", self.external_sections)
+        return self
 
     @model_validator(mode="after")
     def _cross_check(self) -> ScenarioConfig:
