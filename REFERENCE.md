@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[custom]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]` and `[[downlinks]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]` and `[[downlinks]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -18,7 +18,6 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[camera]` | array[table] |  |
 | `[store]` | array[table] |  |
 | `[downlinks]` | array[table] |  |
-| `[custom]` | `CustomSection` |  |
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
 
 ## `[simulation]`
@@ -861,58 +860,6 @@ One data downlink from a vehicle: [[downlinks]].
 | `max_retransmissions` | int | `10` |  | attempts per packet |
 | `remove_on` | `attempted` / `delivered` | `'attempted'` |  |  |
 | `rng_seed` | int / `null` | `None` |  |  |
-
-## `[custom]`
-[custom]: direct Basilisk graph primitives.
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `tasks` | array[table] |  |  |  |
-| `modules` | array[table] |  |  |  |
-| `connections` | array[table] |  |  |  |
-| `events` | array[table] |  |  |  |
-| `simulation_options` | table |  |  |  |
-
-### `[[custom.tasks]]`
-A Basilisk task on a (possibly new) process: [[custom.tasks]].
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `name` | str |  | ✅ |  |
-| `rate` | float |  | ✅ | Task rate [s] |
-| `process` | str | `'customProcess'` |  |  |
-| `process_priority` | int | `1` |  |  |
-
-### `[[custom.modules]]`
-Any Basilisk module class: [[custom.modules]].
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `module` | str |  | ✅ |  |
-| `tag` | str |  | ✅ |  |
-| `task` | str / `null` | `None` |  |  |
-| `priority` | int | `-1` |  |  |
-| `params` | table |  |  |  |
-
-### `[[custom.connections]]`
-A message subscription: [[custom.connections]].
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `source` | str |  | ✅ |  |
-| `destination` | str |  | ✅ |  |
-
-### `[[custom.events]]`
-A Basilisk event: [[custom.events]].
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `name` | str |  | ✅ |  |
-| `rate` | float | `1.0` |  | Evaluation period [s] |
-| `condition_time` | float / `null` | `None` |  | Trigger time [s] |
-| `condition` | str / `null` | `None` |  |  |
-| `effect` | str / `null` | `None` |  |  |
-| `transition` | str | `'atExit'` |  |  |
 
 ## `[monte_carlo]`
 [monte_carlo]: repeat the scenario with dispersed initial states.

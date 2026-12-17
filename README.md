@@ -165,28 +165,19 @@ observe: nothing caps torque, disables a sensor or stops the simulation when
 the battery is empty. A power section on a world with no `[environment.eclipse]`
 still gets the shared eclipse module, since the array needs shadowing.
 
-## The `[custom]` escape hatch
+## Raw parameters
 
-Anything the domain sections do not model yet is still expressible: the
-`[custom]` section exposes Basilisk's native graph primitives directly —
-arbitrary module classes by import path, tasks/processes, message
-connections (`"tag.outMsgName"` → `"tag.inMsgName"`), and events (time
-conditions or `pkg.module:function` hooks). Every Basilisk scenario script
-is a composition of those primitives, so the format can express everything
-the installed Basilisk build can do. See
-[`examples/custom_escape_hatch.toml`](examples/custom_escape_hatch.toml).
-
-Every Basilisk object created by the domain builders also accepts a free-form
+Every Basilisk object created by the domain builders accepts a free-form
 `params = { ... }` table; names are checked against the *installed* Basilisk
 module at build time (with did-you-mean errors), so new upstream parameters
-need no bskforge changes.
+need no bskforge changes. A module bskforge does not model gets a schema
+class and a builder; there is no way to wire one in from TOML.
 
 ## Audited loading
 
 Downstream consumers (flight-software builds, ground-tool generators,
-acceptance tests) can only check devices the schema names; hardware added via
-`[custom]` or a `params` table has no declared type. A consumer can require a
-fully declared scenario:
+acceptance tests) can only check settings the schema names; a `params` table
+has no declared type. A consumer can require a fully declared scenario:
 
 ```python
 from bskforge.loader import load_scenario
@@ -194,9 +185,9 @@ from bskforge.loader import load_scenario
 config = load_scenario("mission.toml", profile="audited")
 ```
 
-- `profile="standard"` (the default) allows the escape hatch.
-- `profile="audited"` refuses `[custom]` at the root or a `params` table
-  anywhere, listing every use with its document path
+- `profile="standard"` (the default) allows `params` tables.
+- `profile="audited"` refuses a `params` table anywhere, listing every one
+  with its document path
   (`spacecraft[0].sensors[0].params`) in one `AuditError`.
 - The audit runs on the merged document, after `extends` is resolved.
 - An unknown profile name is an error.
@@ -224,7 +215,6 @@ Every example is executed by the test suite:
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
 | `monte_carlo.toml` | dispersed initial states (`bskforge mc`) |
-| `custom_escape_hatch.toml` | native Basilisk module wired in from TOML |
 
 ## Status
 
@@ -249,8 +239,8 @@ with a full `linkBudget` chain) and formation flying (mass-weighted
 barycenter plus Hill-frame relative states), message recorders with
 CSV/parquet/npz export, scene-stream visualization hooks including
 renderer-fed camera instruments (`[[camera]]`, images arrive on
-`opnavImageOutMsg`), Monte Carlo
-dispersion campaigns (`bskforge mc`), and the `[custom]` escape hatch.
+`opnavImageOutMsg`), and Monte Carlo
+dispersion campaigns (`bskforge mc`).
 
 Every documented block fails loudly (never silently) when it references
 spacecraft, links or modules that do not exist.
@@ -281,11 +271,8 @@ bskforge is built so that most upstream changes need no bskforge code:
    accepts a `params = { ... }` table validated at build time against the
    *installed* Basilisk module by introspection, so new upstream knobs
    work from TOML immediately (with did-you-mean errors for typos).
-2. **New modules are free via `[custom]`.** Any class reachable by import
-   path can be added as a `[custom.modules]` entry with
-   `[custom.connections]` wiring — a new Basilisk feature is usable from
-   day one. It becomes a first-class TOML section (schema class +
-   builder + tests + example) when promoted.
+2. **New modules need a schema class and a builder**, with tests and an
+   example, before a scenario can use them.
 3. **Removed/renamed modules and changed messages are the only tier that
    forces work** — the flow below catches them.
 

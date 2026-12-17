@@ -6,10 +6,10 @@
 #
 #  See LICENSE for full terms.
 
-"""Load profiles: whether a scenario may use the schema escape hatch.
+"""Load profiles: whether a scenario may set raw Basilisk attributes.
 
-``[custom]`` and ``params`` tables reach Basilisk directly, bypassing the declared
-schema. ``profile="audited"`` refuses them at load so every device has a type.
+A device's ``params`` table reaches Basilisk directly, bypassing the declared
+schema. ``profile="audited"`` refuses it at load so every setting has a type.
 """
 
 from __future__ import annotations
@@ -18,25 +18,19 @@ from typing import Any
 
 from bskforge.errors import AuditError
 
-#: The escape hatch is available.
+#: ``params`` tables are available.
 STANDARD = "standard"
 
-#: Every device must be a declared type; the escape hatch is refused.
+#: Every setting must be declared; ``params`` tables are refused.
 AUDITED = "audited"
 
 #: The profiles :func:`bskforge.loader.load_scenario` accepts.
 PROFILES = (STANDARD, AUDITED)
 
-# Root-level sections that bypass the schema; a nested key of the same name does not.
-_ESCAPE_SECTIONS = frozenset({"custom"})
-
 # Per-device attribute table that bypasses the device schema, at any depth.
 _PARAM_TABLE = "params"
 
-_WHY = {
-    "custom": "declares Basilisk primitives directly instead of a modelled device",
-    "params": "sets Basilisk attributes that the device's schema does not name",
-}
+_WHY = "sets Basilisk attributes that the device's schema does not name"
 
 
 def audit_document(
@@ -50,7 +44,7 @@ def audit_document(
         profile: the profile being enforced, named in the message.
 
     Raises:
-        AuditError: listing every use of the escape hatch.
+        AuditError: listing every ``params`` table.
     """
     uses = _escape_uses(data)
     if not uses:
@@ -58,30 +52,27 @@ def audit_document(
 
     lines = [
         f"scenario {source} cannot be loaded with profile '{profile}': "
-        f"{len(uses)} use(s) of the escape hatch",
+        f"{len(uses)} params table(s)",
     ]
-    lines += [f"  {where}  - {_WHY[what]}" for what, where in uses]
+    lines += [f"  {where}  - {_WHY}" for where in uses]
     lines.append(
         f"profile '{profile}' requires every device to be a declared type, so "
         "that whatever consumes this scenario can name it and check what it "
-        "produces. If the type you need does not exist yet: prototype it with "
-        "the escape hatch in a development scenario, add the type upstream "
+        "produces. If the setting you need does not exist yet: prototype it "
+        "with params in a development scenario, add it to the schema upstream "
         "with tests, then declare it here."
     )
     raise AuditError("\n".join(lines))
 
 
-def _escape_uses(data: Any, path: str = "") -> list[tuple[str, str]]:
-    """Every ``(what, where)`` pair where the document steps outside the schema.
-
-    An escape section is reported once and not descended into.
-    """
-    uses: list[tuple[str, str]] = []
+def _escape_uses(data: Any, path: str = "") -> list[str]:
+    """Where each ``params`` table sits in the document; one is not descended into."""
+    uses: list[str] = []
     if isinstance(data, dict):
         for key, value in data.items():
             here = f"{path}.{key}" if path else str(key)
-            if (not path and key in _ESCAPE_SECTIONS) or key == _PARAM_TABLE:
-                uses.append((str(key), here))
+            if key == _PARAM_TABLE:
+                uses.append(here)
                 continue
             uses += _escape_uses(value, here)
     elif isinstance(data, list):

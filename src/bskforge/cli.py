@@ -110,7 +110,7 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
                 fsw.estimator.type if fsw.estimator else None,
                 fsw.control.type if fsw.control else None,
             ]
-            fsw_text = "fsw " + ("/".join(p for p in modules if p) or "custom only")
+            fsw_text = "fsw " + ("/".join(p for p in modules if p) or "none")
             if fsw.allocation is not None:
                 fsw_text += f" + {fsw.allocation.type}"
         n_s = len(sc.sensors)
@@ -143,13 +143,6 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
             f"{len(mc.dispersions)} dispersion"
             + ("s" if len(mc.dispersions) != 1 else "")
             + " (used by `bskforge mc`)"
-        )
-    if config.custom.tasks or config.custom.modules or config.custom.connections:
-        custom = config.custom
-        lines.append(
-            f"custom: {len(custom.tasks)} task(s), {len(custom.modules)} "
-            f"module(s), {len(custom.connections)} connection(s), "
-            f"{len(custom.events)} event(s)"
         )
     return lines
 

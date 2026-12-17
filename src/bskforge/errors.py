@@ -20,7 +20,7 @@ class ConfigError(BskForgeError):
 
 
 class AuditError(ConfigError):
-    """A document used ``[custom]`` or ``params`` under ``profile="audited"``."""
+    """A document used a ``params`` table under ``profile="audited"``."""
 
 
 class UnsupportedError(BskForgeError):

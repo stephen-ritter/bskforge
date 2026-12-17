@@ -163,7 +163,7 @@ class SimContext:
         self.sim.AddModelToTask(FSW_TASK, model, ModelPriority=priority)
 
     def add_to_task(self, task_name: str, model: Any, priority: int = -1) -> None:
-        """Add ``model`` to a named task (``dynamicsTask``/``fswTask``/custom).
+        """Add ``model`` to a named task: the dynamics, FSW or a registered task.
 
         Raises:
             BuildError: The named task was never created.
@@ -184,7 +184,7 @@ class SimContext:
         return self.processes[name]
 
     def register_tag(self, tag: str, module: Any) -> None:
-        """Register a module under ``tag`` so ``[custom]`` can address it.
+        """Register a module under its unique ``tag``.
 
         Raises:
             BuildError: The tag is already registered.

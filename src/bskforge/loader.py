@@ -29,8 +29,8 @@ def load_scenario(path: str | Path, *, profile: str = STANDARD) -> ScenarioConfi
 
     Args:
         path: Filesystem path to a scenario TOML file.
-        profile: ``'standard'`` allows ``[custom]`` and ``params``; ``'audited'``
-            refuses them. See :mod:`bskforge.profiles`.
+        profile: ``'standard'`` allows ``params`` tables; ``'audited'`` refuses
+            them. See :mod:`bskforge.profiles`.
 
     Returns:
         A validated :class:`ScenarioConfig`.

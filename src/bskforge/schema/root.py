@@ -21,7 +21,6 @@ from bskforge.schema.comm import (
     site_antenna_tag,
     vehicle_antenna_tag,
 )
-from bskforge.schema.custom import CustomSection
 from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
@@ -55,7 +54,6 @@ class ScenarioConfig(ScenarioModel):
     camera: list[CameraSection] = Field(default_factory=list)
     store: list[StoreSection] = Field(default_factory=list)
     downlinks: list[DownlinkConfig] = Field(default_factory=list)
-    custom: CustomSection = Field(default_factory=CustomSection)
     monte_carlo: MonteCarloSection | None = None
 
     #: scenario file the document was loaded from (``None`` for dicts)

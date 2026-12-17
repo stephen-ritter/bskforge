@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from bskforge.build import camera, custom, environment, power, recorders, thermal, viz
+from bskforge.build import camera, environment, power, recorders, thermal, viz
 from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.context import SimContext
 from bskforge.build.disturbances import build_disturbances
@@ -49,7 +49,6 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     """
     ctx = SimContext(config)
 
-    custom.build_custom_tasks(ctx)
     build_world(ctx)
 
     for sc_cfg in config.spacecraft:
@@ -71,8 +70,6 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
         build_css_constellations(ctx, bundle)
         build_fsw(ctx, bundle)
 
-    custom.build_custom_modules(ctx)
-    custom.build_custom_connections(ctx)
     build_formations(ctx)
     build_translations(ctx)
     build_comm_links(ctx)
@@ -82,8 +79,6 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     power.build_power(ctx)
     thermal.build_thermal(ctx)
     recorders.build_recorders(ctx)
-    custom.build_custom_events(ctx)
-    custom.apply_simulation_options(ctx)
     viz.build_viz(ctx)
     camera.build_cameras(ctx)
 

@@ -168,40 +168,6 @@ class TestBuild:
         with pytest.raises(Exception, match="nHat_B"):
             ScenarioRunner(config).build()
 
-    def test_custom_module_builds_and_registers(self):
-        config = validate_scenario(
-            {
-                "spacecraft": [{"name": "sc1"}],
-                "custom": {
-                    "modules": [
-                        {
-                            "module": ("Basilisk.simulation.simpleNav.SimpleNav"),
-                            "tag": "nav1",
-                        }
-                    ]
-                },
-            }
-        )
-        built = ScenarioRunner(config).build()
-        assert "nav1" in built.context.modules_by_tag
-
-    def test_custom_connection_unknown_tag_errors(self):
-        config = validate_scenario(
-            {
-                "spacecraft": [{"name": "sc1"}],
-                "custom": {
-                    "connections": [
-                        {
-                            "source": "nope.attOutMsg",
-                            "destination": "sc1.dummyInMsg",
-                        }
-                    ]
-                },
-            }
-        )
-        with pytest.raises(Exception, match="unknown tag"):
-            ScenarioRunner(config).build()
-
 
 class TestRun:
     @pytest.mark.parametrize(
@@ -224,7 +190,6 @@ class TestRun:
                 "single_sat_with_sensors.toml",
                 {"sc1.state", "sc1.css1", "sc1.css2", "sc1.st", "sc1.imu"},
             ),
-            ("custom_escape_hatch.toml", {"sc1.state"}),
             (
                 "earth_environment.toml",
                 {"sc1.state", "sc1.tam", "sc1.css1", "sc1.st", "sc1.imu"},
