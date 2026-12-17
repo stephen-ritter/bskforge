@@ -165,34 +165,39 @@ observe: nothing caps torque, disables a sensor or stops the simulation when
 the battery is empty. A power section on a world with no `[environment.eclipse]`
 still gets the shared eclipse module, since the array needs shadowing.
 
+## Modules by class
+
+Any importable Basilisk module class runs from TOML, including your own external
+modules (`Basilisk.ExternalModules.<name>.<Class>`), with no change to bskforge.
+A module belongs to the world (`[[modules]]`) or to one spacecraft
+(`[[spacecraft.modules]]`, tagged `<spacecraft>_<name>`):
+
+```toml
+[[spacecraft.modules]]
+module = "Basilisk.fswAlgorithms.lowPassFilterTorqueCommand.lowPassFilterTorqueCommand"
+name = "torqueFilter"
+task = "fsw"                     # or "dynamics" (the default)
+settings = { wc = 0.5 }
+inputs = { cmdTorqueInMsg = "sc1_mrpFeedback.cmdTorqueOutMsg" }
+outputs = { cmdTorqueOutMsg = ["sc1_rwMotorTorque.vehControlInMsg"] }
+record = ["cmdTorqueOutMsg"]     # stream sc1.torqueFilter.cmdTorqueOutMsg
+```
+
+- `inputs` subscribes the module's input messages; `outputs` makes existing
+  readers read the module instead of their current source.
+- Messages are `"tag.messageName"`: a spacecraft's hub is tagged with its name.
+- Classes, settings and message names are checked before anything is built, with
+  did-you-mean errors; modules are built after every other block, so they can read
+  or replace any message.
+
+See [`examples/module_by_class.toml`](examples/module_by_class.toml).
+
 ## Raw parameters
 
 Every Basilisk object created by the domain builders accepts a free-form
 `params = { ... }` table; names are checked against the *installed* Basilisk
 module at build time (with did-you-mean errors), so new upstream parameters
-need no bskforge changes. A module bskforge does not model gets a schema
-class and a builder; there is no way to wire one in from TOML.
-
-## Audited loading
-
-Downstream consumers (flight-software builds, ground-tool generators,
-acceptance tests) can only check settings the schema names; a `params` table
-has no declared type. A consumer can require a fully declared scenario:
-
-```python
-from bskforge.loader import load_scenario
-
-config = load_scenario("mission.toml", profile="audited")
-```
-
-- `profile="standard"` (the default) allows `params` tables.
-- `profile="audited"` refuses a `params` table anywhere, listing every one
-  with its document path
-  (`spacecraft[0].sensors[0].params`) in one `AuditError`.
-- The audit runs on the merged document, after `extends` is resolved.
-- An unknown profile name is an error.
-
-Building is identical under both profiles; the profile only constrains loading.
+need no bskforge changes.
 
 ## Examples
 
@@ -214,6 +219,7 @@ Every example is executed by the test suite:
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
+| `module_by_class.toml` | a Basilisk module named by class, filtering the control torque |
 | `monte_carlo.toml` | dispersed initial states (`bskforge mc`) |
 
 ## Status
@@ -239,8 +245,8 @@ with a full `linkBudget` chain) and formation flying (mass-weighted
 barycenter plus Hill-frame relative states), message recorders with
 CSV/parquet/npz export, scene-stream visualization hooks including
 renderer-fed camera instruments (`[[camera]]`, images arrive on
-`opnavImageOutMsg`), and Monte Carlo
-dispersion campaigns (`bskforge mc`).
+`opnavImageOutMsg`), Monte Carlo
+dispersion campaigns (`bskforge mc`), and modules named by class.
 
 Every documented block fails loudly (never silently) when it references
 spacecraft, links or modules that do not exist.
@@ -271,8 +277,9 @@ bskforge is built so that most upstream changes need no bskforge code:
    accepts a `params = { ... }` table validated at build time against the
    *installed* Basilisk module by introspection, so new upstream knobs
    work from TOML immediately (with did-you-mean errors for typos).
-2. **New modules need a schema class and a builder**, with tests and an
-   example, before a scenario can use them.
+2. **New modules are usable at once** as `[[modules]]` or
+   `[[spacecraft.modules]]` entries; one becomes a first-class TOML section
+   (schema class + builder + tests + example) when promoted.
 3. **Removed/renamed modules and changed messages are the only tier that
    forces work** — the flow below catches them.
 

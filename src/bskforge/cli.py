@@ -144,6 +144,11 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
             + ("s" if len(mc.dispersions) != 1 else "")
             + " (used by `bskforge mc`)"
         )
+    owned = sum(len(sc.modules) for sc in config.spacecraft)
+    if config.modules or owned:
+        lines.append(
+            f"modules by class: {len(config.modules)} world, {owned} on spacecraft"
+        )
     return lines
 
 

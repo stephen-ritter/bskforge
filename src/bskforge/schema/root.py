@@ -27,6 +27,7 @@ from bskforge.schema.formation import FormationConfig
 from bskforge.schema.fsw import FswSection, HillFrameRelativeTranslation
 from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
+from bskforge.schema.modules import ModuleConfig
 from bskforge.schema.monte_carlo import MonteCarloSection
 from bskforge.schema.simulation import SimulationSection
 from bskforge.schema.spacecraft import SpacecraftSection
@@ -55,6 +56,7 @@ class ScenarioConfig(ScenarioModel):
     store: list[StoreSection] = Field(default_factory=list)
     downlinks: list[DownlinkConfig] = Field(default_factory=list)
     monte_carlo: MonteCarloSection | None = None
+    modules: list[ModuleConfig] = Field(default_factory=list)
 
     #: scenario file the document was loaded from (``None`` for dicts)
     _source_path: str | None = PrivateAttr(default=None)
@@ -73,6 +75,7 @@ class ScenarioConfig(ScenarioModel):
         names = [sc.name for sc in self.spacecraft]
         self._check_spice_bodies()
         _refuse_duplicates("spacecraft names", names)
+        _refuse_duplicates("module names", [mod.name for mod in self.modules])
         for sc in self.spacecraft:
             self._check_fsw(sc, names)
         self._check_formations(names)

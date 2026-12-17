@@ -20,42 +20,34 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from bskforge.errors import ConfigError
-from bskforge.profiles import PROFILES, STANDARD, audit_document
 from bskforge.schema.root import ScenarioConfig
 
 
-def load_scenario(path: str | Path, *, profile: str = STANDARD) -> ScenarioConfig:
+def load_scenario(path: str | Path) -> ScenarioConfig:
     """Load, resolve and validate a scenario file.
 
     Args:
         path: Filesystem path to a scenario TOML file.
-        profile: ``'standard'`` allows ``params`` tables; ``'audited'`` refuses
-            them. See :mod:`bskforge.profiles`.
 
     Returns:
         A validated :class:`ScenarioConfig`.
 
     Raises:
-        ConfigError: The file is missing, unparsable, fails validation, or uses
-            the escape hatch under a profile that forbids it.
+        ConfigError: The file is missing, unparsable or fails validation.
     """
-    _require_profile(profile)
     path = Path(path)
     if not path.exists():
         raise ConfigError(f"scenario file not found: {path}")
     data = _load_with_extends(path, seen=[])
-    return validate_scenario(data, source=str(path), profile=profile)
+    return validate_scenario(data, source=str(path))
 
 
-def validate_scenario(
-    data: dict[str, Any], source: str = "<dict>", *, profile: str = STANDARD
-) -> ScenarioConfig:
+def validate_scenario(data: dict[str, Any], source: str = "<dict>") -> ScenarioConfig:
     """Validate an in-memory scenario document.
 
     Args:
         data: Raw scenario mapping (as parsed from TOML).
         source: Label used in error messages.
-        profile: See :func:`load_scenario`.
 
     Returns:
         A validated :class:`ScenarioConfig`.
@@ -63,12 +55,8 @@ def validate_scenario(
     Raises:
         ConfigError: Validation failed; the message carries suggestions.
     """
-    _require_profile(profile)
     data = dict(data)
     data.pop("extends", None)
-    if profile != STANDARD:
-        # Audit before schema validation so field errors do not bury the refusal.
-        audit_document(data, source=source, profile=profile)
     try:
         config = ScenarioConfig(**data)
     except ValidationError as exc:
@@ -76,15 +64,6 @@ def validate_scenario(
     if source != "<dict>":
         config.set_source_path(source)
     return config
-
-
-def _require_profile(profile: str) -> None:
-    """Refuse an unknown profile rather than loading as 'standard'."""
-    if profile not in PROFILES:
-        raise ConfigError(
-            f"unknown scenario profile {profile!r} (known profiles: "
-            f"{', '.join(PROFILES)})"
-        )
 
 
 def _load_with_extends(path: Path, seen: list[Path]) -> dict[str, Any]:

@@ -24,6 +24,7 @@ from bskforge.schema.effectors import (
 )
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.fsw import FswSection
+from bskforge.schema.modules import ModuleConfig
 from bskforge.schema.orbit import OrbitConfig
 from bskforge.schema.power import PowerSection
 from bskforge.schema.recorder import RecorderConfig
@@ -108,6 +109,7 @@ class SpacecraftSection(ScenarioModel):
         link: RF links to ground stations, one per station.
         power: Electrical system; absent builds no power modules.
         thermal: Thermal nodes and gauges; absent builds no thermal modules.
+        modules: Basilisk modules named by class, owned by this vehicle.
     """
 
     name: str
@@ -127,10 +129,11 @@ class SpacecraftSection(ScenarioModel):
     viz: SpacecraftViz = Field(default_factory=SpacecraftViz)
     ground_stations: list[str] = Field(default_factory=list)
     link: list[StationLinkConfig] = Field(default_factory=list)
+    modules: list[ModuleConfig] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:
-        for group in (self.sensors, self.effectors, self.hinge):
+        for group in (self.sensors, self.effectors, self.hinge, self.modules):
             names = [
                 getattr(item, "name", None) or getattr(item, "type", "")
                 for item in group

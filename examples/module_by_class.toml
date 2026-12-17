@@ -1,0 +1,68 @@
+# A Basilisk module named by class: a low-pass filter between the control law
+# and the wheels. Any importable class runs this way, including external modules
+# (module = "Basilisk.ExternalModules.<name>.<Class>").
+
+[simulation]
+name = "Torque filter module"
+duration = 300.0
+
+[simulation.dt]
+dynamics = 0.1
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[[spacecraft]]
+name = "sc1"
+
+[spacecraft.hub]
+mass = 750.0
+[spacecraft.hub.inertia]
+ixx = 900.0
+iyy = 800.0
+izz = 600.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7000e3
+e = 0.001
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.01
+[[spacecraft.effectors.wheels]]
+direction_B = [1, 0, 0]
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 1, 0]
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 0, 1]
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 3.5
+p = 30.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+# The filter reads the control law's torque; the wheels' allocator and the external
+# torque effector read the filtered torque instead.
+[[spacecraft.modules]]
+module = "Basilisk.fswAlgorithms.lowPassFilterTorqueCommand.lowPassFilterTorqueCommand"
+name = "torqueFilter"
+task = "fsw"
+settings = { wc = 0.5 }  # cut-off frequency [rad/s]
+inputs = { cmdTorqueInMsg = "sc1_mrpFeedback.cmdTorqueOutMsg" }
+outputs = { cmdTorqueOutMsg = ["sc1_rwMotorTorque.vehControlInMsg", "sc1_extFT.cmdTorqueInMsg"] }
+record = ["cmdTorqueOutMsg"]
+
+[spacecraft.logging.state]
+sample_time = 0.5

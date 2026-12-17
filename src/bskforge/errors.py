@@ -19,10 +19,6 @@ class ConfigError(BskForgeError):
     """A scenario file failed schema validation or resolution."""
 
 
-class AuditError(ConfigError):
-    """A document used a ``params`` table under ``profile="audited"``."""
-
-
 class UnsupportedError(BskForgeError):
     """A configured feature is not supported."""
 

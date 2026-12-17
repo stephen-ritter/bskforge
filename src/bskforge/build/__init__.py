@@ -21,6 +21,7 @@ from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
 from bskforge.build.ground import build_ground_stations
+from bskforge.build.modules import build_modules, check_modules
 from bskforge.build.registry import builder_for
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
@@ -41,12 +42,14 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     """Assemble the complete Basilisk graph for one scenario.
 
     Ground stations precede station links; power and thermal follow every
-    module they read and precede the recorders that sample them.
+    module they read and precede the recorders that sample them. Modules named
+    by class are checked first and built after every domain block.
 
     Raises:
         UnsupportedError: A configured feature is scheduled for a later phase.
         BuildError: The graph is internally inconsistent.
     """
+    check_modules(config)
     ctx = SimContext(config)
 
     build_world(ctx)
@@ -78,6 +81,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_downlinks(ctx)
     power.build_power(ctx)
     thermal.build_thermal(ctx)
+    build_modules(ctx)
     recorders.build_recorders(ctx)
     viz.build_viz(ctx)
     camera.build_cameras(ctx)

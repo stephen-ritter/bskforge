@@ -190,6 +190,7 @@ class TestRun:
                 "single_sat_with_sensors.toml",
                 {"sc1.state", "sc1.css1", "sc1.css2", "sc1.st", "sc1.imu"},
             ),
+            ("module_by_class.toml", {"sc1.state", "sc1.torqueFilter.cmdTorqueOutMsg"}),
             (
                 "earth_environment.toml",
                 {"sc1.state", "sc1.tam", "sc1.css1", "sc1.st", "sc1.imu"},

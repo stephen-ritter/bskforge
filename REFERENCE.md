@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]` and `[[downlinks]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[store]` | array[table] |  |
 | `[downlinks]` | array[table] |  |
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
+| `[modules]` | array[table] |  |
 
 ## `[simulation]`
 [simulation]: global run parameters.
@@ -137,6 +138,7 @@ Planet shadow model: [environment.eclipse].
 | `viz` | `SpacecraftViz` |  |  |  |
 | `ground_stations` | array[str] |  |  |  |
 | `link` | array[table] |  |  |  |
+| `modules` | array[table] |  |  |  |
 
 ### `[spacecraft.hub]`
 Rigid-body hub properties: [spacecraft.hub].
@@ -715,6 +717,20 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
 
+### `[[spacecraft.modules]]`
+One Basilisk module instance.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `module` | str |  | ✅ |  |
+| `name` | str |  | ✅ |  |
+| `task` | `dynamics` / `fsw` | `'dynamics'` |  |  |
+| `priority` | int | `-1` |  |  |
+| `settings` | table |  |  |  |
+| `inputs` | table |  |  |  |
+| `outputs` | table |  |  |  |
+| `record` | array[str] |  |  |  |
+
 ## `[[ground_station]]`
 One ground station: [[ground_station]].
 
@@ -906,3 +922,17 @@ Uniform hub mass: quantity = "mass".
 | `quantity` | str | `'mass'` |  |  |
 | `spacecraft` | str |  | ✅ |  |
 | `range` | array[float] |  | ✅ |  |
+
+## `[[modules]]`
+One Basilisk module instance.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `module` | str |  | ✅ |  |
+| `name` | str |  | ✅ |  |
+| `task` | `dynamics` / `fsw` | `'dynamics'` |  |  |
+| `priority` | int | `-1` |  |  |
+| `settings` | table |  |  |  |
+| `inputs` | table |  |  |  |
+| `outputs` | table |  |  |  |
+| `record` | array[str] |  |  |  |
