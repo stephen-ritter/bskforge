@@ -28,6 +28,9 @@ from bskforge.build.spacecraft import build_vehicle
 from bskforge.build.structure import build_structure
 from bskforge.build.translation import build_translations
 from bskforge.build.world import build_world
+from bskforge.errors import ModeError
+from bskforge.modes import FswModes
+from bskforge.schema.fsw import did_you_mean
 from bskforge.schema.root import ScenarioConfig
 
 
@@ -36,6 +39,25 @@ class BuiltScenario:
     """A fully assembled, not-yet-initialized Basilisk scenario."""
 
     context: SimContext
+
+    def modes(self, vehicle: str) -> FswModes:
+        """Return the pointing modes of ``vehicle``.
+
+        Raises:
+            ModeError: The vehicle is unknown or declares no modes.
+        """
+        bundle = self.context.bundles.get(vehicle)
+        if bundle is None:
+            names = sorted(self.context.bundles)
+            raise ModeError(
+                f"no spacecraft {vehicle!r}{did_you_mean(vehicle, names)}; "
+                f"spacecraft: {names}"
+            )
+        if bundle.modes is None:
+            raise ModeError(
+                f"spacecraft {vehicle!r} declares no [[spacecraft.fsw.modes]]"
+            )
+        return bundle.modes
 
 
 def build_scenario(config: ScenarioConfig) -> BuiltScenario:

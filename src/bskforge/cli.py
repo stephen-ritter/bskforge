@@ -105,8 +105,13 @@ def _scenario_summary(config: ScenarioConfig) -> list[str]:
         fsw = sc.fsw
         fsw_text = "fsw off"
         if fsw is not None:
+            modes = (
+                "modes " + ",".join(mode.name for mode in fsw.modes)
+                if fsw.modes
+                else None
+            )
             modules = [
-                fsw.guidance.type if fsw.guidance else None,
+                fsw.guidance.type if fsw.guidance else modes,
                 fsw.estimator.type if fsw.estimator else None,
                 fsw.control.type if fsw.control else None,
             ]

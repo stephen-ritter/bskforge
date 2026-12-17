@@ -497,6 +497,8 @@ Torque arriving in pulses: type = "torquePulse".
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
+| `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `simpleNav`, `sunlineSuKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
@@ -504,6 +506,97 @@ Torque arriving in pulses: type = "torquePulse".
 | `translation` | `type` ∈ {`hillFrameRelative`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
+
+### `[[spacecraft.fsw.modes]]`
+[[spacecraft.fsw.modes]]: a named pointing mode and its guidance.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ | Lowercase letters, digits and _ |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+
+### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
+Inertial pointing reference: type = "inertial3D".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'inertial3D'` |  |  |
+| `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `velocityPoint`
+Velocity (ram) pointing: type = "velocityPoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'velocityPoint'` |  |  |
+| `mu` | float / `null` | `None` |  | Central-body gravitational parameter [m^3/s^2]; taken from the world's central body when unset |
+
+### `[spacecraft.fsw.modes.guidance]` — `hillPoint`
+LVLH (nadir) pointing: type = "hillPoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'hillPoint'` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `sunSafePoint`
+Sun-safe pointing: type = "sunSafePoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'sunSafePoint'` |  |  |
+| `sun_axis_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+| `spin_rate` | float | `0.0` |  | Spin about the sunline [rad/s] when the sun is not visible |
+
+### `[spacecraft.fsw.modes.guidance]` — `locationPointing`
+Ground/body/target pointing: type = "locationPointing".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'locationPointing'` |  |  |
+| `target_body` | str / `null` | `None` |  |  |
+| `target_latlon` | array[float] / `null` | `None` |  | [latitude, longitude, elevation] [deg, deg, m] on the central body |
+| `target_position_N` | array[float] / `null` | `None` |  |  |
+| `point_axis_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+| `scan_axis_B` | array[float] | `[0.0, 1.0, 0.0]` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `vehiclePoint`
+Point at another vehicle: type = "vehiclePoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'vehiclePoint'` |  |  |
+| `target` | str |  | ✅ |  |
+| `point_axis_B` | array[float] | `[0.0, 0.0, -1.0]` |  |  |
+| `scan_axis_B` | array[float] | `[0.0, 1.0, 0.0]` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `celestialTwoBodyPoint`
+Two-body constrained pointing: type = "celestialTwoBodyPoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'celestialTwoBodyPoint'` |  |  |
+| `target_body` | str |  | ✅ |  |
+| `constraint_body` | str | `'sun'` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `waypointReference`
+File-driven attitude timeline: type = "waypointReference".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'waypointReference'` |  |  |
+| `waypoint_file` | str |  | ✅ |  |
+| `delimiter` | str | `','` |  |  |
+| `attitude_type` | `0` / `1` / `2` | `0` |  |  |
+| `reference_frame` | bool | `False` |  |  |
+| `header_lines` | int | `0` |  |  |
 
 ### `[spacecraft.fsw.deadband]`
 [spacecraft.fsw.deadband]: pointing deadband with hysteresis.

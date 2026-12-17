@@ -18,6 +18,7 @@ from Basilisk.architecture import messaging
 from Basilisk.utilities import SimulationBaseClass, macros
 
 from bskforge.errors import BuildError
+from bskforge.modes import FswModes
 from bskforge.schema.root import ScenarioConfig
 from bskforge.schema.spacecraft import SpacecraftSection
 
@@ -83,6 +84,7 @@ class SpacecraftBundle:
     css_clusters: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     hinge_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     estimator_msg: Any = None
+    modes: FswModes | None = None
     recorders: list[RecorderSpec] = field(default_factory=list)
 
 

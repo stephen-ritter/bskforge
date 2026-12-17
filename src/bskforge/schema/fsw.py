@@ -14,12 +14,13 @@ message graph between them.
 
 from __future__ import annotations
 
+import difflib
 import math
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from bskforge.schema.base import PassthroughModel, Vec3
+from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 
 
 # --- Guidance --------------------------------------------------------------
@@ -195,6 +196,51 @@ GuidanceConfig = Annotated[
     | WaypointReferenceGuidance,
     Field(discriminator="type"),
 ]
+
+
+#: Kinds of runtime guidance parameter: a 3-vector, a number, or a vehicle name.
+ParameterKind = Literal["vec3", "float", "vehicle"]
+
+
+def runtime_parameters(guidance: GuidanceConfig) -> dict[str, ParameterKind]:
+    """Return the parameters a mode with this guidance can change while flying."""
+    if isinstance(guidance, Inertial3DGuidance):
+        return {"sigma_R0N": "vec3"}
+    if isinstance(guidance, LocationPointingGuidance):
+        if guidance.target_latlon is not None:
+            return {"lat": "float", "lon": "float", "alt": "float"}
+        if guidance.target_position_N is not None:
+            return {"target_position_N": "vec3"}
+        return {}
+    if isinstance(guidance, VehiclePointGuidance):
+        return {"target": "vehicle"}
+    return {}
+
+
+def did_you_mean(name: str, options: list[str]) -> str:
+    """Return `` (did you mean 'x'?)`` for the closest option, or an empty string."""
+    close = difflib.get_close_matches(name, options, n=1, cutoff=0.5)
+    return f" (did you mean {close[0]!r}?)" if close else ""
+
+
+class FswMode(ScenarioModel):
+    """``[[spacecraft.fsw.modes]]``: a named pointing mode and its guidance.
+
+    Every mode's guidance module is built at start; the active mode's output
+    feeds the one tracking-error and control chain.
+
+    Attributes:
+        name: Mode name: lowercase letters, digits and ``_``.
+        guidance: The guidance block, as ``[spacecraft.fsw.guidance]`` takes it.
+    """
+
+    name: str = Field(
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="Lowercase letters, digits and _",
+    )
+    guidance: GuidanceConfig = Field(
+        description="Guidance block; runtime parameters depend on its type"
+    )
 
 
 # --- Estimator -------------------------------------------------------------
@@ -524,6 +570,9 @@ class FswSection(PassthroughModel):
 
     Attributes:
         guidance: Attitude reference generator.
+        modes: Named pointing modes, each with its own guidance; replaces
+            ``guidance``.
+        default_mode: The mode active at start; required with ``modes``.
         estimator: Attitude estimate feeding the control law.
         control: Attitude control law producing a commanded body torque.
         deadband: Pointing deadband in front of the control law.
@@ -534,6 +583,13 @@ class FswSection(PassthroughModel):
     """
 
     guidance: GuidanceConfig | None = None
+    modes: list[FswMode] = Field(
+        default_factory=list,
+        description="Named pointing modes; the active one feeds the controller",
+    )
+    default_mode: str | None = Field(
+        None, description="Mode active at start; required with modes"
+    )
     estimator: EstimatorConfig | None = None
     control: ControlConfig | None = None
     deadband: PointingDeadbandConfig | None = None
@@ -551,3 +607,44 @@ class FswSection(PassthroughModel):
                 "declare [spacecraft.fsw.control] as well"
             )
         return self
+
+    @model_validator(mode="after")
+    def _modes_are_consistent(self) -> FswSection:
+        """Check mode names, the default mode and what modes need."""
+        if not self.modes:
+            if self.default_mode is not None:
+                raise ValueError(
+                    "default_mode names a mode, but no [[spacecraft.fsw.modes]] "
+                    "are declared"
+                )
+            return self
+        if self.guidance is not None:
+            raise ValueError(
+                "declare either [spacecraft.fsw.guidance] or "
+                "[[spacecraft.fsw.modes]], not both; a single guidance is one mode"
+            )
+        names = [mode.name for mode in self.modes]
+        repeated = duplicates(names)
+        if repeated:
+            raise ValueError(f"mode names {repeated} are used more than once")
+        if self.default_mode is None:
+            raise ValueError(
+                f"default_mode is required with modes; declared modes: {names}"
+            )
+        if self.default_mode not in names:
+            raise ValueError(
+                f"default_mode {self.default_mode!r} is not a declared mode"
+                f"{did_you_mean(self.default_mode, names)}; declared modes: {names}"
+            )
+        if self.control is None:
+            raise ValueError(
+                "modes choose the reference a controller follows; declare "
+                "[spacecraft.fsw.control] as well"
+            )
+        return self
+
+    def guidances(self) -> list[GuidanceConfig]:
+        """Return every guidance block: the single one, or one per mode."""
+        if self.guidance is not None:
+            return [self.guidance]
+        return [mode.guidance for mode in self.modes]

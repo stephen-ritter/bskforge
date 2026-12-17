@@ -192,6 +192,42 @@ record = ["cmdTorqueOutMsg"]     # stream sc1.torqueFilter.cmdTorqueOutMsg
 
 See [`examples/module_by_class.toml`](examples/module_by_class.toml).
 
+## Pointing modes
+
+A vehicle may declare named modes instead of one `[spacecraft.fsw.guidance]`.
+Every mode's guidance module is built at start, and one tracking-error,
+control and allocation chain follows the active mode:
+
+```toml
+[spacecraft.fsw]
+default_mode = "sun_safe"
+
+[[spacecraft.fsw.modes]]
+name = "sun_safe"
+guidance = { type = "sunSafePoint" }
+
+[[spacecraft.fsw.modes]]
+name = "inertial_hold"
+guidance = { type = "inertial3D", sigma_R0N = [0.0, 0.0, 0.0] }
+```
+
+Between simulation steps, `built.modes("sc1").select("inertial_hold",
+sigma_R0N=[0.1, 0.0, 0.0])` switches the mode and `set_parameters` changes a
+mode's runtime parameters without switching:
+
+| guidance | runtime parameters |
+| --- | --- |
+| `inertial3D` | `sigma_R0N` |
+| `locationPointing` with `target_latlon` | `lat`, `lon` [deg], `alt` [m] |
+| `locationPointing` with `target_position_N` | `target_position_N` |
+| `vehiclePoint` | `target` (another vehicle's name) |
+| others | none |
+
+Unknown modes, parameters and out-of-range values raise `ModeError` with a
+did-you-mean, and change nothing. `guidance_msg` is the error the controller
+reads in the active mode; `reference_msg` is the active reference, or `None`
+for `sunSafePoint`, which emits its error directly.
+
 ## Sections owned by another tool
 
 A tool that keeps its own top-level sections in the scenario file lists them in
@@ -227,6 +263,7 @@ Every example is executed by the test suite:
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
+| `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
 | `module_by_class.toml` | a Basilisk module named by class, filtering the control torque |

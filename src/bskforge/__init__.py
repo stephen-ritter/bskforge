@@ -10,7 +10,7 @@
 
 __version__ = "0.17.0"
 
-from bskforge.errors import BuildError, ConfigError, UnsupportedError
+from bskforge.errors import BuildError, ConfigError, ModeError, UnsupportedError
 from bskforge.loader import load_scenario, validate_scenario
 from bskforge.runner import ScenarioRunner, ScenarioRunResult, run_scenario
 from bskforge.schema.root import ScenarioConfig
@@ -19,6 +19,7 @@ from bskforge.stepping import run_events, step_processes
 __all__ = [
     "BuildError",
     "ConfigError",
+    "ModeError",
     "ScenarioConfig",
     "ScenarioRunResult",
     "ScenarioRunner",

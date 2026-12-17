@@ -24,7 +24,11 @@ from bskforge.schema.comm import (
 from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
-from bskforge.schema.fsw import FswSection, HillFrameRelativeTranslation
+from bskforge.schema.fsw import (
+    FswSection,
+    GuidanceConfig,
+    HillFrameRelativeTranslation,
+)
 from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
 from bskforge.schema.modules import ModuleConfig
@@ -57,7 +61,6 @@ class ScenarioConfig(ScenarioModel):
     downlinks: list[DownlinkConfig] = Field(default_factory=list)
     monte_carlo: MonteCarloSection | None = None
     modules: list[ModuleConfig] = Field(default_factory=list)
-
     external_sections: list[str] = Field(
         default_factory=list,
         description="Top-level sections another tool owns; bskforge skips them",
@@ -158,18 +161,19 @@ class ScenarioConfig(ScenarioModel):
                     f"spacecraft {sc.name!r}: {kind} requires "
                     f"{' and '.join(needed)} effectors"
                 )
-        if fsw.guidance is not None:
-            self._check_guidance(sc, fsw, names)
+        for guid in fsw.guidances():
+            self._check_guidance(sc, fsw, guid, names)
         if fsw.translation is not None:
             self._check_hold(sc, fsw, fsw.translation, names)
 
     def _check_guidance(
-        self, sc: SpacecraftSection, fsw: FswSection, names: list[str]
+        self,
+        sc: SpacecraftSection,
+        fsw: FswSection,
+        guid: GuidanceConfig,
+        names: list[str],
     ) -> None:
-        """Check a guidance mode's target and ephemeris needs."""
-        guid = fsw.guidance
-        if guid is None:
-            return
+        """Check a guidance block's target and ephemeris needs."""
         if guid.type == "vehiclePoint":
             if guid.target == sc.name:
                 raise ValueError(

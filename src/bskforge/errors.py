@@ -25,3 +25,7 @@ class UnsupportedError(BskForgeError):
 
 class BuildError(BskForgeError):
     """The Basilisk simulation graph could not be constructed."""
+
+
+class ModeError(BskForgeError):
+    """A pointing-mode switch or parameter was refused."""

@@ -1,0 +1,94 @@
+# Pointing modes: sun-safe, inertial hold and nadir share one control chain.
+# Switch with built.modes("sc1").select("inertial_hold", sigma_R0N=[...]).
+# A tool that adds its own top-level sections lists them in external_sections.
+
+external_sections = ["lesson"]
+
+[simulation]
+name = "LEO pointing modes"
+duration = 600.0
+
+[simulation.dt]
+dynamics = 0.1
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[[spacecraft]]
+name = "sc1"
+
+[spacecraft.hub]
+mass = 750.0
+
+[spacecraft.hub.inertia]
+ixx = 900.0
+iyy = 800.0
+izz = 600.0
+
+[spacecraft.orbit]
+type = "elements"
+
+[spacecraft.orbit.elements]
+a = 1.0e7
+e = 0.01
+i = 33.3
+raan = 48.2
+omega = 347.8
+trueAnomaly = 85.3
+
+[spacecraft.attitude.initial]
+sigma_BN = [0.1, 0.2, -0.3]
+omega_BN_B = [0.001, -0.01, 0.03]
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.01
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1, 0, 0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 1, 0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 0, 1]
+
+[spacecraft.fsw]
+default_mode = "sun_safe"
+
+[[spacecraft.fsw.modes]]
+name = "sun_safe"
+guidance = { type = "sunSafePoint", sun_axis_B = [0.0, 0.0, 1.0] }
+
+[[spacecraft.fsw.modes]]
+name = "inertial_hold"
+guidance = { type = "inertial3D", sigma_R0N = [0.0, 0.0, 0.0] }
+
+[[spacecraft.fsw.modes]]
+name = "nadir"
+guidance = { type = "hillPoint" }
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 3.5
+p = 30.0
+ki = -1.0
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[spacecraft.logging.state]
+sample_time = 0.5
+
+[spacecraft.logging.control_torque]
+sample_time = 0.5
+
+[logging]
+
+# Owned by another tool; bskforge does not read it.
+[lesson]
+title = "Hold, then slew"
