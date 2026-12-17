@@ -122,3 +122,44 @@ def test_a_malformed_module_is_refused_at_load(modules, owned, expected):
     """Duplicate names, bad endpoints, bare classes and unknown tasks fail to load."""
     with pytest.raises(ConfigError, match=expected):
         validate_scenario(scenario(modules, owned))
+
+
+def test_a_module_reads_the_sun_ephemeris_by_the_ephemeris_tag():
+    """simpleNav fed ``ephemeris.sun`` reports a unit sun heading, SPICE or static."""
+    nav = {
+        "module": NAV,
+        "name": "nav",
+        "inputs": {
+            "scStateInMsg": "sc1.scStateOutMsg",
+            "sunStateInMsg": "ephemeris.sun",
+        },
+        "record": ["attOutMsg"],
+    }
+    for world in (
+        {"central_body": "earth"},
+        {
+            "central_body": "earth",
+            "epoch": "2026-09-22 00:00:00.0 TDB",
+            "spice": {"enabled": True},
+            "gravities": [{"name": "earth", "central": True}, {"name": "sun"}],
+        },
+    ):
+        data = scenario([nav]) | {"world": world}
+        result = ScenarioRunner(validate_scenario(data)).run(duration=10.0)
+        heading = np.array(
+            result.frames["nav.attOutMsg"].filter(like="vehSunPntBdy").iloc[-1]
+        )
+        assert np.isclose(np.linalg.norm(heading), 1.0), (
+            f"sun heading {heading} with world {world}"
+        )
+
+
+def test_an_unknown_ephemeris_body_names_the_tag():
+    """A body the ephemeris does not publish is refused at build."""
+    nav = {
+        "module": NAV,
+        "name": "nav",
+        "inputs": {"sunStateInMsg": "ephemeris.vulcan"},
+    }
+    with pytest.raises(BuildError, match="'ephemeris' has no message 'vulcan'"):
+        ScenarioRunner(validate_scenario(scenario([nav]))).build()

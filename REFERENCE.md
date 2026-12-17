@@ -111,8 +111,8 @@ Planetary atmosphere: [environment.atmosphere].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | `exponential` / `msis` | `'exponential'` |  |  |
-| `ap` | float | `4.0` |  | Daily Ap index (MSIS) |
-| `f107` | float | `150.0` |  | F10.7 flux (MSIS) |
+| `ap` | float | `4.0` |  | Ap index, every MSIS Ap input |
+| `f107` | float | `150.0` |  | F10.7 flux, mean and previous day (MSIS) |
 
 ### `[environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -634,8 +634,8 @@ Planetary atmosphere: [environment.atmosphere].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | `exponential` / `msis` | `'exponential'` |  |  |
-| `ap` | float | `4.0` |  | Daily Ap index (MSIS) |
-| `f107` | float | `150.0` |  | F10.7 flux (MSIS) |
+| `ap` | float | `4.0` |  | Ap index, every MSIS Ap input |
+| `f107` | float | `150.0` |  | F10.7 flux, mean and previous day (MSIS) |
 
 ### `[spacecraft.environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -806,9 +806,18 @@ One [[spacecraft.link]]: this spacecraft's link to a ground station.
 | --- | --- | --- | --- | --- |
 | `station` | str |  | ✅ | [[ground_station]] name |
 | `min_cnr_db` | float / `null` | `None` |  | Minimum carrier-to-noise ratio [dB] |
+| `rate_steps` | array[table] |  |  |  |
 | `antenna` | `AntennaConfig` |  |  |  |
 | `pointing_loss` | bool | `False` |  |  |
 | `atmos_att` | bool | `False` |  |  |
+
+### `[[spacecraft.link.rate_steps]]`
+A downlink data rate, in force while the margin is at least min_margin_db.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `min_margin_db` | float |  | ✅ | Lowest CNR margin over min_cnr_db [dB] |
+| `bit_rate` | float |  | ✅ | Downlink data rate [bit/s] |
 
 ### `[spacecraft.link.antenna]`
 One RF antenna end of a link (simpleAntenna.SimpleAntenna).

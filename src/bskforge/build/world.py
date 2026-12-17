@@ -25,6 +25,8 @@ from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.world import GravityBody
 
+#: Tag under which ``[[modules]]`` endpoints reach the planet ephemerides.
+EPHEMERIS_TAG = "ephemeris"
 #: Planet names mapped to ``gravBodyFactory`` factory methods.
 FACTORY_METHODS = {
     "sun": "createSun",
@@ -92,6 +94,7 @@ def build_world(ctx: SimContext) -> None:
 
     if world.spice.enabled:
         _build_spice(ctx, central_key)
+    _register_ephemerides(ctx)
 
 
 def _build_spice(ctx: SimContext, central_key: str) -> None:
@@ -135,6 +138,28 @@ def _build_spice(ctx: SimContext, central_key: str) -> None:
 
     for index, name in enumerate(ctx.grav_factory.spicePlanetNames):
         ctx.planet_state_msgs[str(name).lower()] = spice.planetStateOutMsgs[index]
+
+
+class Ephemerides:
+    """The ``ephemeris`` tag: one planet-state message per body, named in lower case.
+
+    ``sun`` is always present (SPICE when it publishes the sun, else ``[world.sun]``),
+    so a ``[[modules]]`` input reads ``"ephemeris.sun"`` or ``"ephemeris.<body>"``.
+    """
+
+    ModelTag = EPHEMERIS_TAG
+
+    def __init__(self, messages: dict[str, Any]) -> None:
+        """Expose each message as an attribute."""
+        for name, msg in messages.items():
+            setattr(self, name, msg)
+
+
+def _register_ephemerides(ctx: SimContext) -> None:
+    """Register the planet-state messages under the ``ephemeris`` tag."""
+    messages = dict(ctx.planet_state_msgs)
+    messages["sun"] = ctx.ensure_sun_msg()
+    ctx.register_tag(EPHEMERIS_TAG, Ephemerides(messages))
 
 
 def _apply_grav_model(body: Any, body_cfg: GravityBody) -> None:

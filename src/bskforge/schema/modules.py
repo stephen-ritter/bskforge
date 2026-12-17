@@ -34,7 +34,8 @@ class ModuleConfig(ScenarioModel):
         task: Task the module runs on.
         priority: Model priority on that task (higher runs earlier).
         settings: Attributes set on the module before the simulation starts.
-        inputs: The module's input message -> the ``"tag.outMsgName"`` it reads.
+        inputs: The module's input message -> the ``"tag.outMsgName"`` it reads;
+            ``"ephemeris.sun"`` and ``"ephemeris.<body>"`` name planet states.
         outputs: The module's output message -> the ``"tag.inMsgName"`` readers
             that read it instead of their current source.
         record: Output messages recorded as ``<tag>.<message>`` streams.
