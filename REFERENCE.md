@@ -652,7 +652,7 @@ Planet shadow model: [environment.eclipse].
 | --- | --- | --- | --- | --- |
 | `battery` | `BatteryConfig` | `{"params": {}, "capacity_ws": 36000.0, "initial_fraction": 0.8}` |  |  |
 | `array` | `ArrayConfig` | `{"params": {}, "nHat_B": [0.0, 0.0, 1.0], "area_m2": 4.0, "efficiency": 0.28}` |  |  |
-| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5}` |  |  |
+| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5, "devices": []}` |  |  |
 | `monitor` | `PowerMonitorConfig` / `null` | `None` |  |  |
 
 ### `[spacecraft.power.battery]`
@@ -683,6 +683,16 @@ Electrical loads: [spacecraft.power.loads].
 | `wheels` | bool | `True` |  |  |
 | `wheel_base_w` | float | `5.0` |  | per-wheel baseline [W] |
 | `wheel_efficiency` | float | `0.5` |  | elec<->mech [-] |
+| `devices` | array[table] |  |  |  |
+
+### `[[spacecraft.power.loads.devices]]`
+One named constant load: [[spacecraft.power.loads.devices]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `power_w` | float |  | ✅ | draw while on [W] |
 
 ### `[spacecraft.power.monitor]`
 Independent energy accumulator over the bus: [spacecraft.power.monitor].

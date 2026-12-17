@@ -8,16 +8,17 @@
 
 """Electrical power: ``[spacecraft.power]``.
 
-One body-mounted solar array, one battery, a housekeeping load and optional
-reaction-wheel loads. Power is observational: it never limits torque or
-sensors. An absent section builds no power modules. Units are SI (W, J, m^2).
+One body-mounted solar array, one battery, a housekeeping load, optional
+reaction-wheel loads and named device loads. Power is observational: it never
+limits torque or sensors, and nothing in bskforge switches a load. An absent
+section builds no power modules. Units are SI (W, J, m^2).
 """
 
 from __future__ import annotations
 
 from pydantic import Field, field_validator, model_validator
 
-from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3
+from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 
 
 class BatteryConfig(PassthroughModel):
@@ -68,6 +69,21 @@ class ArrayConfig(PassthroughModel):
         return value
 
 
+class DeviceLoadConfig(PassthroughModel):
+    """One named constant load: ``[[spacecraft.power.loads.devices]]``.
+
+    Built as a ``SimplePowerSink`` tagged ``<vehicle>_dev_<name>``; its
+    ``powerStatus`` switches it, and it starts on.
+
+    Attributes:
+        name: Device name, unique within the vehicle.
+        power_w: Draw while on [W].
+    """
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    power_w: float = Field(gt=0, description="draw while on [W]")
+
+
 class LoadsConfig(ScenarioModel):
     """Electrical loads: ``[spacecraft.power.loads]``.
 
@@ -77,21 +93,25 @@ class LoadsConfig(ScenarioModel):
         wheels: Add a ``ReactionWheelPower`` load per wheel, including
             regeneration; ignored when the vehicle has no wheels.
         wheel_efficiency: Electrical-to-mechanical efficiency, both directions.
+        devices: Named constant loads, one ``SimplePowerSink`` each.
     """
 
     housekeeping_w: float = Field(12.0, ge=0, description="constant bus load [W]")
     wheels: bool = True
     wheel_base_w: float = Field(5.0, ge=0, description="per-wheel baseline [W]")
     wheel_efficiency: float = Field(0.5, gt=0, le=1, description="elec<->mech [-]")
+    devices: list[DeviceLoadConfig] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _require_a_load(self) -> LoadsConfig:
-        """Reject a loads table that declares no load."""
-        if self.housekeeping_w == 0.0 and not self.wheels:
+        """Reject a loads table that declares no load, or a device name twice."""
+        if self.housekeeping_w == 0.0 and not self.wheels and not self.devices:
             raise ValueError(
-                "loads: housekeeping_w = 0 AND wheels = false declares no load "
-                "at all; drop [spacecraft.power.loads] or declare a load"
+                "loads: housekeeping_w = 0, wheels = false and no devices declares "
+                "no load at all; drop [spacecraft.power.loads] or declare a load"
             )
+        if dupes := duplicates(device.name for device in self.devices):
+            raise ValueError(f"loads: duplicate device names: {dupes}")
         return self
 
 
@@ -115,6 +135,7 @@ class PowerSection(ScenarioModel):
 __all__ = [
     "ArrayConfig",
     "BatteryConfig",
+    "DeviceLoadConfig",
     "LoadsConfig",
     "PowerMonitorConfig",
     "PowerSection",

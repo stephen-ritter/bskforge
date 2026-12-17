@@ -170,6 +170,76 @@ class TestBudgetPhysics:
         assert spent_with > 2.0 * spent_without, (spent_with, spent_without)
 
 
+ECLIPSE_ORBIT = {
+    "type": "rv",
+    "rv": {"position": [-7.0e6, 0.0, 0.0], "velocity": [0.0, -7546.1, 0.0]},
+}
+
+
+class TestDeviceLoads:
+    def test_each_device_is_a_tagged_sink_on_the_battery(self):
+        """Two devices add their draw to the housekeeping load in eclipse."""
+        config = power_scenario(
+            {
+                "orbit": ECLIPSE_ORBIT,
+                "power": {
+                    "battery": {"capacity_ws": 36000.0, "initial_fraction": 0.5},
+                    "loads": {
+                        "housekeeping_w": 12.0,
+                        "wheels": False,
+                        "devices": [
+                            {"name": "camera", "power_w": 6.0},
+                            {"name": "heater", "power_w": 2.0},
+                        ],
+                    },
+                },
+            }
+        )
+        ctx = fly(config, 60.0)
+        camera = ctx.modules_by_tag["sc1_dev_camera"].nodePowerOutMsg.read()
+        assert camera.netPower == pytest.approx(-6.0)
+        _level, net = battery_state(ctx)
+        assert net == pytest.approx(-20.0, abs=1e-6)
+
+    def test_a_device_switched_off_draws_nothing(self):
+        """``powerStatus = 0`` on a device sink removes its draw."""
+        config = power_scenario(
+            {
+                "orbit": ECLIPSE_ORBIT,
+                "power": {
+                    "loads": {
+                        "housekeeping_w": 12.0,
+                        "wheels": False,
+                        "devices": [{"name": "camera", "power_w": 6.0}],
+                    },
+                },
+            }
+        )
+        built = ScenarioRunner(config).build()
+        built.context.modules_by_tag["sc1_dev_camera"].powerStatus = 0
+        built.context.sim.ConfigureStopTime(int(10e9))
+        built.context.sim.InitializeSimulation()
+        built.context.sim.ExecuteSimulation()
+        _level, net = battery_state(built.context)
+        assert net == pytest.approx(-12.0, abs=1e-6)
+
+    def test_duplicate_device_names_are_refused(self):
+        """Two devices with one name are refused before anything builds."""
+        with pytest.raises(ConfigError, match="duplicate device names"):
+            power_scenario(
+                {
+                    "power": {
+                        "loads": {
+                            "devices": [
+                                {"name": "camera", "power_w": 6.0},
+                                {"name": "camera", "power_w": 2.0},
+                            ]
+                        }
+                    }
+                }
+            )
+
+
 class TestReadOnly:
     # Derivatives written at the end of the first step; their t0 sample is
     # uninitialized memory, so it is excluded from the exact comparison.

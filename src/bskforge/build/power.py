@@ -9,8 +9,9 @@
 """Power build phase: ``[spacecraft.power]`` battery, solar array and loads.
 
 Builds one ``SimpleBattery``, one ``SimpleSolarPanel``, a housekeeping
-``SimplePowerSink`` and one ``ReactionWheelPower`` per wheel. Power only reads
-vehicle state; it never limits commands. No section builds no modules.
+``SimplePowerSink``, one ``ReactionWheelPower`` per wheel and one
+``SimplePowerSink`` per declared device. Power only reads vehicle state; it never
+limits commands. No section builds no modules.
 """
 
 from __future__ import annotations
@@ -88,6 +89,15 @@ def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
             ctx.add_dyn(load, priority=_NODE_PRIORITY)
             ctx.register_tag(load.ModelTag, load)
             nodes.append(load)
+
+    for device in cfg.loads.devices:
+        sink = simplePowerSink.SimplePowerSink()
+        sink.ModelTag = f"{name}_dev_{device.name}"
+        sink.nodePowerOut = -device.power_w
+        apply_params(sink, device.params, f"device load {sink.ModelTag!r}")
+        ctx.add_dyn(sink, priority=_NODE_PRIORITY)
+        ctx.register_tag(sink.ModelTag, sink)
+        nodes.append(sink)
 
     return nodes
 
