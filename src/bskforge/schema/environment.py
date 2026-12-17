@@ -35,13 +35,17 @@ class AtmosphereConfig(PassthroughModel):
     Attributes:
         type: ``"exponential"`` (preset profile) or ``"msis"``
             (NRLMSISE-00 with static space-weather inputs).
-        ap: Daily geomagnetic Ap index used by MSIS.
-        f107: F10.7 cm solar radio flux used by MSIS.
+        ap: Geomagnetic Ap index used by MSIS, for the daily and every
+            3-hourly input.
+        f107: F10.7 cm solar radio flux used by MSIS, for the 81-day mean and
+            the previous day. MSIS also reads ``[world].epoch`` when set.
     """
 
     type: Literal["exponential", "msis"] = "exponential"
-    ap: float = Field(4.0, ge=0, description="Daily Ap index (MSIS)")
-    f107: float = Field(150.0, ge=0, description="F10.7 flux (MSIS)")
+    ap: float = Field(4.0, ge=0, description="Ap index, every MSIS Ap input")
+    f107: float = Field(
+        150.0, ge=0, description="F10.7 flux, mean and previous day (MSIS)"
+    )
 
 
 class EclipseConfig(PassthroughModel):

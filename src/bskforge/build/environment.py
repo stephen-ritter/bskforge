@@ -158,9 +158,11 @@ def _attach_atmosphere(
         if cfg.type == "msis":
             module = msisAtmosphere.MsisAtmosphere()
             module.ModelTag = f"{planet}_msis"
-            for index, value in enumerate((cfg.ap, cfg.f107)):
-                payload = _sw_payload(value)
-                module.swDataInMsgs[index].subscribeTo(payload)
+            for index, value in enumerate(_sw_values(cfg)):
+                module.swDataInMsgs[index].subscribeTo(_sw_payload(ctx, value))
+            epoch = ctx.config.world.epoch
+            if epoch:
+                module.epochInMsg.subscribeTo(_epoch_msg(ctx, epoch))
         else:
             module = exponentialAtmosphere.ExponentialAtmosphere()
             module.ModelTag = f"{planet}_expoAtmo"
@@ -181,14 +183,33 @@ def _attach_atmosphere(
     ctx.env_msgs[(bundle.config.name, ATMOSPHERE)] = module.envOutMsgs[index]
 
 
-def _sw_payload(value: float) -> Any:
-    """Create a static solar-weather data message with a constant value."""
+#: MSIS space-weather inputs: 21 Ap values (daily, then 3-hourly back 57 h), then
+#: the 81-day mean and the previous day's F10.7.
+MSIS_AP_INPUTS = 21
+MSIS_F107_INPUTS = 2
+
+
+def _sw_values(cfg: AtmosphereConfig) -> list[float]:
+    """Every MSIS space-weather input, held constant at the configured Ap and F10.7."""
+    return [cfg.ap] * MSIS_AP_INPUTS + [cfg.f107] * MSIS_F107_INPUTS
+
+
+def _sw_payload(ctx: SimContext, value: float) -> Any:
+    """Create a static solar-weather data message, held on the context."""
     from Basilisk.architecture import messaging
 
     payload = messaging.SwDataMsgPayload()  # ty: ignore
     payload.dataValue = float(value)
     msg = messaging.SwDataMsg()
     msg.write(payload)
+    ctx.hold(payload, msg)
+    return msg
+
+
+def _epoch_msg(ctx: SimContext, epoch: str) -> Any:
+    """Create the scenario epoch as a static UTC message, held on the context."""
+    msg = simHelpers.timeStringToGregorianUTCMsg(epoch)
+    ctx.hold(msg)
     return msg
 
 

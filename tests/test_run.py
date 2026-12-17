@@ -402,6 +402,43 @@ class TestRun:
         if illum > 0.5:
             assert force > 0
 
+    def test_msis_atmosphere_runs_with_every_space_weather_input(self):
+        """MSIS has every input linked; density falls with height, rises with F10.7."""
+
+        def density(altitude: float, f107: float) -> float:
+            config = validate_scenario(
+                {
+                    "world": {"epoch": "2026-09-22 00:00:00.0 TDB"},
+                    "environment": {
+                        "atmosphere": {"type": "msis", "ap": 4.0, "f107": f107}
+                    },
+                    "spacecraft": [
+                        {
+                            "name": "sc1",
+                            "orbit": {
+                                "type": "elements",
+                                "elements": {"a": 6378.1366e3 + altitude},
+                            },
+                        }
+                    ],
+                }
+            )
+            ctx = ScenarioRunner(config).build().context
+            ctx.sim.ConfigureStopTime(int(1e9))
+            ctx.sim.InitializeSimulation()
+            ctx.sim.ExecuteSimulation()
+            msis = ctx.modules_by_tag["earth_msis"]
+            assert all(m.isLinked() for m in msis.swDataInMsgs)
+            return ctx.env_msgs[("sc1", "atmosphere")].read().neutralDensity
+
+        low, high, active = (
+            density(300e3, 150.0),
+            density(400e3, 150.0),
+            density(300e3, 250.0),
+        )
+        assert 1e-12 < high < low < 1e-10, f"300 km {low}, 400 km {high}"
+        assert active > low, f"F10.7 250 gives {active}, 150 gives {low}"
+
     def test_magnetometer_field_varies_in_orbit(self):
         config = load_scenario(EXAMPLES / "earth_environment.toml")
         result = ScenarioRunner(config).run(duration=600.0)

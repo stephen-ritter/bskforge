@@ -215,6 +215,10 @@ class SimContext:
 
     # -- shared messages -----------------------------------------------------
 
+    def hold(self, *objects: Any) -> None:
+        """Keep static payloads and messages alive for the context's lifetime."""
+        self._static_payloads.extend(objects)
+
     def ensure_sun_msg(self) -> Any:
         """Return the sun ephemeris: SPICE when available, else ``[world.sun]``."""
         if self._sun_msg is None:
