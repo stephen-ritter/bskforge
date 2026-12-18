@@ -1,8 +1,7 @@
 #
-#  ISC License
+#  MIT License
 #
-#  Copyright (c) 2026, Autonomous Vehicle Systems Lab, University of
-#  Colorado at Boulder
+#  Copyright (c) 2026 Stephen Ritter
 #
 #  See LICENSE for full terms.
 

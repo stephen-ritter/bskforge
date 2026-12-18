@@ -353,5 +353,4 @@ Workflow for a Basilisk version bump:
 
 ## License
 
-ISC — Autonomous Vehicle Systems Lab, University of Colorado Boulder. See
-[`LICENSE`](LICENSE).
+MIT — Stephen Ritter. See [`LICENSE`](LICENSE).
