@@ -1,0 +1,145 @@
+# Attitude flight software: a vehicle that holds its antenna on a fixed
+# inertial direction while keeping its arrays square to the Sun, a second that spins about its
+# pointing axis behind a torque filter, and a tumbling third whose sun-line
+# filter tracks the Sun on its coarse sun sensors.
+
+[simulation]
+name = "attitude_fsw"
+duration = 900.0
+
+[simulation.dt]
+dynamics = 0.1
+fsw = 0.5
+
+[world]
+central_body = "earth"
+[world.sun]
+position = [0.0, 1.496e11, 0.0]
+
+# -- vehicle 1: solar-array pointing ----------------------------------------
+[[spacecraft]]
+name = "relay"
+
+[spacecraft.hub]
+mass = 300.0
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 350.0
+izz = 300.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7.0e6
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+wheels = [
+    { direction_B = [1.0, 0.0, 0.0] },
+    { direction_B = [0.0, 1.0, 0.0] },
+    { direction_B = [0.0, 0.0, 1.0] },
+]
+
+[spacecraft.fsw.guidance]
+type = "solarArrayPoint"
+heading_B = [0.0, 0.0, 1.0]
+heading_N = [1.0, 0.0, 1.0]
+array_axis_B = [1.0, 0.0, 0.0]
+array_normal_B = [0.0, 1.0, 0.0]
+
+[spacecraft.fsw.control]
+type = "mrpPD"
+
+# -- vehicle 2: spinning reference, filtered torque, PRV steering -----------
+[[spacecraft]]
+name = "spinner"
+
+[spacecraft.hub]
+mass = 300.0
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 350.0
+izz = 300.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7.0e6
+trueAnomaly = 10.0
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+wheels = [
+    { direction_B = [1.0, 0.0, 0.0] },
+    { direction_B = [0.0, 1.0, 0.0] },
+    { direction_B = [0.0, 0.0, 1.0] },
+]
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+[spacecraft.fsw.reference_rotation]
+type = "mrpRotation"
+omega_RR0_R = [0.0, 0.0, 0.01]
+
+[spacecraft.fsw.control]
+type = "rateServo"
+steering = "prv"
+
+[spacecraft.fsw.torque_filter]
+cutoff_hz = 0.1
+
+# -- vehicle 3: sun-line filter on a tumbling vehicle -----------------------
+[[spacecraft]]
+name = "tumbler"
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7.0e6
+trueAnomaly = 20.0
+
+[spacecraft.attitude.initial]
+sigma_BN = [0.1, 0.2, -0.3]
+omega_BN_B = [0.0, 0.01, 0.005]
+
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cpx"
+boresight_B = [1.0, 0.0, 0.0]
+fov_deg = 90.0
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cmx"
+boresight_B = [-1.0, 0.0, 0.0]
+fov_deg = 90.0
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cpy"
+boresight_B = [0.0, 1.0, 0.0]
+fov_deg = 90.0
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cmy"
+boresight_B = [0.0, -1.0, 0.0]
+fov_deg = 90.0
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cpz"
+boresight_B = [0.0, 0.0, 1.0]
+fov_deg = 90.0
+[[spacecraft.sensors]]
+type = "coarseSunSensor"
+name = "cmz"
+boresight_B = [0.0, 0.0, -1.0]
+fov_deg = 90.0
+
+[[spacecraft.css_constellations]]
+name = "css"
+members = ["cpx", "cmx", "cpy", "cmy", "cpz", "cmz"]
+
+[spacecraft.fsw.estimator]
+type = "sunlineEKF"
+cluster = "css"

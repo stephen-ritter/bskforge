@@ -329,6 +329,29 @@ density in stationary form (`std`, `time_constant`):
 
 See [`examples/coverage.toml`](examples/coverage.toml).
 
+## Attitude flight software
+
+- `[spacecraft.fsw.estimator]` takes a CSS sun-line filter on a cluster:
+  `sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF` or `okeefeEKF`, with
+  `measurement_noise`, `process_noise`, `sensor_threshold`, `ekf_switch` and
+  `initial_sunline_B`. The estimate is recorded on `<vehicle>.nav_state`.
+- `guidance = { type = "solarArrayPoint" }` (`oneAxisSolarArrayPoint`) points
+  `heading_B` along `heading_N` or at `target_body`, and turns about it so
+  `array_axis_B` is square to the Sun; `array_normal_B` picks between the two
+  attitudes that fit, and `priority = "array"` favours the arrays over the
+  heading. The Sun direction comes from `simpleNav`.
+- `[spacecraft.fsw.reference_rotation]` turns the guidance's reference by an
+  MRP and rate (`mrpRotation`) or by 3-2-1 Euler angles and rates
+  (`eulerRotation`); `reference_offset_B` (`attRefCorrection`) points a
+  different body frame at it.
+- `rateServo` steers with `steering = "mrp"` (`mrpSteering`) or `"prv"`
+  (`prvSteering`).
+- `[spacecraft.fsw.torque_filter]` passes the commanded torque through a
+  second-order low-pass filter (`lowPassFilterTorqueCommand`, `cutoff_hz`),
+  recorded as `<vehicle>.filtered_torque`.
+
+See [`examples/attitude_fsw.toml`](examples/attitude_fsw.toml).
+
 ## Charging
 
 `[spacecraft.charging]` gives a vehicle a multi-sphere charge model (`spheres`,
@@ -446,6 +469,7 @@ Every example is executed by the test suite:
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
 | `onboard_data.toml` | an imager filling partitioned storage, drained by a transmitter over a station pass |
 | `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
+| `attitude_fsw.toml` | solar-array pointing, a spinning reference behind a torque filter, and a sun-line EKF |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
@@ -470,11 +494,14 @@ strips, ground mapping, vehicle-to-vehicle
 access, GEO plasma, spacecraft charging and electrostatic
 forces, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
-`simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
-`mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, eight
+`simpleNav`/`cssWlsEst`/`inertialUKF` and the sun-line filters
+(`sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF`, `okeefeEKF`) →
+`attTrackingError` → `mrpFeedback`/`mrpPD`/`rateServo` (MRP or PRV steering)
+→ `rwMotorTorque` FSW stacks with an optional torque filter, ten
 guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
-`vehiclePoint`), translation control that holds a point in another vehicle's Hill frame
+`vehiclePoint`, `dockAlign`, `solarArrayPoint`), reference rotation and offset
+(`mrpRotation`, `eulerRotation`, `attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority), thruster
 sets with force-mapping and Schmitt/round firing, first-order thrust and
 propellant slosh, control moment gyros with steering, joints between

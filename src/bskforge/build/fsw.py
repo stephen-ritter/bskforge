@@ -9,30 +9,41 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import (
+    attRefCorrection,
     attTrackingError,
     celestialTwoBodyPoint,
     cssWlsEst,
     dipoleMapping,
+    eulerRotation,
     hillPoint,
     inertial3D,
     inertialUKF,
     locationPointing,
+    lowPassFilterTorqueCommand,
     mrpFeedback,
     mrpPD,
+    mrpRotation,
     mrpSteering,
     mtbMomentumManagementSimple,
+    okeefeEKF,
+    oneAxisSolarArrayPoint,
+    prvSteering,
     rateServoFullNonlinear,
     rwMotorTorque,
     rwNullSpace,
     simpleDeadband,
+    sunlineEKF,
     sunlineEphem,
+    sunlineSEKF,
     sunlineSuKF,
+    sunlineUKF,
     sunSafePoint,
     tamComm,
     thrFiringRound,
@@ -56,6 +67,7 @@ from bskforge.build.registry import apply_params, builder_for
 from bskforge.errors import BuildError
 from bskforge.modes import FswModes, GuidanceMode
 from bskforge.schema.fsw import (
+    SUNLINE_FILTERS,
     AllocationConfig,
     CelestialTwoBodyPointGuidance,
     CmgSteeringAllocation,
@@ -68,10 +80,13 @@ from bskforge.schema.fsw import (
     InertialUkfEstimator,
     LocationPointingGuidance,
     MomentumManagementConfig,
+    MrpRotationReference,
     PointingDeadbandConfig,
-    SunlineSuKFEstimator,
+    SolarArrayPointGuidance,
+    SunlineFilterEstimator,
     SunSafePointGuidance,
     ThrusterTorqueAllocation,
+    TorqueFilterConfig,
     VehiclePointGuidance,
     VelocityPointGuidance,
     WaypointReferenceGuidance,
@@ -87,7 +102,8 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         _build_live_mass_properties(ctx, bundle)
 
     needs_nav = any(
-        guid.type in {"sunSafePoint", "locationPointing", "vehiclePoint"}
+        guid.type
+        in {"sunSafePoint", "locationPointing", "vehiclePoint", "solarArrayPoint"}
         for guid in cfg.guidances()
     )
     nav_msg = _build_estimator(ctx, bundle, cfg, needs_nav)
@@ -102,6 +118,7 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             # guidance modules that emit a tracking error directly
             err_msg = ref_msg
         elif cfg.control is not None:
+            ref_msg = _adjust_reference(ctx, bundle, cfg, ref_msg)
             err_msg = _build_tracking_error(ctx, bundle, nav_msg, ref_msg)
 
     if cfg.control is not None:
@@ -109,6 +126,9 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             err_msg = _build_deadband(ctx, bundle, cfg.deadband, err_msg)
         ctrl = _build_control(ctx, bundle, cfg.control, err_msg)
         bundle.fsw["control"] = ctrl
+        if cfg.torque_filter is not None:
+            # Allocation or the hub takes the filtered torque.
+            ctrl = _build_torque_filter(ctx, bundle, cfg.torque_filter, ctrl)
         if cfg.allocation is None:
             # without an allocation the commanded torque acts on the hub directly
             bundle.ext_ft.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
@@ -220,8 +240,10 @@ def _build_estimator(
         return _build_inertial_ukf(ctx, bundle, est)
     if est.type == "cssWlsEst":
         return _build_css_estimator(ctx, bundle, est, cssWlsEst.cssWlsEst())
-    if est.type == "sunlineSuKF":
-        return _build_css_estimator(ctx, bundle, est, sunlineSuKF.sunlineSuKF())
+    if isinstance(est, SunlineFilterEstimator):
+        module = _SUNLINE_FILTERS[est.type]()
+        _configure_sunline_filter(module, est)
+        return _build_css_estimator(ctx, bundle, est, module)
     raise BuildError(f"unsupported estimator type {est.type!r}")
 
 
@@ -309,7 +331,7 @@ def _build_inertial_ukf(
 def _build_css_estimator(
     ctx: SimContext,
     bundle: SpacecraftBundle,
-    est: CssWlsEstEstimator | SunlineSuKFEstimator,
+    est: CssWlsEstEstimator | SunlineFilterEstimator,
     module: Any,
 ) -> Any:
     """Wire a CSS sunline filter (WLS or square-root UKF) to its cluster."""
@@ -324,11 +346,7 @@ def _build_css_estimator(
     module.ModelTag = f"{bundle.config.name}_{est.type}"
     module.cssDataInMsg.subscribeTo(constellation.constellationOutMsg)
     module.cssConfigInMsg.subscribeTo(const_msg)
-    if isinstance(est, SunlineSuKFEstimator):
-        if est.q_obs is not None:
-            module.qObs = est.q_obs
-        module.outputSunline = est.output_sunline
-    elif est.use_weights is not None:
+    if isinstance(est, CssWlsEstEstimator) and est.use_weights is not None:
         module.useWeights = est.use_weights
     apply_params(module, est.params, f"estimator {module.ModelTag!r}")
     ctx.add_fsw(module)
@@ -336,6 +354,73 @@ def _build_css_estimator(
     bundle.fsw["estimator"] = module
     bundle.estimator_msg = module.navStateOutMsg
     return module.navStateOutMsg
+
+
+_SUNLINE_FILTERS = {
+    "sunlineSuKF": sunlineSuKF.sunlineSuKF,
+    "sunlineUKF": sunlineUKF.sunlineUKF,
+    "sunlineEKF": sunlineEKF.sunlineEKF,
+    "sunlineSEKF": sunlineSEKF.sunlineSEKF,
+    "okeefeEKF": okeefeEKF.okeefeEKF,
+}
+
+#: Process sigma of each filter when the scenario sets none.
+_SUNLINE_PROCESS_NOISE = {
+    "sunlineSuKF": 0.001,
+    "sunlineUKF": 0.017,
+    "sunlineEKF": 0.001,
+    "sunlineSEKF": 0.001,
+    "okeefeEKF": 0.1,
+}
+
+
+def _configure_sunline_filter(module: Any, est: SunlineFilterEstimator) -> None:
+    """Initial state, covariance and noise of a sun-line filter.
+
+    Sun-direction states start with unit variance and rate-like states with
+    small variance; the unscented filters take a diagonal process matrix.
+    """
+    size = SUNLINE_FILTERS[est.type]
+    sigma = est.process_noise or _SUNLINE_PROCESS_NOISE[est.type]
+    state = [*est.initial_sunline_B, *[0.0] * (size - 3)]
+    rate_var = 0.01 if est.type in {"sunlineSuKF", "sunlineSEKF"} else 0.02
+    covar_diag = [1.0, 1.0, 1.0, *[rate_var] * (size - 3)]
+    module.qObsVal = est.measurement_noise**2
+    module.sensorUseThresh = (
+        est.sensor_threshold
+        if est.sensor_threshold is not None
+        else 5.0 * est.measurement_noise
+    )
+    if est.type == "sunlineSuKF":
+        # The sixth state is the CSS scale factor, starting at one.
+        state[5] = 1.0
+        covar_diag[5] = 1e-4
+        module.stateInit = state
+        module.covarInit = _diag_flat(covar_diag)
+        module.qNoise = _diag_flat([sigma**2] * 3 + [(sigma / 10) ** 2] * 2 + [1e-12])
+    elif est.type == "sunlineUKF":
+        module.state = state
+        module.covar = _diag_flat(covar_diag)
+        module.qNoise = _diag_flat([sigma**2] * 3 + [(sigma / 10) ** 2] * 3)
+    else:
+        module.state = state
+        module.x = [0.0] * size
+        module.covar = _diag_flat(covar_diag)
+        module.qProcVal = sigma**2
+        module.eKFSwitch = est.ekf_switch
+        if est.type == "okeefeEKF":
+            module.omega = [0.0, 0.0, 0.0]
+    if est.type in {"sunlineSuKF", "sunlineUKF"}:
+        module.alpha, module.beta, module.kappa = 0.02, 2.0, 0.0
+
+
+def _diag_flat(diagonal: list[float]) -> list[float]:
+    """A square diagonal matrix, flattened row by row."""
+    size = len(diagonal)
+    flat = [0.0] * (size * size)
+    for index, value in enumerate(diagonal):
+        flat[index * size + index] = value
+    return flat
 
 
 def _diag_flat_36(*variances: float) -> list[float]:
@@ -833,6 +918,91 @@ def _guide_waypoint_reference(
     return ref, ref.attRefOutMsg, "ref"
 
 
+def _guide_solar_array_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: SolarArrayPointGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    # The schema allows only simpleNav here; it carries the Sun direction.
+    nav = bundle.fsw["estimator"]
+    nav.sunStateInMsg.subscribeTo(ctx.ensure_sun_msg())
+    ref = oneAxisSolarArrayPoint.oneAxisSolarArrayPoint()
+    ref.ModelTag = f"{prefix}_solarArrayPoint"
+    ref.attNavInMsg.subscribeTo(nav_msg)
+    ref.h1Hat_B = list(_unit(guid.heading_B))
+    ref.a1Hat_B = list(_unit(guid.array_axis_B))
+    if guid.array_normal_B is not None:
+        ref.a2Hat_B = list(_unit(guid.array_normal_B))
+    ref.alignmentPriority = 0 if guid.priority == "heading" else 1
+    if guid.heading_N is not None:
+        ref.hHat_N = list(_unit(guid.heading_N))
+    else:
+        assert guid.target_body is not None
+        ref.ephemerisInMsg.subscribeTo(
+            _ephem_for(ctx, guid.target_body, "solarArrayPoint")
+        )
+        ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    return ref, ref.attRefOutMsg, "ref"
+
+
+def _unit(vector: list[float]) -> np.ndarray:
+    array = np.asarray(vector, dtype=float)
+    return array / np.linalg.norm(array)
+
+
+def _adjust_reference(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: FswSection, ref_msg: Any
+) -> Any:
+    """Rotate and offset the guidance's reference; return the message to track."""
+    name = bundle.config.name
+    rotation = cfg.reference_rotation
+    if rotation is not None:
+        if isinstance(rotation, MrpRotationReference):
+            module = mrpRotation.mrpRotation()
+            module.mrpSet = list(rotation.sigma_RR0)
+            module.omega_RR0_R = list(rotation.omega_RR0_R)
+        else:
+            module = eulerRotation.eulerRotation()
+            module.angleSet = [math.radians(a) for a in rotation.angles_deg]
+            module.angleRates = [math.radians(r) for r in rotation.rates_dps]
+        module.ModelTag = f"{name}_{rotation.type}"
+        module.attRefInMsg.subscribeTo(ref_msg)
+        apply_params(module, rotation.params, f"reference {module.ModelTag!r}")
+        ctx.add_fsw(module)
+        ctx.register_tag(module.ModelTag, module)
+        bundle.fsw["reference_rotation"] = module
+        ref_msg = module.attRefOutMsg
+    if cfg.reference_offset_B is not None:
+        correction = attRefCorrection.attRefCorrection()
+        correction.ModelTag = f"{name}_attRefCorrection"
+        correction.sigma_BcB = list(cfg.reference_offset_B)
+        correction.attRefInMsg.subscribeTo(ref_msg)
+        ctx.add_fsw(correction)
+        ctx.register_tag(correction.ModelTag, correction)
+        bundle.fsw["reference_offset"] = correction
+        ref_msg = correction.attRefOutMsg
+    return ref_msg
+
+
+def _build_torque_filter(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: TorqueFilterConfig, ctrl: Any
+) -> Any:
+    """A ``lowPassFilterTorqueCommand`` after the control law; return it."""
+    module = lowPassFilterTorqueCommand.lowPassFilterTorqueCommand()
+    module.ModelTag = f"{bundle.config.name}_torqueFilter"
+    module.wc = 2.0 * math.pi * cfg.cutoff_hz
+    module.h = float(ctx.config.simulation.dt.fsw)
+    module.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
+    apply_params(module, cfg.params, f"torque filter {module.ModelTag!r}")
+    ctx.add_fsw(module)
+    ctx.register_tag(module.ModelTag, module)
+    bundle.fsw["torque_filter"] = module
+    return module
+
+
 _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "inertial3D": _guide_inertial3d,
     "velocityPoint": _guide_velocity_point,
@@ -843,6 +1013,7 @@ _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "dockAlign": guide_dock_align,
     "celestialTwoBodyPoint": _guide_celestial_two_body_point,
     "waypointReference": _guide_waypoint_reference,
+    "solarArrayPoint": _guide_solar_array_point,
 }
 
 
@@ -917,8 +1088,11 @@ def _build_control(
         ctx.register_tag(ctrl.ModelTag, ctrl)
         return ctrl
     if control.type == "rateServo":
-        steering = mrpSteering.mrpSteering()
-        steering.ModelTag = f"{bundle.config.name}_mrpSteering"
+        if control.steering == "prv":
+            steering = prvSteering.prvSteering()
+        else:
+            steering = mrpSteering.mrpSteering()
+        steering.ModelTag = f"{bundle.config.name}_{control.steering}Steering"
         steering.omega_max = control.max_rate
         steering.K1 = control.steering_k1
         steering.K3 = control.steering_k3

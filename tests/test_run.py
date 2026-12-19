@@ -297,6 +297,16 @@ class TestRun:
                 {"sat.state", "sat.storage", "sat.imager", "sat.hk_log", "sat.xband"},
             ),
             (
+                "attitude_fsw.toml",
+                {
+                    "relay.state",
+                    "spinner.state",
+                    "spinner.control_torque",
+                    "spinner.filtered_torque",
+                    "tumbler.nav_state",
+                },
+            ),
+            (
                 "coverage.toml",
                 {
                     "imager.state",

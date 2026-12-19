@@ -201,6 +201,39 @@ class DockAlignGuidance(PassthroughModel):
     constraint: str
 
 
+class SolarArrayPointGuidance(PassthroughModel):
+    """Point one axis and keep the arrays sunlit: ``type = "solarArrayPoint"``.
+
+    ``oneAxisSolarArrayPoint`` aligns ``heading_B`` with ``heading_N`` or the
+    direction to ``target_body``, and turns about it so the array drive axis
+    ``array_axis_B`` is as near perpendicular to the Sun as it can be. The Sun
+    direction comes from the vehicle's ``simpleNav``.
+
+    Attributes:
+        heading_B: Body axis to point.
+        heading_N: Fixed inertial direction to point it at.
+        target_body: Gravity body to point it at, instead of ``heading_N``.
+        array_axis_B: Solar-array drive axis.
+        array_normal_B: Body axis kept nearest the Sun when two attitudes fit.
+        priority: ``"heading"`` holds the heading exactly; ``"array"`` holds
+            the array drive perpendicular to the Sun.
+    """
+
+    type: Literal["solarArrayPoint"] = "solarArrayPoint"
+    heading_B: Vec3 = [0.0, 0.0, 1.0]
+    heading_N: Vec3 | None = None
+    target_body: str | None = None
+    array_axis_B: Vec3 = [0.0, 1.0, 0.0]
+    array_normal_B: Vec3 | None = None
+    priority: Literal["heading", "array"] = "heading"
+
+    @model_validator(mode="after")
+    def _one_target(self) -> SolarArrayPointGuidance:
+        if (self.heading_N is None) == (self.target_body is None):
+            raise ValueError("solarArrayPoint needs one of heading_N or target_body")
+        return self
+
+
 GuidanceConfig = Annotated[
     Inertial3DGuidance
     | VelocityPointGuidance
@@ -210,10 +243,55 @@ GuidanceConfig = Annotated[
     | VehiclePointGuidance
     | CelestialTwoBodyPointGuidance
     | WaypointReferenceGuidance
-    | DockAlignGuidance,
+    | DockAlignGuidance
+    | SolarArrayPointGuidance,
     Field(discriminator="type"),
 ]
 
+
+class MrpRotationReference(PassthroughModel):
+    """Turn the reference by a set MRP and rate: ``type = "mrpRotation"``.
+
+    Attributes:
+        sigma_RR0: Starting rotation from the guidance's frame.
+        omega_RR0_R: Rotation rate relative to it, in the new frame [rad/s].
+    """
+
+    type: Literal["mrpRotation"] = "mrpRotation"
+    sigma_RR0: Vec3 = [0.0, 0.0, 0.0]
+    omega_RR0_R: Vec3 = [0.0, 0.0, 0.0]
+
+
+class EulerRotationReference(PassthroughModel):
+    """Turn the reference by 3-2-1 Euler angles: ``type = "eulerRotation"``.
+
+    Attributes:
+        angles_deg: Starting yaw, pitch and roll from the guidance's frame.
+        rates_dps: Their rates [deg/s].
+    """
+
+    type: Literal["eulerRotation"] = "eulerRotation"
+    angles_deg: Vec3 = [0.0, 0.0, 0.0]
+    rates_dps: Vec3 = [0.0, 0.0, 0.0]
+
+
+ReferenceRotationConfig = Annotated[
+    MrpRotationReference | EulerRotationReference, Field(discriminator="type")
+]
+
+
+class TorqueFilterConfig(PassthroughModel):
+    """Low-pass filter on the commanded torque: ``[spacecraft.fsw.torque_filter]``.
+
+    Attributes:
+        cutoff_hz: Second-order cut-off frequency [Hz], below the FSW Nyquist.
+    """
+
+    cutoff_hz: float = Field(gt=0, description="cut-off frequency [Hz]")
+
+
+#: Guidance types whose module gives the tracking error rather than a reference.
+GUIDANCE_ERROR_TYPES = frozenset({"sunSafePoint"})
 
 #: Kinds of runtime guidance parameter: a 3-vector, a number, or a vehicle name.
 ParameterKind = Literal["vec3", "float", "vehicle"]
@@ -304,20 +382,46 @@ class CssWlsEstEstimator(PassthroughModel):
     use_weights: bool | None = None
 
 
-class SunlineSuKFEstimator(PassthroughModel):
-    """CSS square-root UKF sunline estimator: ``type = "sunlineSuKF"``."""
+#: Sun-line filters and the size of their state.
+SUNLINE_FILTERS = {
+    "sunlineSuKF": 6,
+    "sunlineUKF": 6,
+    "sunlineEKF": 6,
+    "sunlineSEKF": 5,
+    "okeefeEKF": 3,
+}
 
-    type: Literal["sunlineSuKF"] = "sunlineSuKF"
+
+class SunlineFilterEstimator(PassthroughModel):
+    """A CSS sun-line filter, by ``type``: one of ``SUNLINE_FILTERS``.
+
+    ``sunlineSuKF``, ``sunlineUKF``, ``sunlineEKF``, ``sunlineSEKF`` and
+    ``okeefeEKF`` each estimate the body-frame sun direction from a CSS cluster; the
+    Kalman filters switch to a linearised update while the residuals exceed
+    ``ekf_switch``.
+
+    Attributes:
+        measurement_noise: CSS measurement sigma, cosine units.
+        process_noise: Process sigma; unset takes the filter's default.
+        sensor_threshold: Least CSS reading used; unset is five sigma.
+        ekf_switch: EKF residual switch (EKF, SEKF and O'Keefe filters).
+        initial_sunline_B: Starting sun direction estimate.
+    """
+
+    type: Literal["sunlineSuKF", "sunlineUKF", "sunlineEKF", "sunlineSEKF", "okeefeEKF"]
     cluster: str = "css"
-    q_obs: float | None = Field(None, gt=0, description="Measurement noise")
-    output_sunline: bool = True
+    measurement_noise: float = Field(0.017, gt=0, description="CSS sigma [-]")
+    process_noise: float | None = Field(None, gt=0, description="Process sigma")
+    sensor_threshold: float | None = Field(None, ge=0)
+    ekf_switch: float = Field(5.0, gt=0)
+    initial_sunline_B: Vec3 = [1.0, 0.1, 0.0]
 
 
 EstimatorConfig = Annotated[
     SimpleNavEstimator
     | InertialUkfEstimator
     | CssWlsEstEstimator
-    | SunlineSuKFEstimator,
+    | SunlineFilterEstimator,
     Field(discriminator="type"),
 ]
 
@@ -381,6 +485,9 @@ class RateServoControl(PassthroughModel):
     integral_limit: float | None = Field(None, gt=0)
     known_torque: Vec3 = [0.0, 0.0, 0.0]
     max_rate: float = Field(0.005, gt=0, description="Steering rate limit [rad/s]")
+    steering: Literal["mrp", "prv"] = Field(
+        "mrp", description="mrpSteering or prvSteering"
+    )
     steering_k1: float = Field(
         1.0, description="mrpSteering linear gain K1 on the error MRP"
     )
@@ -683,6 +790,58 @@ class FswSection(PassthroughModel):
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
     mass_properties: Literal["configured", "live"] = "configured"
+    reference_rotation: ReferenceRotationConfig | None = None
+    reference_offset_B: Vec3 | None = Field(
+        None,
+        description="MRP from the body frame to the frame that tracks the "
+        "reference (attRefCorrection sigma_BcB)",
+    )
+    torque_filter: TorqueFilterConfig | None = None
+
+    @model_validator(mode="after")
+    def _reference_adjustments(self) -> FswSection:
+        """Rotation and offset follow one guidance and feed a controller."""
+        adjusted = [
+            name
+            for name, value in (
+                ("reference_rotation", self.reference_rotation),
+                ("reference_offset_B", self.reference_offset_B),
+            )
+            if value is not None
+        ]
+        if not adjusted:
+            return self
+        if self.guidance is None:
+            raise ValueError(
+                f"{adjusted} adjust [spacecraft.fsw.guidance]; with modes or "
+                "without a guidance there is none"
+            )
+        if self.guidance.type in GUIDANCE_ERROR_TYPES:
+            raise ValueError(
+                f"{adjusted} adjust a reference frame; {self.guidance.type!r} "
+                "gives the tracking error directly"
+            )
+        if self.control is None:
+            raise ValueError(f"{adjusted} feed a controller; declare one")
+        return self
+
+    @model_validator(mode="after")
+    def _solar_array_point_needs_simple_nav(self) -> FswSection:
+        """Refuse an estimator other than simpleNav under solarArrayPoint."""
+        if self.estimator is None or self.estimator.type == "simpleNav":
+            return self
+        if any(guid.type == "solarArrayPoint" for guid in self.guidances()):
+            raise ValueError(
+                "solarArrayPoint reads the Sun direction from simpleNav; use "
+                f"estimator simpleNav or none, not {self.estimator.type!r}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _filter_needs_control(self) -> FswSection:
+        if self.torque_filter is not None and self.control is None:
+            raise ValueError("torque_filter smooths a controller's torque; declare one")
+        return self
 
     @model_validator(mode="after")
     def _deadband_needs_control(self) -> FswSection:
