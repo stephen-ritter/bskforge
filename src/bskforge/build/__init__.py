@@ -17,6 +17,11 @@ from bskforge.build.charging import build_charging
 from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.constraints import build_constraints
 from bskforge.build.context import SimContext
+from bskforge.build.coverage import (
+    build_ground_mapping,
+    build_strips,
+    build_vehicle_access,
+)
 from bskforge.build.disturbances import build_disturbances
 from bskforge.build.downlink import build_downlinks
 from bskforge.build.effectors import EFFECTOR_BUILDERS
@@ -85,6 +90,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     environment.build_environment(ctx)
 
     build_charging(ctx)
+    build_strips(ctx)
 
     for bundle in ctx.bundles.values():
         build_disturbances(ctx, bundle)
@@ -105,6 +111,8 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_translations(ctx)
     build_comm_links(ctx)
     build_ground_stations(ctx)
+    build_ground_mapping(ctx)
+    build_vehicle_access(ctx)
     build_station_links(ctx)
     build_downlinks(ctx)
     power.build_power(ctx)

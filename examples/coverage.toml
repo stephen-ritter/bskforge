@@ -1,0 +1,91 @@
+# Coverage: an imager passes over a strip and a grid of ground points while a
+# relay in the same orbit keeps it in sight. The imager's +z axis follows the
+# strip's moving target, and a 15 deg nadir cone maps the grid.
+
+[simulation]
+name = "coverage"
+duration = 900.0
+
+[simulation.dt]
+dynamics = 1.0
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[[strip]]
+name = "coast"
+start = { lat = 5.0, long = 10.0 }
+end = { lat = 5.0, long = 30.0 }
+speed = 7000.0
+lead_time = 60.0
+min_elevation = 30.0
+
+[[spacecraft]]
+name = "imager"
+strips = ["coast"]
+
+[spacecraft.hub]
+mass = 300.0
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 350.0
+izz = 300.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 6.878e6
+e = 0.0
+i = 10.0
+trueAnomaly = 5.0
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+[[spacecraft.effectors.wheels]]
+direction_B = [1, 0, 0]
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 1, 0]
+[[spacecraft.effectors.wheels]]
+direction_B = [0, 0, 1]
+
+[[spacecraft.sensors]]
+type = "starTracker"
+name = "st"
+
+[spacecraft.fsw.guidance]
+type = "locationPointing"
+target_strip = "coast"
+point_axis_B = [0.0, 0.0, 1.0]
+scan_axis_B = [1.0, 0.0, 0.0]
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpPD"
+
+[spacecraft.ground_mapping]
+boresight_B = [0.0, 0.0, 1.0]
+half_angle_deg = 15.0
+grid = { lat = [0.0, 10.0], long = [10.0, 30.0], step_deg = 5.0 }
+
+[[spacecraft.vehicle_access]]
+name = "relay_link"
+vehicles = ["relay"]
+max_range = 5.0e6
+
+[[spacecraft]]
+name = "relay"
+
+[spacecraft.hub]
+mass = 200.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 6.878e6
+e = 0.0
+i = 10.0
+trueAnomaly = 25.0

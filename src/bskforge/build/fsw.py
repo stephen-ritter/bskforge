@@ -744,6 +744,9 @@ def _guide_location_pointing(
             payload=target,
             target_position_N=list(guid.target_position_N),
         )
+    elif guid.target_strip is not None:
+        strip = ctx.strip_mods[guid.target_strip]
+        ref.locationstripInMsg.subscribeTo(strip.currentStripStateOutMsg)
     else:
         planet = _central_ephem(ctx)
         if planet is None:

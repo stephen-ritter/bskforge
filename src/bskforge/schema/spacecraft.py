@@ -18,6 +18,7 @@ from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicat
 from bskforge.schema.bodies import BodyConfig
 from bskforge.schema.charging import ChargingConfig
 from bskforge.schema.comm import StationLinkConfig
+from bskforge.schema.coverage import GroundMappingConfig, VehicleAccessConfig
 from bskforge.schema.effectors import (
     DisturbanceConfig,
     EffectorConfig,
@@ -109,6 +110,9 @@ class SpacecraftSection(ScenarioModel):
         logging: Recorder switches for this vehicle.
         viz: Per-vehicle scene appearance hints.
         ground_stations: ``[[ground_station]]`` names to compute access for.
+        strips: ``[[strip]]`` names to compute access for.
+        ground_mapping: Ground points an instrument sees.
+        vehicle_access: Line of sight to other vehicles.
         link: RF links to ground stations, one per station.
         power: Electrical system; absent builds no power modules.
         thermal: Thermal nodes and gauges; absent builds no thermal modules.
@@ -133,6 +137,9 @@ class SpacecraftSection(ScenarioModel):
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)
     viz: SpacecraftViz = Field(default_factory=SpacecraftViz)
     ground_stations: list[str] = Field(default_factory=list)
+    strips: list[str] = Field(default_factory=list)
+    ground_mapping: GroundMappingConfig | None = None
+    vehicle_access: list[VehicleAccessConfig] = Field(default_factory=list)
     link: list[StationLinkConfig] = Field(default_factory=list)
     modules: list[ModuleConfig] = Field(default_factory=list)
 

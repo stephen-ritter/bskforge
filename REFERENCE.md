@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[strip]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[strip]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spac
 | `[plasma]` | `PlasmaSection` / `null` |  |
 | `[spacecraft]` | array[table] |  |
 | `[ground_station]` | array[table] |  |
+| `[strip]` | array[table] |  |
 | `[comm_links]` | array[`type` ∈ {`crosslink`}] |  |
 | `[formations]` | array[table] |  |
 | `[constraints]` | array[table] |  |
@@ -218,6 +219,9 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `logging` | `SpacecraftLogging` |  |  |  |
 | `viz` | `SpacecraftViz` |  |  |  |
 | `ground_stations` | array[str] |  |  |  |
+| `strips` | array[str] |  |  |  |
+| `ground_mapping` | `GroundMappingConfig` / `null` | `None` |  |  |
+| `vehicle_access` | array[table] |  |  |  |
 | `link` | array[table] |  |  |  |
 | `modules` | array[table] |  |  |  |
 
@@ -1104,6 +1108,7 @@ Ground/body/target pointing: type = "locationPointing".
 | `target_body` | str / `null` | `None` |  |  |
 | `target_latlon` | array[float] / `null` | `None` |  | [latitude, longitude, elevation] [deg, deg, m] on the central body |
 | `target_position_N` | array[float] / `null` | `None` |  |  |
+| `target_strip` | str / `null` | `None` |  |  |
 | `point_axis_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `scan_axis_B` | array[float] | `[0.0, 1.0, 0.0]` |  |  |
 
@@ -1395,6 +1400,53 @@ Per-vehicle scene appearance hints: [spacecraft.viz].
 | --- | --- | --- | --- | --- |
 | `model_key` | str / `null` | `None` |  |  |
 
+### `[spacecraft.ground_mapping]`
+Which ground points an instrument sees: [spacecraft.ground_mapping].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `points` | array[table] |  |  |  |
+| `grid` | `MappingGrid` / `null` | `None` |  |  |
+| `boresight_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
+| `half_angle_deg` | float | `10.0` |  |  |
+| `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `min_elevation` | float | `10.0` |  | Min elevation of the vehicle [deg] |
+| `max_range` | float / `null` | `None` |  | Max slant range [m] |
+
+### `[[spacecraft.ground_mapping.points]]`
+A point on the central body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `lat` | float |  | ✅ | Latitude [deg] |
+| `long` | float |  | ✅ | East longitude [deg] |
+| `elevation` | float | `0.0` |  | Elevation [m] |
+
+### `[spacecraft.ground_mapping.grid]`
+A latitude/longitude grid of points, both ends included.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `lat` | array[float] |  | ✅ |  |
+| `long` | array[float] |  | ✅ |  |
+| `step_deg` | float |  | ✅ |  |
+
+### `[[spacecraft.vehicle_access]]`
+Line of sight to other vehicles: [[spacecraft.vehicle_access]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str | `'access'` |  |  |
+| `vehicles` | array[str] |  | ✅ |  |
+| `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `boresight_B` | array[float] / `null` | `None` |  |  |
+| `half_angle_deg` | float / `null` | `None` |  |  |
+| `max_range` | float / `null` | `None` |  | Max range [m] |
+| `sun_half_angle_deg` | float / `null` | `None` |  |  |
+| `min_illumination` | float / `null` | `None` |  |  |
+
 ### `[[spacecraft.link]]`
 One [[spacecraft.link]]: this spacecraft's link to a ground station.
 
@@ -1472,6 +1524,38 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
+
+## `[[strip]]`
+An imaging strip: [[strip]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `start` | `SurfacePoint` |  | ✅ |  |
+| `end` | `SurfacePoint` |  | ✅ |  |
+| `speed` | float | `3000.0` |  | Target ground speed [m/s] |
+| `lead_time` | float | `0.0` |  | Lead before start [s] |
+| `min_elevation` | float | `10.0` |  | Min access elevation [deg] |
+| `max_range` | float / `null` | `None` |  | Max slant range [m] |
+
+### `[strip.start]`
+A point on the central body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `lat` | float |  | ✅ | Latitude [deg] |
+| `long` | float |  | ✅ | East longitude [deg] |
+| `elevation` | float | `0.0` |  | Elevation [m] |
+
+### `[strip.end]`
+A point on the central body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `lat` | float |  | ✅ | Latitude [deg] |
+| `long` | float |  | ✅ | East longitude [deg] |
+| `elevation` | float | `0.0` |  | Elevation [m] |
 
 ## `[[comm_links]]` — `crosslink`
 Spacecraft-to-spacecraft RF link: type = "crosslink".
