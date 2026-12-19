@@ -289,3 +289,129 @@ def test_mean_element_feedback_refuses_a_target_that_is_not_another_vehicle(
     )
     with pytest.raises(ConfigError, match="is not another"):
         validate_scenario(doc)
+
+
+def thrusting(name: str, maneuver: dict, duration: float, **extra: Any) -> dict:
+    """A 100 kg vehicle on wheels with a 10 N thruster along body +z."""
+    speed = math.sqrt(MU / 7.0e6)
+    craft = {
+        "name": name,
+        "hub": {"mass": 100.0, "inertia": {"ixx": 50.0, "iyy": 50.0, "izz": 50.0}},
+        "orbit": {
+            "type": "rv",
+            "rv": {"position": [7.0e6, 0, 0], "velocity": [0, speed, 0]},
+        },
+        "logging": {"state": {"sample_time": 0.5}},
+        "effectors": [
+            {
+                "type": "reactionWheels",
+                "inertia": 0.05,
+                "wheels": [
+                    {"direction_B": [1, 0, 0]},
+                    {"direction_B": [0, 1, 0]},
+                    {"direction_B": [0, 0, 1]},
+                ],
+            },
+            {
+                "type": "thrusters",
+                "thrusters": [
+                    {"name": "main", "direction_B": [0, 0, 1], "max_thrust": 10.0}
+                ],
+            },
+        ],
+        "fsw": {"guidance": {"type": "inertial3D"}, "control": {"type": "mrpPD"}},
+        "maneuvers": [maneuver],
+        **extra,
+    }
+    return {
+        "simulation": {"duration": duration, "dt": {"dynamics": 0.1, "fsw": 0.5}},
+        "world": {"central_body": "earth"},
+        "spacecraft": [craft],
+    }
+
+
+def test_a_thruster_burn_turns_to_the_burn_and_fires_until_delivered():
+    """5 m/s on 10 N and 100 kg takes about 50 s along the thrust axis."""
+    maneuver = {
+        "type": "impulse",
+        "name": "raise",
+        "at": 300.0,
+        "dv": [0.0, 5.0, 0.0],
+        "frame": "hill",
+        "execution": "thrusters",
+        "slew_s": 200.0,
+    }
+    frames = run(thrusting("sat", maneuver, duration=420.0))
+    status = frames["sat.raise.execution"]
+    firing = status[status["burnExecuting"] == 1]["time"]
+    assert firing.min() == pytest.approx(300.0, abs=1.0), firing.min()
+    assert firing.max() - firing.min() == pytest.approx(50.0, abs=2.0), (
+        f"burn should last about 50 s, lasted {firing.max() - firing.min()}"
+    )
+    assert status["burnComplete"].iloc[-1] == 1
+    states = frames["sat.state"]
+
+    def row(seconds: float) -> Any:
+        return states.iloc[int(np.argmin(np.abs(states["time"] - seconds)))]
+
+    before, after = row(299.0), row(360.0)
+    delivered = [
+        after[f"TotalAccumDVBdy[{i}]"] - before[f"TotalAccumDVBdy[{i}]"]
+        for i in range(3)
+    ]
+    assert np.allclose(delivered, [0, 0, 5.0], atol=0.06), (
+        f"5 m/s along body +z, delivered {delivered}"
+    )
+    mid = row(305.0)
+    sigma = np.array([mid[f"sigma_BN[{i}]"] for i in range(3)])
+    velocity = np.array([mid[f"v_BN_N[{i}]"] for i in range(3)])
+    thrust_N = rbk.MRP2C(sigma).T @ [0, 0, 1]
+    angle = math.degrees(math.acos(thrust_N @ velocity / np.linalg.norm(velocity)))
+    assert angle < 3.0, f"thrust should point along-track, {angle} deg off"
+
+
+def test_a_lambert_transfer_flies_on_thrusters():
+    """A finite burn lands within 200 m of the impulsive plan's target."""
+    radius = 7.0e6
+    rate = math.sqrt(MU / radius**3)
+    angle = rate * 1400.0
+    target = [(radius + 2000) * math.cos(angle), (radius + 2000) * math.sin(angle), 0]
+    maneuver = {
+        "type": "lambert",
+        "name": "hop",
+        "at": 200.0,
+        "arrive": 1400.0,
+        "target_N": target,
+        "execution": "thrusters",
+        "slew_s": 150.0,
+    }
+    frames = run(thrusting("sat", maneuver, duration=1410.0))
+    states = frames["sat.state"]
+    row = states.iloc[int(np.argmin(np.abs(states["time"] - 1400.0)))]
+    r = np.array([row[f"r_BN_N[{i}]"] for i in range(3)])
+    miss = float(np.linalg.norm(r - target))
+    assert miss < 200.0, f"thruster transfer should arrive within 200 m, missed {miss}"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"effectors": []}, "declare a thrusters effector"),
+        ({"fsw": {"guidance": {"type": "inertial3D"}}}, "and a controller"),
+        ({"maneuver_thrusters": ["aux"]}, "names thrusters ['aux']"),
+    ],
+)
+def test_a_thruster_burn_refuses_a_vehicle_that_cannot_fly_it(change, message):
+    """Each refusal says what the burn is missing."""
+    maneuver = {
+        "type": "impulse",
+        "name": "raise",
+        "at": 100.0,
+        "dv": [0, 1.0, 0],
+        "execution": "thrusters",
+        "thrusters": change.pop("maneuver_thrusters", []),
+    }
+    doc = thrusting("sat", maneuver, duration=10.0)
+    doc["spacecraft"][0].update(change)
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        validate_scenario(doc)

@@ -18,7 +18,26 @@ from bskforge.schema.base import PassthroughModel, Vec3
 NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
-class LambertManeuver(PassthroughModel):
+class _Execution(PassthroughModel):
+    """How a maneuver's burns are flown.
+
+    ``impulsive`` adds each burn to the hub velocity at once. ``thrusters`` fires
+    the named ``thrusters`` (every thruster when empty) from the burn time until
+    ``dvExecuteGuidance`` sees the velocity change delivered; ``dvGuidance``
+    points their thrust along the burn from ``slew_s`` before it.
+
+    Attributes:
+        execution: ``impulsive`` or ``thrusters``.
+        thrusters: Thruster names to fire.
+        slew_s: Seconds before the burn that the vehicle turns to it.
+    """
+
+    execution: Literal["impulsive", "thrusters"] = "impulsive"
+    thrusters: list[str] = Field(default_factory=list)
+    slew_s: float = Field(120.0, ge=0)
+
+
+class LambertManeuver(_Execution):
     """A transfer to a point by a set time: ``type = "lambert"``.
 
     ``lambertPlanner``, ``lambertSolver`` and ``lambertValidator`` re-solve the
@@ -71,7 +90,7 @@ class LambertManeuver(PassthroughModel):
         return self
 
 
-class ImpulseManeuver(PassthroughModel):
+class ImpulseManeuver(_Execution):
     """A set velocity change at a set time: ``type = "impulse"``.
 
     Attributes:

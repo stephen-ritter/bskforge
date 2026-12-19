@@ -1,7 +1,7 @@
 # Orbit maneuvers: a probe drops from a 10,000 km orbit to a point 200 km above
 # Earth by a Lambert transfer and matches a set velocity there; a tug raises its
-# orbit with an along-track impulse; and a deputy holds a mean-element offset
-# from its chief under meanOEFeedback.
+# orbit with an along-track burn on its thruster; and a deputy holds a
+# mean-element offset from its chief under meanOEFeedback.
 
 [simulation]
 name = "orbit_maneuvers"
@@ -47,21 +47,55 @@ max_miss_m = 5000.0
 min_radius_m = 6378000.0
 arrival_velocity_N = [0.0, -7780.0, 0.0]
 
-# -- along-track impulse ------------------------------------------------------
+# -- along-track thruster burn ----------------------------------------------
 [[spacecraft]]
 name = "tug"
+
+[spacecraft.hub]
+mass = 100.0
+[spacecraft.hub.inertia]
+ixx = 50.0
+iyy = 50.0
+izz = 50.0
 
 [spacecraft.orbit]
 type = "elements"
 [spacecraft.orbit.elements]
 a = 7.0e6
 
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+wheels = [
+    { direction_B = [1.0, 0.0, 0.0] },
+    { direction_B = [0.0, 1.0, 0.0] },
+    { direction_B = [0.0, 0.0, 1.0] },
+]
+
+[[spacecraft.effectors]]
+type = "thrusters"
+[[spacecraft.effectors.thrusters]]
+name = "main"
+direction_B = [0.0, 0.0, 1.0]
+max_thrust = 20.0
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+# Gains for a 10 s FSW step: p * dt / inertia stays below 2.
+[spacecraft.fsw.control]
+type = "mrpPD"
+k = 0.25
+p = 5.0
+
 [[spacecraft.maneuvers]]
 type = "impulse"
 name = "raise"
 at = 600.0
-dv = [0.0, 50.0, 0.0]
+dv = [0.0, 10.0, 0.0]
 frame = "hill"
+execution = "thrusters"
+slew_s = 300.0
 
 # -- mean-element formation keeping -----------------------------------------
 [[spacecraft]]

@@ -5,11 +5,13 @@
 #
 #  See LICENSE for full terms.
 
-"""``[[spacecraft.maneuvers]]``: Lambert transfers and impulses applied to the hub.
+"""``[[spacecraft.maneuvers]]``: Lambert transfers and impulses.
 
-Each burn changes the hub's ``hubVelocity`` state once. The executor runs ahead
-of the spacecraft in the dynamics task, so in the first step after a burn's time
-it changes the state the spacecraft integrates from.
+An impulsive burn changes the hub's ``hubVelocity`` state once. The executor
+runs ahead of the spacecraft in the dynamics task, so in the first step after a
+burn's time it changes the state the spacecraft integrates from. A thruster
+burn's executor publishes the burn instead; ``dvGuidance`` turns the vehicle to
+it and ``dvExecuteGuidance`` says when the thrusters fire.
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ from typing import Any
 import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import (
+    attRefCorrection,
+    dvExecuteGuidance,
+    dvGuidance,
     lambertPlanner,
     lambertSecondDV,
     lambertSolver,
@@ -30,11 +35,14 @@ from Basilisk.utilities import macros
 from bskforge.build.context import FSW_PROCESS, FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.fsw import ensure_trans_msg
 from bskforge.build.registry import apply_params
+from bskforge.errors import BuildError
 from bskforge.schema.maneuvers import ImpulseManeuver, LambertManeuver
 
 NANO = 1_000_000_000
 #: Runs ahead of the spacecraft (priority -1) in the dynamics task.
 EXECUTOR_PRIORITY = 50
+#: Width of Basilisk's thruster command array.
+MAX_THRUSTERS = 36
 
 
 class _Burn:
@@ -50,17 +58,25 @@ class _Burn:
         name: str,
         at_ns: int,
         group: str,
+        execution: Any,
         command_msg: Any = None,
         fixed: ImpulseManeuver | None = None,
     ) -> None:
         self.name = name
         self.at_ns = at_ns
         self.group = group
+        self.execution = execution
         self.command = command_msg.addSubscriber() if command_msg is not None else None
         self.fixed = fixed
         self.applied_msg = messaging.DvBurnCmdMsg()
+        self.burn_msg = messaging.DvBurnCmdMsg()
         self.dv_N: np.ndarray | None = None
         self.done = False
+
+    @property
+    def on_thrusters(self) -> bool:
+        """Whether thrusters fly this burn."""
+        return self.execution.execution == "thrusters"
 
 
 class BurnExecutor(sysModel.SysModel):
@@ -83,6 +99,10 @@ class BurnExecutor(sysModel.SysModel):
             burn.applied_msg.write(
                 messaging.DvBurnCmdMsgPayload(), CurrentSimNanos, self.moduleID
             )
+            # An empty burn at its own time, so dvExecuteGuidance waits for it.
+            empty = messaging.DvBurnCmdMsgPayload()
+            empty.burnStartTime = burn.at_ns
+            burn.burn_msg.write(empty, CurrentSimNanos, self.moduleID)
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
         """Keep the latest commands, then fire the burns that are due."""
@@ -95,11 +115,29 @@ class BurnExecutor(sysModel.SysModel):
                 if np.linalg.norm(dv_N) > 0.0:
                     burn.dv_N = dv_N
         for burn in self.burns:
+            if burn.on_thrusters and not burn.done:
+                if burn.fixed is not None:
+                    burn.dv_N = self._resolve(burn.fixed)
+                if burn.dv_N is not None:
+                    burn.burn_msg.write(
+                        _burn_payload(burn.dv_N, burn.at_ns),
+                        CurrentSimNanos,
+                        self.moduleID,
+                    )
+        for burn in self.burns:
             if burn.done or CurrentSimNanos <= burn.at_ns:
                 continue
             if burn.fixed is not None:
                 burn.dv_N = self._resolve(burn.fixed)
             if burn.dv_N is None:
+                continue
+            if burn.on_thrusters:
+                # The thrusters fly it; the command stays as published.
+                burn.done = True
+                self._frozen.add(burn.group)
+                burn.applied_msg.write(
+                    _burn_payload(burn.dv_N, burn.at_ns), CurrentSimNanos, self.moduleID
+                )
                 continue
             if self._velocity is None:
                 # The spacecraft registers its states in its own Reset, after this one.
@@ -110,10 +148,9 @@ class BurnExecutor(sysModel.SysModel):
             self._velocity.setState((velocity + burn.dv_N).reshape(3, 1).tolist())
             burn.done = True
             self._frozen.add(burn.group)
-            payload = messaging.DvBurnCmdMsgPayload()
-            payload.dvInrtlCmd = [float(v) for v in burn.dv_N]
-            payload.burnStartTime = burn.at_ns
-            burn.applied_msg.write(payload, CurrentSimNanos, self.moduleID)
+            burn.applied_msg.write(
+                _burn_payload(burn.dv_N, burn.at_ns), CurrentSimNanos, self.moduleID
+            )
 
     def _resolve(self, cfg: ImpulseManeuver) -> np.ndarray:
         """The impulse in the inertial frame at the current state."""
@@ -130,6 +167,17 @@ class BurnExecutor(sysModel.SysModel):
         if cfg.frame == "body":
             return rbk.MRP2C(np.array(state.sigma_BN, dtype=float)).T @ dv
         return dv
+
+
+def _burn_payload(dv_N: np.ndarray, at_ns: int) -> Any:
+    """A burn command; its rotation axis is any direction across the burn."""
+    payload = messaging.DvBurnCmdMsgPayload()
+    payload.dvInrtlCmd = [float(v) for v in dv_N]
+    payload.burnStartTime = at_ns
+    across = np.eye(3)[int(np.argmin(np.abs(dv_N)))]
+    payload.dvRotVecUnit = [float(v) for v in across]
+    payload.dvRotVecMag = 0.0
+    return payload
 
 
 class _StopBefore(sysModel.SysModel):
@@ -163,7 +211,7 @@ def build_maneuvers(ctx: SimContext) -> None:
                 burns.extend(_build_lambert(ctx, bundle, cfg))
             else:
                 at_ns = round(cfg.at * NANO)
-                burns.append(_Burn(cfg.name, at_ns, cfg.name, fixed=cfg))
+                burns.append(_Burn(cfg.name, at_ns, cfg.name, cfg, fixed=cfg))
         executor = BurnExecutor(bundle.sc, burns)
         executor.ModelTag = f"{bundle.config.name}_burns"
         ctx.add_dyn(executor, priority=EXECUTOR_PRIORITY)
@@ -174,6 +222,9 @@ def build_maneuvers(ctx: SimContext) -> None:
             ctx.add_scenario_recorder(
                 f"{bundle.config.name}.{burn.name}.burn", burn.applied_msg
             )
+        thruster_burns = [burn for burn in burns if burn.on_thrusters]
+        if thruster_burns:
+            build_thruster_burns(ctx, bundle, thruster_burns)
 
 
 def _build_lambert(
@@ -236,7 +287,9 @@ def _build_lambert(
         validator.lambertValidatorOutMsg,
         task=FSW_TASK,
     )
-    burns = [_Burn(cfg.name, round(cfg.at * NANO), cfg.name, validator.dvBurnCmdOutMsg)]
+    burns = [
+        _Burn(cfg.name, round(cfg.at * NANO), cfg.name, cfg, validator.dvBurnCmdOutMsg)
+    ]
     if cfg.arrival_velocity_N is None:
         return burns
 
@@ -256,7 +309,196 @@ def _build_lambert(
             f"{cfg.name}_arrival",
             round(cfg.arrive * NANO),
             cfg.name,
+            cfg,
             second.dvBurnCmdOutMsg,
         )
     )
     return burns
+
+
+class BurnPointing(sysModel.SysModel):
+    """The guidance's reference, or a burn's from its slew start to completion."""
+
+    def __init__(self, base_msg: Any, burns: list[tuple[int, Any, Any]]) -> None:
+        """Keep the base reference and each burn's (slew start, reference, status)."""
+        super().__init__()
+        self.base = _reader(messaging.AttRefMsgReader, base_msg)
+        self.burns = [
+            (
+                start_ns,
+                _reader(messaging.AttRefMsgReader, ref),
+                _reader(messaging.DvExecutionDataMsgReader, status),
+            )
+            for start_ns, ref, status in burns
+        ]
+        self.attRefOutMsg = messaging.AttRefMsg()
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Pass on the burn reference while a burn is near or under way."""
+        payload = self.base()
+        for start_ns, ref, status in self.burns:
+            if CurrentSimNanos < start_ns or status().burnComplete:
+                continue
+            candidate = ref()
+            if np.all(np.isfinite(candidate.sigma_RN)) and ref.isWritten():
+                payload = candidate
+                break
+        self.attRefOutMsg.write(payload, CurrentSimNanos, self.moduleID)
+
+
+class BurnFiring(sysModel.SysModel):
+    """Fire each burn's thrusters while ``dvExecuteGuidance`` says it executes.
+
+    Each step fires for one FSW period and a half, or for the time the selected
+    thrust needs to deliver what remains plus one percent, whichever is shorter;
+    ``dvExecuteGuidance`` completes a burn once its velocity change is exceeded.
+    """
+
+    def __init__(
+        self,
+        burns: list[tuple[Any, Any, np.ndarray, float]],
+        nav_msg: Any,
+        mass_msg: Any,
+        period_s: float,
+    ) -> None:
+        """Keep each burn's status, command, thruster mask and thrust."""
+        super().__init__()
+        self.burns = [
+            (
+                _reader(messaging.DvExecutionDataMsgReader, status),
+                _reader(messaging.DvBurnCmdMsgReader, command),
+                mask,
+                thrust,
+            )
+            for status, command, mask, thrust in burns
+        ]
+        self.nav = _reader(messaging.NavTransMsgReader, nav_msg)
+        self.mass = _reader(messaging.SCMassPropsMsgReader, mass_msg)
+        self.period_s = period_s
+        self.start: dict[int, np.ndarray] = {}
+        self.thrCmdOutMsg = messaging.THRArrayOnTimeCmdMsg()
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Forget every burn's starting velocity change."""
+        self.start = {}
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Command each executing burn's thrusters for the time it still needs."""
+        on = np.zeros(MAX_THRUSTERS)
+        accumulated = np.array(self.nav().vehAccumDV, dtype=float)
+        mass = float(self.mass().massSC)
+        for index, (status, command, mask, thrust) in enumerate(self.burns):
+            if not (status.isWritten() and status().burnExecuting):
+                continue
+            start = self.start.setdefault(index, accumulated)
+            owed = np.linalg.norm(command().dvInrtlCmd) - np.linalg.norm(
+                accumulated - start
+            )
+            seconds = min(1.5 * self.period_s, max(owed, 0.0) * 1.01 * mass / thrust)
+            on[: len(mask)] = np.maximum(on[: len(mask)], mask * seconds)
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        payload.OnTimeRequest = [float(v) for v in on]
+        self.thrCmdOutMsg.write(payload, CurrentSimNanos, self.moduleID)
+
+
+def build_thruster_burns(
+    ctx: SimContext, bundle: SpacecraftBundle, burns: list[_Burn]
+) -> None:
+    """Point and fire for each thruster burn; the controller follows the pointing."""
+    name = bundle.config.name
+    thruster = bundle.thruster
+    tracking = bundle.fsw.get("tracking_error")
+    reference = bundle.fsw.get("reference")
+    if thruster is None or thruster.cmd_src_msg is not None:
+        raise BuildError(
+            f"spacecraft {name!r}: a thruster burn needs a thruster set that nothing "
+            "else commands"
+        )
+    if tracking is None or reference is None:
+        raise BuildError(
+            f"spacecraft {name!r}: a thruster burn turns the vehicle through its "
+            "guidance and control; declare a single guidance and a controller"
+        )
+    devices = _thruster_devices(bundle)
+    forces = [float(t.MaxThrust) for t in thruster.factory.thrusterList.values()]
+    nav = ensure_trans_msg(ctx, bundle)
+    pointing_inputs = []
+    firing_inputs = []
+    for index, burn in enumerate(burns):
+        prefix = f"{name}_{burn.name}"
+        names = burn.execution.thrusters or [d.name or str(i) for i, d in devices]
+        mask = np.array(
+            [1.0 if (d.name or str(i)) in names else 0.0 for i, d in devices]
+        )
+        thrusts = [
+            np.asarray(d.direction_B, dtype=float) * force * m
+            for (_, d), force, m in zip(devices, forces, mask, strict=True)
+        ]
+        axis = np.sum(thrusts, axis=0)
+        guidance = dvGuidance.dvGuidance()
+        guidance.ModelTag = f"{prefix}_dvGuidance"
+        guidance.burnDataInMsg.subscribeTo(burn.burn_msg)
+        correction = attRefCorrection.attRefCorrection()
+        correction.ModelTag = f"{prefix}_thrustAxis"
+        correction.sigma_BcB = list(_axis_to_x(np.asarray(axis, dtype=float)))
+        correction.attRefInMsg.subscribeTo(guidance.attRefOutMsg)
+        execute = dvExecuteGuidance.dvExecuteGuidance()
+        execute.ModelTag = f"{prefix}_dvExecute"
+        execute.burnDataInMsg.subscribeTo(burn.burn_msg)
+        execute.navDataInMsg.subscribeTo(nav)
+        for offset, module in enumerate((guidance, correction)):
+            ctx.add_fsw(module, priority=40 - 2 * index - offset)
+            ctx.register_tag(module.ModelTag, module)
+        # After the navigation it reads, which runs at the default priority.
+        ctx.add_fsw(execute)
+        ctx.register_tag(execute.ModelTag, execute)
+        ctx.add_scenario_recorder(
+            f"{name}.{burn.name}.execution", execute.burnExecOutMsg, task=FSW_TASK
+        )
+        slew_start = burn.at_ns - round(burn.execution.slew_s * NANO)
+        pointing_inputs.append(
+            (slew_start, correction.attRefOutMsg, execute.burnExecOutMsg)
+        )
+        firing_inputs.append(
+            (execute.burnExecOutMsg, burn.burn_msg, mask, float(np.linalg.norm(axis)))
+        )
+
+    pointing = BurnPointing(reference, pointing_inputs)
+    pointing.ModelTag = f"{name}_burnPointing"
+    ctx.add_fsw(pointing, priority=10)
+    ctx.register_tag(pointing.ModelTag, pointing)
+    tracking.attRefInMsg.subscribeTo(pointing.attRefOutMsg)
+    firing = BurnFiring(
+        firing_inputs, nav, bundle.sc.scMassOutMsg, ctx.config.simulation.dt.fsw
+    )
+    firing.ModelTag = f"{name}_burnFiring"
+    ctx.add_fsw(firing, priority=-2)
+    ctx.register_tag(firing.ModelTag, firing)
+    thruster.effector.cmdsInMsg.subscribeTo(firing.thrCmdOutMsg)
+    thruster.cmd_src_msg = firing.thrCmdOutMsg
+    bundle.held.extend([pointing, firing])
+
+
+def _reader(kind: Any, message: Any) -> Any:
+    """A reader of ``message``, which may come from a C or a C++ module."""
+    reader = kind()
+    reader.subscribeTo(message)
+    return reader
+
+
+def _thruster_devices(bundle: SpacecraftBundle) -> list[tuple[int, Any]]:
+    """The vehicle's thruster devices, in effector order."""
+    for effector in bundle.config.effectors:
+        if effector.type == "thrusters":
+            return list(enumerate(effector.thrusters))
+    return []
+
+
+def _axis_to_x(axis_B: np.ndarray) -> np.ndarray:
+    """sigma_BcB of the frame whose first axis is ``axis_B``."""
+    first = axis_B / np.linalg.norm(axis_B)
+    helper = np.eye(3)[int(np.argmin(np.abs(first)))]
+    second = np.cross(first, helper)
+    second /= np.linalg.norm(second)
+    third = np.cross(first, second)
+    return rbk.C2MRP(np.vstack((first, second, third)))
