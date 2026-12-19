@@ -93,6 +93,9 @@ class LoadsConfig(ScenarioModel):
             regeneration; ignored when the vehicle has no wheels.
         wheel_efficiency: Electrical-to-mechanical efficiency, both directions.
         devices: Named constant loads, one ``SimplePowerSink`` each.
+        antennas: Add an ``antennaPower`` load per vehicle antenna, drawing its
+            transmit power while it transmits.
+        antenna_base_w: Draw of each antenna on top of its transmit power [W].
     """
 
     housekeeping_w: float = Field(12.0, ge=0, description="constant bus load [W]")
@@ -100,6 +103,8 @@ class LoadsConfig(ScenarioModel):
     wheel_base_w: float = Field(5.0, ge=0, description="per-wheel baseline [W]")
     wheel_efficiency: float = Field(0.5, gt=0, le=1, description="elec<->mech [-]")
     devices: list[DeviceLoadConfig] = Field(default_factory=list)
+    antennas: bool = False
+    antenna_base_w: float = Field(0.0, ge=0, description="per-antenna base [W]")
 
     @model_validator(mode="after")
     def _require_a_load(self) -> LoadsConfig:

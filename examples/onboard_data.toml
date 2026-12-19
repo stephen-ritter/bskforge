@@ -1,0 +1,73 @@
+# Onboard data: an imager collects for five minutes into partitioned storage,
+# then an X-band transmitter drains it over a ground station. Both draw from the
+# battery only while on, and the radio's antenna adds its transmit power.
+
+[simulation]
+name = "onboard_data"
+duration = 1800.0
+
+[simulation.dt]
+dynamics = 1.0
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[[ground_station]]
+name = "svalbard"
+lat = 0.0
+long = 60.0
+min_elevation = 5.0
+[ground_station.antenna]
+
+[[spacecraft]]
+name = "sat"
+ground_stations = ["svalbard"]
+
+[spacecraft.hub]
+mass = 150.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 6.878e6
+e = 0.0
+i = 0.0
+
+[[spacecraft.link]]
+station = "svalbard"
+[spacecraft.link.antenna]
+tx_power = 10.0
+
+[spacecraft.power.battery]
+capacity_ws = 72000.0
+initial_fraction = 0.8
+
+[spacecraft.power.loads]
+housekeeping_w = 15.0
+antennas = true
+antenna_base_w = 2.0
+
+[spacecraft.data]
+capacity_bits = 2.0e8
+partitions = ["images", "telemetry"]
+
+[[spacecraft.data.instrument]]
+name = "imager"
+data_name = "images"
+rate_bps = 200000.0
+power_w = 25.0
+windows = [{ start = 60.0, stop = 360.0 }]
+
+[[spacecraft.data.instrument]]
+name = "hk_log"
+data_name = "telemetry"
+rate_bps = 500.0
+
+[[spacecraft.data.transmitter]]
+name = "xband"
+rate_bps = 2.0e6
+packet_bits = 8192.0
+buffers = 2
+stations = ["svalbard"]
+power_w = 40.0

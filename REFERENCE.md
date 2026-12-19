@@ -216,6 +216,7 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `charging` | `ChargingConfig` / `null` | `None` |  |  |
+| `data` | `DataSection` / `null` | `None` |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
 | `thermal` | `ThermalSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
@@ -1259,6 +1260,64 @@ One sphere of a vehicle's multi-sphere charge model.
 | `radius` | float |  | ✅ | Sphere radius [m] |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 
+### `[spacecraft.data]`
+Onboard data: [spacecraft.data].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `capacity_bits` | float |  | ✅ | storage capacity [bit] |
+| `initial_bits` | float | `0.0` |  | data held at t=0 [bit] |
+| `initial_name` | str | `'stored'` |  |  |
+| `partitions` | array[str] |  |  |  |
+| `instrument` | array[table] |  |  |  |
+| `transmitter` | array[table] |  |  |  |
+
+### `[[spacecraft.data.instrument]]`
+One instrument: [[spacecraft.data.instrument]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `on` | bool | `True` |  |  |
+| `windows` | array[table] |  |  |  |
+| `power_w` | float / `null` | `None` |  | draw while on [W] |
+| `type` | `simple` / `mapping` | `'simple'` |  |  |
+| `rate_bps` | float |  | ✅ | data rate [bit/s] |
+| `data_name` | str / `null` | `None` |  |  |
+
+### `[[spacecraft.data.instrument.windows]]`
+A span of the run [s].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `start` | float |  | ✅ |  |
+| `stop` | float |  | ✅ |  |
+
+### `[[spacecraft.data.transmitter]]`
+One transmitter: [[spacecraft.data.transmitter]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `on` | bool | `True` |  |  |
+| `windows` | array[table] |  |  |  |
+| `power_w` | float / `null` | `None` |  | draw while on [W] |
+| `rate_bps` | float |  | ✅ | data rate [bit/s] |
+| `packet_bits` | float | `8.0` |  | packet size [bit] |
+| `buffers` | int | `1` |  |  |
+| `stations` | array[str] |  |  |  |
+
+### `[[spacecraft.data.transmitter.windows]]`
+A span of the run [s].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `start` | float |  | ✅ |  |
+| `stop` | float |  | ✅ |  |
+
 ### `[spacecraft.power]`
 [spacecraft.power]: the electrical system of one vehicle.
 
@@ -1266,7 +1325,7 @@ One sphere of a vehicle's multi-sphere charge model.
 | --- | --- | --- | --- | --- |
 | `battery` | `BatteryConfig` | `{"params": {}, "capacity_ws": 36000.0, "initial_fraction": 0.8}` |  |  |
 | `array` | `ArrayConfig` | `{"params": {}, "nHat_B": [0.0, 0.0, 1.0], "area_m2": 4.0, "efficiency": 0.28}` |  |  |
-| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5, "devices": []}` |  |  |
+| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5, "devices": [], "antennas": false, "antenna_base_w": 0.0}` |  |  |
 | `monitor` | `PowerMonitorConfig` / `null` | `None` |  |  |
 
 ### `[spacecraft.power.battery]`
@@ -1298,6 +1357,8 @@ Electrical loads: [spacecraft.power.loads].
 | `wheel_base_w` | float | `5.0` |  | per-wheel baseline [W] |
 | `wheel_efficiency` | float | `0.5` |  | elec<->mech [-] |
 | `devices` | array[table] |  |  |  |
+| `antennas` | bool | `False` |  |  |
+| `antenna_base_w` | float | `0.0` |  | per-antenna base [W] |
 
 ### `[[spacecraft.power.loads.devices]]`
 One named constant load: [[spacecraft.power.loads.devices]].

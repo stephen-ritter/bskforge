@@ -275,6 +275,27 @@ See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
 See [`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
 
+## Onboard data
+
+`[spacecraft.data]` is one storage unit (`capacity_bits`, optional
+`initial_bits`), partitioned when `partitions` is set. Into it write
+`[[spacecraft.data.instrument]]` entries: `simple` at `rate_bps` under
+`data_name`, or `mapping`, which writes for each `[spacecraft.ground_mapping]`
+point in view. `[[spacecraft.data.transmitter]]` entries drain it at `rate_bps`
+in `packet_bits` packets: always, or with `stations` only while one of them
+has access.
+
+Each instrument and transmitter is on from the start (`on`) or during
+`windows`, and `power_w` makes it a load on `[spacecraft.power]` while on. A
+caller can switch a device mid-run through
+`ctx.bundles[vehicle].data.switches[name].set(on)`. Streams: `<vehicle>.storage`
+(level, net rate, and data per partition or data name) and
+`<vehicle>.<device>`.
+
+`[spacecraft.power.loads] antennas = true` adds an `antennaPower` load per
+vehicle antenna: `antenna_base_w` plus its transmit power while it transmits.
+See [`examples/onboard_data.toml`](examples/onboard_data.toml).
+
 ## Integrators and random drag
 
 `[simulation].integrator` picks each vehicle's state integrator: `euler`,
@@ -423,6 +444,7 @@ Every example is executed by the test suite:
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
+| `onboard_data.toml` | an imager filling partitioned storage, drained by a transmitter over a station pass |
 | `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
@@ -443,7 +465,8 @@ state, reaction-wheel effectors, CSS / star tracker / IMU / magnetometer /
 GNSS-receiver / pinhole landmark-camera sensors, CSS constellations, magnetic field (dipole,
 WMM), atmosphere (exponential, MSIS with fixed or file space weather,
 tabular), co-rotating wind, penumbra eclipse, solar flux, Earth radiation,
-albedo on sun sensors, imaging strips, ground mapping, vehicle-to-vehicle
+albedo on sun sensors, onboard data storage, instruments and transmitters, antenna power, imaging
+strips, ground mapping, vehicle-to-vehicle
 access, GEO plasma, spacecraft charging and electrostatic
 forces, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →

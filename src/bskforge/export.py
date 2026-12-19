@@ -148,7 +148,9 @@ def _frame(recorder: Any) -> pd.DataFrame:
         "time": np.asarray(recorder.times(), dtype=float) * _NS_TO_S
     }
     for field in _recorded_fields(recorder):
-        array = np.asarray(getattr(recorder, field), dtype=float)
+        array = _field_array(recorder, field)
+        if array is None:
+            continue
         if array.ndim == 1:
             columns[field] = array
         else:
@@ -157,11 +159,34 @@ def _frame(recorder: Any) -> pd.DataFrame:
     return pd.DataFrame(columns)
 
 
+def _field_array(recorder: Any, field: str) -> np.ndarray | None:
+    """One field's samples as floats; a list that grows pads with NaN.
+
+    Returns None for a field that is not numeric.
+    """
+    try:
+        return np.asarray(getattr(recorder, field), dtype=float)
+    except ValueError:
+        rows = getattr(recorder, f"_{field}_list", None)
+        if rows is None:
+            return None
+        try:
+            samples = [np.asarray(row, dtype=float).ravel() for row in rows()]
+        except ValueError:
+            return None
+        width = max((len(row) for row in samples), default=0)
+        array = np.full((len(samples), width), np.nan)
+        for index, row in enumerate(samples):
+            array[index, : len(row)] = row
+        return array
+
+
 def _recorded_fields(recorder: Any) -> list[str]:
     """List payload field names backed by recorder storage.
 
     Float fields have ``_<name>_array`` storage; integer fields are only a
-    public attribute holding one integer per sample.
+    public attribute holding one integer per sample; a list whose length varies
+    has ``_<name>_list`` storage.
     """
     fields = set()
     samples = recorder.size()
@@ -169,7 +194,13 @@ def _recorded_fields(recorder: Any) -> list[str]:
         if name.startswith("_") and name.endswith("_array"):
             fields.add(name[1 : -len("_array")])
         elif not name.startswith("_") and name not in _RECORDER_ATTRIBUTES:
-            value = getattr(recorder, name, None)
+            try:
+                value = getattr(recorder, name, None)
+            except ValueError:
+                # A list whose length varies between samples.
+                if hasattr(recorder, f"_{name}_list"):
+                    fields.add(name)
+                continue
             if (
                 isinstance(value, np.ndarray)
                 and value.dtype.kind in "biu"

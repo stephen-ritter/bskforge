@@ -165,3 +165,4 @@ def _make_antenna(
 def _mount_on_vehicle(ctx: SimContext, antenna: Any, sc_name: str) -> None:
     """Feed the antenna from the spacecraft hub state message."""
     antenna.scStateInMsg.subscribeTo(ctx.bundles[sc_name].sc.scStateOutMsg)
+    ctx.bundles[sc_name].antennas.append(antenna)

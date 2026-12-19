@@ -100,6 +100,9 @@ class SpacecraftBundle:
     estimator_msg: Any = None
     modes: FswModes | None = None
     recorders: list[RecorderSpec] = field(default_factory=list)
+    data: Any = None  # DataBundle when [spacecraft.data] is declared
+    power_nodes: list[Any] = field(default_factory=list)  # loads built elsewhere
+    antennas: list[Any] = field(default_factory=list)
 
 
 class SimContext:

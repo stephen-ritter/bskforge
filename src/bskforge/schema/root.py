@@ -128,7 +128,39 @@ class ScenarioConfig(ScenarioModel):
         self._check_charging()
         self._check_coverage(names)
         self._check_integrators()
+        self._check_data()
         return self
+
+    def _check_data(self) -> None:
+        """Data devices name the vehicle's stations, mapping and power they use."""
+        for sc in self.spacecraft:
+            data = sc.data
+            if data is None:
+                continue
+            for tx in data.transmitter:
+                missing = [s for s in tx.stations if s not in sc.ground_stations]
+                if missing:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: transmitter {tx.name!r} sends to "
+                        f"{missing}, which are not in its ground_stations"
+                    )
+            if sc.ground_mapping is None and any(
+                i.type == "mapping" for i in data.instrument
+            ):
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: a mapping instrument reads the access "
+                    "of [spacecraft.ground_mapping], and there is none"
+                )
+            powered = [
+                d.name
+                for d in [*data.instrument, *data.transmitter]
+                if d.power_w is not None
+            ]
+            if powered and sc.power is None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: {powered} draw power_w from "
+                    "[spacecraft.power], and there is none"
+                )
 
     def _check_integrators(self) -> None:
         """Each vehicle gets one integrator: joined, noisy or the chosen one."""
