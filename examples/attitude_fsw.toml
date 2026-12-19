@@ -1,8 +1,10 @@
 # Attitude flight software: a vehicle that holds its antenna on a fixed
 # inertial direction while keeping its array drive square to the Sun, the wing
 # turning about that drive to face it, a second that spins about its
-# pointing axis behind a torque filter, and a tumbling third whose sun-line
-# filter tracks the Sun on its coarse sun sensors.
+# pointing axis behind a torque filter, a tumbling third whose sun-line
+# filter tracks the Sun on its coarse sun sensors, a fourth that slews half
+# a turn while keeping its star camera out of the Sun, and a fifth that
+# rasters back and forth across a target.
 
 [simulation]
 name = "attitude_fsw"
@@ -158,3 +160,81 @@ members = ["cpx", "cmx", "cpy", "cmy", "cpz", "cmz"]
 [spacecraft.fsw.estimator]
 type = "sunlineEKF"
 cluster = "css"
+
+# -- vehicle 4: slew that keeps a camera out of the Sun ---------------------
+[[spacecraft]]
+name = "observer"
+
+[spacecraft.hub]
+mass = 100.0
+[spacecraft.hub.inertia]
+ixx = 10.0
+iyy = 10.0
+izz = 10.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7.0e6
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+wheels = [
+    { direction_B = [1.0, 0.0, 0.0] },
+    { direction_B = [0.0, 1.0, 0.0] },
+    { direction_B = [0.0, 0.0, 1.0] },
+]
+
+# The direct turn to the goal sweeps body +x across the Sun at +y.
+[spacecraft.fsw.guidance]
+type = "constrainedSlew"
+at = 60.0
+sigma_BN_goal = [0.0, 0.0, 0.9]
+avg_rate_deg_s = 1.0
+[spacecraft.fsw.guidance.keep_out]
+body = "sun"
+boresights = [{ boresight_B = [1.0, 0.0, 0.0], fov_deg = 30.0 }]
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+
+# -- vehicle 5: raster across a target --------------------------------------
+[[spacecraft]]
+name = "scanner"
+
+[spacecraft.hub]
+mass = 100.0
+[spacecraft.hub.inertia]
+ixx = 10.0
+iyy = 10.0
+izz = 10.0
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 7.0e6
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+wheels = [
+    { direction_B = [1.0, 0.0, 0.0] },
+    { direction_B = [0.0, 1.0, 0.0] },
+    { direction_B = [0.0, 0.0, 1.0] },
+]
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+# Yaw sweeps from -10 to 10 deg and back, stepping pitch between sweeps.
+[spacecraft.fsw.reference_rotation]
+type = "eulerRotation"
+raster = [
+    { angles_deg = [-10.0, -5.0, 0.0], rates_dps = [0.5, 0.0, 0.0], duration_s = 40.0 },
+    { angles_deg = [10.0, 0.0, 0.0], rates_dps = [-0.5, 0.0, 0.0], duration_s = 40.0 },
+    { angles_deg = [-10.0, 5.0, 0.0], rates_dps = [0.5, 0.0, 0.0], duration_s = 40.0 },
+]
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"

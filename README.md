@@ -368,10 +368,18 @@ See [`examples/coverage.toml`](examples/coverage.toml).
   `array_axis_B` is square to the Sun; `array_normal_B` picks between the two
   attitudes that fit, and `priority = "array"` favours the arrays over the
   heading. The Sun direction comes from `simpleNav`.
+- `guidance = { type = "constrainedSlew" }` (`constrainedAttitudeManeuver`)
+  plans a slew at `at` from the current attitude to `sigma_BN_goal` at
+  `avg_rate_deg_s`. Each `keep_out` boresight stays `fov_deg` away from the
+  zone's `body` (the Sun or a SPICE body), and one `keep_in` boresight stays
+  within its zone. The planner checks the zones at its `grid` points only;
+  a finer grid lowers the chance the spline between them cuts a corner.
 - `[spacecraft.fsw.reference_rotation]` turns the guidance's reference by an
   MRP and rate (`mrpRotation`) or by 3-2-1 Euler angles and rates
   (`eulerRotation`); `reference_offset_B` (`attRefCorrection`) points a
-  different body frame at it.
+  different body frame at it. An `eulerRotation` `raster` (`rasterManager`)
+  restarts the angles and rates at each leg for `duration_s` and cycles
+  through the legs.
 - `rateServo` steers with `steering = "mrp"` (`mrpSteering`) or `"prv"`
   (`prvSteering`).
 - `[spacecraft.fsw.torque_filter]` passes the commanded torque through a
@@ -554,11 +562,12 @@ drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF` and the sun-line filters
 (`sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF`, `okeefeEKF`) →
 `attTrackingError` → `mrpFeedback`/`mrpPD`/`rateServo` (MRP or PRV steering)
-→ `rwMotorTorque` FSW stacks with an optional torque filter, ten
+→ `rwMotorTorque` FSW stacks with an optional torque filter, eleven
 guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
-`vehiclePoint`, `dockAlign`, `solarArrayPoint`), reference rotation and offset
-(`mrpRotation`, `eulerRotation`, `attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
+`vehiclePoint`, `dockAlign`, `solarArrayPoint`, `constrainedSlew`), reference
+rotation, rasters and offset (`mrpRotation`, `eulerRotation`, `rasterManager`,
+`attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority) or a mean-element
 offset from it (`meanOEFeedback`), Lambert transfers with arrival burns and
 scheduled impulses, thruster
@@ -635,10 +644,12 @@ Workflow for a Basilisk version bump:
 ### Workarounds for the installed Basilisk
 
 Each workaround has a test that fails once a new Basilisk makes it
-unnecessary; the failure message says what to change.
+unnecessary, or once a new Basilisk is installed when the behavior cannot be
+probed; the failure message says what to change.
 
 | Workaround | Basilisk behavior | Guard test |
 | --- | --- | --- |
+| `build_constrained_slew` (`build/slew.py`) sets `constraints.keepOut` and `keepIn` to false before the zone inputs are read | 2.12.2's `ConstrainedAttitudeManeuver` leaves them uninitialized, so a plan with no zone can see one and find no path | `test_basilisk_still_leaves_the_slew_constraint_flags_unset` |
 | `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
 
 ## License

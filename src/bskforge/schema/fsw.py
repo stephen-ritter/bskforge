@@ -234,6 +234,62 @@ class SolarArrayPointGuidance(PassthroughModel):
         return self
 
 
+class SlewBoresight(PassthroughModel):
+    """A body direction and the half-angle it keeps out of or inside a zone.
+
+    Attributes:
+        boresight_B: Instrument boresight in the body frame.
+        fov_deg: Half-angle of the zone around the body's direction [deg].
+    """
+
+    boresight_B: Vec3
+    fov_deg: float = Field(gt=0, lt=180)
+
+
+class SlewZone(PassthroughModel):
+    """A celestial body and the boresights its zone constrains.
+
+    Attributes:
+        body: ``sun``, or a SPICE body of ``[world.spice]``.
+        boresights: Up to ten body directions.
+    """
+
+    body: str = "sun"
+    boresights: list[SlewBoresight] = Field(min_length=1, max_length=10)
+
+
+class ConstrainedSlewGuidance(PassthroughModel):
+    """A planned slew around keep-out and keep-in zones: ``type = "constrainedSlew"``.
+
+    ``constrainedAttitudeManeuver`` searches a grid of attitudes for a path from
+    the attitude at ``at`` to ``sigma_BN_goal`` that keeps every ``keep_out``
+    boresight outside its zone and one ``keep_in`` boresight inside, then
+    splines it. Before ``at`` the reference holds the starting attitude; after
+    the path it holds the goal. Only the grid points are checked against the
+    zones; a finer ``grid`` lowers the chance the spline cuts a corner.
+
+    Attributes:
+        at: When the slew starts [s].
+        sigma_BN_goal: Attitude at the end of the slew.
+        omega_BN_B_goal: Body rate at the end of the slew [rad/s].
+        avg_rate_deg_s: Average rate along the path [deg/s].
+        grid: Grid points per MRP axis.
+        cost: ``distance`` (shortest path) or ``effort`` (least torque).
+        spline: ``interpolate`` through the path or ``approximate`` it.
+    """
+
+    type: Literal["constrainedSlew"] = "constrainedSlew"
+    at: float = Field(0.0, ge=0)
+    sigma_BN_goal: Vec3
+    omega_BN_B_goal: Vec3 = [0.0, 0.0, 0.0]
+    avg_rate_deg_s: float = Field(1.0, gt=0)
+    grid: int = Field(7, ge=3, le=15)
+    cost: Literal["distance", "effort"] = "distance"
+    spline: Literal["interpolate", "approximate"] = "interpolate"
+    keep_out: SlewZone | None = None
+    keep_in: SlewZone | None = None
+
+
 GuidanceConfig = Annotated[
     Inertial3DGuidance
     | VelocityPointGuidance
@@ -244,7 +300,8 @@ GuidanceConfig = Annotated[
     | CelestialTwoBodyPointGuidance
     | WaypointReferenceGuidance
     | DockAlignGuidance
-    | SolarArrayPointGuidance,
+    | SolarArrayPointGuidance
+    | ConstrainedSlewGuidance,
     Field(discriminator="type"),
 ]
 
@@ -262,17 +319,37 @@ class MrpRotationReference(PassthroughModel):
     omega_RR0_R: Vec3 = [0.0, 0.0, 0.0]
 
 
+class RasterLeg(PassthroughModel):
+    """One leg of a raster: start angles, rates and how long it lasts.
+
+    Attributes:
+        angles_deg: Yaw, pitch and roll at the start of the leg.
+        rates_dps: Their rates during the leg [deg/s].
+        duration_s: Length of the leg [s].
+    """
+
+    angles_deg: Vec3
+    rates_dps: Vec3 = [0.0, 0.0, 0.0]
+    duration_s: float = Field(gt=0)
+
+
 class EulerRotationReference(PassthroughModel):
     """Turn the reference by 3-2-1 Euler angles: ``type = "eulerRotation"``.
+
+    With ``raster``, ``rasterManager`` restarts the angles and rates at each
+    leg and cycles through the legs; ``angles_deg`` and ``rates_dps`` then
+    apply to no leg.
 
     Attributes:
         angles_deg: Starting yaw, pitch and roll from the guidance's frame.
         rates_dps: Their rates [deg/s].
+        raster: Up to 36 legs flown in order and repeated.
     """
 
     type: Literal["eulerRotation"] = "eulerRotation"
     angles_deg: Vec3 = [0.0, 0.0, 0.0]
     rates_dps: Vec3 = [0.0, 0.0, 0.0]
+    raster: list[RasterLeg] = Field(default_factory=list, max_length=36)
 
 
 ReferenceRotationConfig = Annotated[

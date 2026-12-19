@@ -1074,7 +1074,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `okeefeEKF`, `simpleNav`, `sunlineEKF`, `sunlineSEKF`, `sunlineSuKF`, `sunlineUKF`} | `None` |  |  |
@@ -1095,7 +1095,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1203,6 +1203,59 @@ Point one axis and keep the arrays sunlit: type = "solarArrayPoint".
 | `array_axis_B` | array[float] | `[0.0, 1.0, 0.0]` |  |  |
 | `array_normal_B` | array[float] / `null` | `None` |  |  |
 | `priority` | `heading` / `array` | `'heading'` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `constrainedSlew`
+A planned slew around keep-out and keep-in zones: type = "constrainedSlew".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'constrainedSlew'` |  |  |
+| `at` | float | `0.0` |  |  |
+| `sigma_BN_goal` | array[float] |  | ✅ |  |
+| `omega_BN_B_goal` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `avg_rate_deg_s` | float | `1.0` |  |  |
+| `grid` | int | `7` |  |  |
+| `cost` | `distance` / `effort` | `'distance'` |  |  |
+| `spline` | `interpolate` / `approximate` | `'interpolate'` |  |  |
+| `keep_out` | `SlewZone` / `null` | `None` |  |  |
+| `keep_in` | `SlewZone` / `null` | `None` |  |  |
+
+### `[spacecraft.fsw.modes.guidance.keep_out]`
+A celestial body and the boresights its zone constrains.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `body` | str | `'sun'` |  |  |
+| `boresights` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.fsw.modes.guidance.keep_out.boresights]]`
+A body direction and the half-angle it keeps out of or inside a zone.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `boresight_B` | array[float] |  | ✅ |  |
+| `fov_deg` | float |  | ✅ |  |
+
+### `[spacecraft.fsw.modes.guidance.keep_in]`
+A celestial body and the boresights its zone constrains.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `body` | str | `'sun'` |  |  |
+| `boresights` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.fsw.modes.guidance.keep_in.boresights]]`
+A body direction and the half-angle it keeps out of or inside a zone.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `boresight_B` | array[float] |  | ✅ |  |
+| `fov_deg` | float |  | ✅ |  |
 
 ### `[spacecraft.fsw.deadband]`
 [spacecraft.fsw.deadband]: pointing deadband with hysteresis.

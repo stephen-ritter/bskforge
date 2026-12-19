@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from Basilisk.architecture import messaging, sysModel
+from Basilisk.architecture import bskLogging, messaging, sysModel
 from Basilisk.fswAlgorithms import (
     attRefCorrection,
     attTrackingError,
@@ -35,6 +35,7 @@ from Basilisk.fswAlgorithms import (
     okeefeEKF,
     oneAxisSolarArrayPoint,
     prvSteering,
+    rasterManager,
     rateServoFullNonlinear,
     rwMotorTorque,
     rwNullSpace,
@@ -64,6 +65,7 @@ from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
 from bskforge.build.registry import apply_params, builder_for
+from bskforge.build.slew import build_constrained_slew
 from bskforge.errors import BuildError
 from bskforge.modes import FswModes, GuidanceMode
 from bskforge.schema.fsw import (
@@ -72,6 +74,7 @@ from bskforge.schema.fsw import (
     AllocationConfig,
     CelestialTwoBodyPointGuidance,
     CmgSteeringAllocation,
+    ConstrainedSlewGuidance,
     ControlConfig,
     CssWlsEstEstimator,
     DesaturationConfig,
@@ -83,6 +86,7 @@ from bskforge.schema.fsw import (
     MomentumManagementConfig,
     MrpRotationReference,
     PointingDeadbandConfig,
+    RasterLeg,
     SolarArrayPointGuidance,
     SunlineFilterEstimator,
     SunSafePointGuidance,
@@ -987,6 +991,9 @@ def _adjust_reference(
             module = eulerRotation.eulerRotation()
             module.angleSet = [math.radians(a) for a in rotation.angles_deg]
             module.angleRates = [math.radians(r) for r in rotation.rates_dps]
+            if rotation.raster:
+                raster = _build_raster(ctx, name, rotation.raster)
+                module.desiredAttInMsg.subscribeTo(raster.attStateOutMsg)
         module.ModelTag = f"{name}_{rotation.type}"
         module.attRefInMsg.subscribeTo(ref_msg)
         apply_params(module, rotation.params, f"reference {module.ModelTag!r}")
@@ -1006,6 +1013,37 @@ def _adjust_reference(
     return ref_msg
 
 
+def _build_raster(ctx: SimContext, name: str, legs: list[RasterLeg]) -> Any:
+    """``rasterManager`` cycling through ``legs``; added before its eulerRotation."""
+    raster = rasterManager.rasterManager()
+    raster.ModelTag = f"{name}_rasterManager"
+    raster.scanningAngles = [math.radians(a) for leg in legs for a in leg.angles_deg]
+    raster.scanningRates = [math.radians(r) for leg in legs for r in leg.rates_dps]
+    raster.rasterTimes = [leg.duration_s for leg in legs]
+    raster.numRasters = len(legs)
+    ctx.add_fsw(raster)
+    ctx.register_tag(raster.ModelTag, raster)
+    quiet = _WarningsOnly(raster)
+    quiet.ModelTag = f"{name}_rasterLog"
+    ctx.add_fsw(quiet)
+    ctx.hold(quiet)
+    return raster
+
+
+class _WarningsOnly(sysModel.SysModel):
+    """Lower a C module's logger to warnings; it logs every raster leg change.
+
+    The logger exists only once the simulation initializes, so this runs in Reset.
+    """
+
+    def __init__(self, module: Any) -> None:
+        super().__init__()
+        self.module = module
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        self.module.bskLogger.setLogLevel(bskLogging.BSK_WARNING)
+
+
 def _build_torque_filter(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: TorqueFilterConfig, ctrl: Any
 ) -> Any:
@@ -1022,6 +1060,18 @@ def _build_torque_filter(
     return module
 
 
+def _guide_constrained_slew(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: ConstrainedSlewGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    model = build_constrained_slew(ctx, bundle, guid, prefix)
+    return model, model.attRefOutMsg, "ref"
+
+
 _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "inertial3D": _guide_inertial3d,
     "velocityPoint": _guide_velocity_point,
@@ -1033,6 +1083,7 @@ _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "celestialTwoBodyPoint": _guide_celestial_two_body_point,
     "waypointReference": _guide_waypoint_reference,
     "solarArrayPoint": _guide_solar_array_point,
+    "constrainedSlew": _guide_constrained_slew,
 }
 
 
