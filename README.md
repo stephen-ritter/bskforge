@@ -214,6 +214,20 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   tagged `<vehicle>_slosh<n>`.
 - `dynamics = "firstOrder"` on a thruster set uses `thrusterStateEffector`:
   thrust rises and decays at each device's `cutoff_frequency` [rad/s].
+- A thruster with `mount = "<body>"` rides the second stage of that
+  `spinningBodyTwoDOF` body; its `position_B` and `direction_B` are in the
+  stage's frame, and so is its entry in the set's FSW configuration.
+- `[spacecraft.fsw.thruster_platform]` aims a mounted `thruster` through the
+  centre of mass by setting the reference angles of its `body`'s two axes
+  (`thrusterPlatformReference`, within `max_angles_deg`), which each axis
+  tracks with its own stiffness and damping; `fire = true` (the default) keeps
+  the thruster on. `k` and `ki` offset the thrust from the centre of mass to
+  unload the reaction wheels. `sigma_MB`, `r_BM_M` and `r_FM_F` place the
+  mount. The centre of mass comes from `mass_properties = "live"` or from
+  `cm_estimation` (`thrustCMEstimation` on `mrpFeedback`'s integral torque,
+  with `ki > 0`). Streams are `<vehicle>.platform_reference_1`/`_2`,
+  `platform_heading`, `platform_torque`, `platform_thruster` (the thruster in
+  the body frame) and `cm_estimate`.
 - `[spacecraft.fsw] mass_properties = "live"` feeds the flight software the
   whole vehicle's mass, center of mass and inertia through `simpleMassProps`,
   in place of the hub's configured values. Modules that read the vehicle
@@ -629,7 +643,9 @@ scheduled impulses flown as impulses or on thrusters (`dvGuidance`,
 gated by pointing (`simpleInstrumentController`,
 `scanningInstrumentController`), thruster
 sets with force-mapping and Schmitt/round firing, first-order thrust and
-propellant slosh, control moment gyros with steering, joints between
+propellant slosh, gimballed thruster platforms aimed through a measured or
+estimated centre of mass (`thrusterPlatformReference`,
+`thrusterPlatformState`, `thrustCMEstimation`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,

@@ -109,6 +109,28 @@ def build_reaction_wheels(
     )
 
 
+def _add_mounted(
+    bundle: SpacecraftBundle, factory: Any, effector: Any, mounts: list[str | None]
+) -> None:
+    """Add each thruster to the hub, or to the second stage of its mount."""
+    effector.ModelTag = f"{bundle.config.name}_thrEff"
+    for device, mount in zip(factory.thrusterList.values(), mounts, strict=True):
+        if mount is None:
+            effector.addThruster(device)
+            continue
+        body = bundle.bodies.get(mount)
+        if body is None or not hasattr(body, "spinningBodyConfigLogOutMsgs"):
+            raise BuildError(
+                f"spacecraft {bundle.config.name!r}: thruster mount {mount!r} is "
+                "not a spinningBodyTwoDOF body"
+            )
+        effector.addThruster(device, body.spinningBodyConfigLogOutMsgs[1])
+    if isinstance(effector, thrusterStateEffector.ThrusterStateEffector):
+        bundle.sc.addStateEffector(effector)
+    else:
+        bundle.sc.addDynamicEffector(effector)
+
+
 def _wheel_label(wheel: WheelConfig, index: int) -> str:
     """Return a Basilisk-valid (<=5 char) RW device label."""
     return (wheel.name or f"RW{index}")[:5]
@@ -139,7 +161,11 @@ def build_thrusters(
         effector = thrusterStateEffector.ThrusterStateEffector()
     else:
         effector = thrusterDynamicEffector.ThrusterDynamicEffector()
-    factory.addToSpacecraft(f"{bundle.config.name}_thrEff", effector, bundle.sc)
+    mounts = [device.mount for device in cfg.thrusters]
+    if any(mounts):
+        _add_mounted(bundle, factory, effector, mounts)
+    else:
+        factory.addToSpacecraft(f"{bundle.config.name}_thrEff", effector, bundle.sc)
     # Runs before the spacecraft: a pulse counts from its command's write time,
     # so a command read after the step's integration loses that step of thrust.
     ctx.add_dyn(effector, priority=0)

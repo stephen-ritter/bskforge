@@ -501,6 +501,7 @@ def _attach(
     bundle.sc.addStateEffector(body)
     ctx.add_dyn(body)
     ctx.register_tag(body.ModelTag, body)
+    bundle.bodies[cfg.name] = body
     return body.ModelTag
 
 

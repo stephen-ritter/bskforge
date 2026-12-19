@@ -105,6 +105,7 @@ class SpacecraftBundle:
     data: Any = None  # DataBundle when [spacecraft.data] is declared
     power_nodes: list[Any] = field(default_factory=list)  # loads built elsewhere
     antennas: list[Any] = field(default_factory=list)
+    bodies: dict[str, Any] = field(default_factory=dict)  # name -> state effector
     electrostatic_force: Any = None  # CmdForceInertialMsg under [spacecraft.charging]
 
 

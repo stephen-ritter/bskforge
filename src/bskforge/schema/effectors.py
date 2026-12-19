@@ -76,12 +76,16 @@ class ThrusterDevice(PassthroughModel):
         model: ``simIncludeThruster`` preset name (e.g.
             ``"MOOG_Monarc_5"``); ``"Blank_Thruster"`` takes its
             characteristics from the knobs and ``params`` below.
+        mount: A ``spinningBodyTwoDOF`` body that carries the thruster;
+            ``position_B`` and ``direction_B`` are then in its second stage's
+            frame.
         params: Extra keyword arguments forwarded to
             :meth:`simIncludeThruster.thrusterFactory.create` (e.g.
             ``steadyIsp``, ``areaNozzle``, ``useMinPulseTime``).
     """
 
     name: str | None = None
+    mount: str | None = None
     direction_B: Vec3 = [1.0, 0.0, 0.0]
     position_B: Vec3 = [0.0, 0.0, 0.0]
     max_thrust: float | None = Field(None, gt=0, description="Peak force [N]")

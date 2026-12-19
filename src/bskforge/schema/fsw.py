@@ -1073,6 +1073,62 @@ class PointingDeadbandConfig(PassthroughModel):
         return self
 
 
+class CmEstimationConfig(ScenarioModel):
+    """``thrustCMEstimation`` for a thruster platform.
+
+    It estimates the centre of mass from the integral feedback torque the
+    controller builds while the platform thrusts, and the platform aims
+    through the estimate.
+
+    Attributes:
+        initial_cm_B: First estimate [m].
+        initial_sigma_m: One-sigma of the first estimate, per axis [m].
+        noise_sigma: One-sigma of the torque measurement noise [N*m].
+        attitude_tolerance: Attitude error under which measurements count.
+    """
+
+    initial_cm_B: Vec3 = [0.0, 0.0, 0.0]
+    initial_sigma_m: float = Field(0.05, gt=0)
+    noise_sigma: float = Field(1.0e-5, gt=0)
+    attitude_tolerance: float = Field(1.0e-6, gt=0)
+
+
+class ThrusterPlatformConfig(ScenarioModel):
+    """``[spacecraft.fsw.thruster_platform]``: aim a gimballed thruster.
+
+    ``thrusterPlatformReference`` turns the two axes of ``body`` so the
+    mounted ``thruster`` points through the centre of mass, offset by ``k``
+    times the wheel momentum to dump it; ``thrusterPlatformState`` gives the
+    thruster's body-frame direction and location from the axis angles. Each
+    axis tracks its reference with the body's own stiffness and damping.
+
+    Attributes:
+        body: The ``spinningBodyTwoDOF`` carrying the thruster.
+        thruster: The mounted thruster's name.
+        sigma_MB: Mount frame M relative to the body frame.
+        r_BM_M: Body origin from the mount origin, in M [m].
+        r_FM_F: Platform frame origin from the mount origin, in F [m].
+        max_angles_deg: Largest first and second axis angles [deg].
+        k: Momentum-dumping gain [1/s]; needs reaction wheels.
+        ki: Momentum-dumping integral gain.
+        fire: Fire the thruster continuously.
+        cm_estimation: Estimate the centre of mass in flight.
+    """
+
+    body: str
+    thruster: str
+    sigma_MB: Vec3 = [0.0, 0.0, 0.0]
+    r_BM_M: Vec3 = [0.0, 0.0, 0.0]
+    r_FM_F: Vec3 = [0.0, 0.0, 0.0]
+    max_angles_deg: list[float] = Field(
+        default_factory=lambda: [15.0, 15.0], min_length=2, max_length=2
+    )
+    k: float = Field(0.0, ge=0)
+    ki: float = Field(0.0, ge=0)
+    fire: bool = True
+    cm_estimation: CmEstimationConfig | None = None
+
+
 class FswSection(PassthroughModel):
     """``[spacecraft.fsw]``: the per-vehicle flight-software stack.
 
@@ -1085,9 +1141,11 @@ class FswSection(PassthroughModel):
         control: Attitude control law producing a commanded body torque.
         deadband: Pointing deadband in front of the control law.
         allocation: Maps the commanded torque onto effector commands.
-        translation: Holds a point in another vehicle's Hill frame, a mean-element
-            offset, a docking approach or small-body waypoints.
+        translation: Translation control: Hill-frame holds, mean-element and
+            formation laws, docking or small-body waypoints.
         small_body_nav: Relative navigation near a small body.
+        thruster_platform: A gimballed thruster aimed through the centre of
+            mass.
         momentum_management: Wheel momentum dumping through thrusters or MTBs.
         desaturation: Wheel-speed null-space steering.
         mass_properties: ``"configured"`` gives the flight software the hub's
@@ -1110,6 +1168,7 @@ class FswSection(PassthroughModel):
     allocation: AllocationConfig | None = None
     translation: TranslationConfig | None = None
     small_body_nav: SmallBodyNavConfig | None = None
+    thruster_platform: ThrusterPlatformConfig | None = None
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
     mass_properties: Literal["configured", "live"] = "configured"

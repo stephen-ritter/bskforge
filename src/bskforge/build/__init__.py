@@ -32,6 +32,7 @@ from bskforge.build.fsw import build_fsw
 from bskforge.build.ground import build_ground_stations
 from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
+from bskforge.build.platform import build_thruster_platform
 from bskforge.build.registry import builder_for
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
@@ -109,6 +110,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
             )
         build_css_constellations(ctx, bundle)
         build_fsw(ctx, bundle)
+        build_thruster_platform(ctx, bundle)
 
     build_formations(ctx)
     build_translations(ctx)
