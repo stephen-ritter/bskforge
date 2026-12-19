@@ -351,7 +351,9 @@ class ScenarioConfig(ScenarioModel):
                     f"spacecraft {sc.name!r}: meanOEFeedback target {target!r} "
                     "is not another [[spacecraft]] name"
                 )
-        elif fsw.translation is not None:
+        elif (
+            fsw.translation is not None and fsw.translation.type == "hillFrameRelative"
+        ):
             self._check_hold(sc, fsw, fsw.translation, names)
 
     def _docking_joint(

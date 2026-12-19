@@ -1081,7 +1081,8 @@ Torque arriving in pulses: type = "torquePulse".
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
-| `translation` | `type` ∈ {`dock`, `hillFrameRelative`, `meanOEFeedback`} | `None` |  |  |
+| `translation` | `type` ∈ {`dock`, `hillFrameRelative`, `meanOEFeedback`, `smallBodyWaypoint`} | `None` |  |  |
+| `small_body_nav` | `SmallBodyNavConfig` / `null` | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
@@ -1267,6 +1268,21 @@ A body direction and the half-angle it keeps out of or inside a zone.
 | `outer_att_deg` | float |  | ✅ | outer attitude bound [deg] |
 | `inner_rate_dps` | float |  | ✅ | inner rate bound [deg/s] |
 | `outer_rate_dps` | float |  | ✅ | outer rate bound [deg/s] |
+
+### `[spacecraft.fsw.small_body_nav]`
+Relative navigation near a small body: [spacecraft.fsw.small_body_nav].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | `smallBodyNavEKF` / `smallBodyNavUKF` | `'smallBodyNavEKF'` |  |  |
+| `body` | str |  | ✅ |  |
+| `position_sigma_m` | float | `10.0` |  |  |
+| `velocity_sigma` | float | `0.01` |  |  |
+| `attitude_sigma_deg` | float | `1.0` |  |  |
+| `rate_sigma_dps` | float | `0.1` |  |  |
+| `process_noise` | array[float] / `null` | `None` |  |  |
+| `initial_variance` | float | `0.1` |  |  |
 
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].

@@ -154,6 +154,8 @@ def _frame(recorder: Any) -> pd.DataFrame:
         if array.ndim == 1:
             columns[field] = array
         else:
+            # A matrix per sample becomes its row-major elements.
+            array = array.reshape(len(array), -1)
             for index in range(array.shape[1]):
                 columns[f"{field}[{index}]"] = array[:, index]
     return pd.DataFrame(columns)

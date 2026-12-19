@@ -250,7 +250,7 @@ class SlewZone(PassthroughModel):
     """A celestial body and the boresights its zone constrains.
 
     Attributes:
-        body: ``sun``, or a SPICE body of ``[world.spice]``.
+        body: ``sun``, or another body with an ephemeris.
         boresights: Up to ten body directions.
     """
 
@@ -694,10 +694,102 @@ class MeanOeFeedbackTranslation(PassthroughModel):
     mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
 
 
+class SmallBodyWaypoint(PassthroughModel):
+    """A point near a small body, held from ``at`` until the next waypoint.
+
+    Attributes:
+        at: When the vehicle starts for this waypoint [s].
+        position_O: Position in the body's Hill frame [m].
+        velocity_O: Velocity relative to the body, in its Hill frame [m/s].
+    """
+
+    at: float = Field(ge=0)
+    position_O: Vec3
+    velocity_O: Vec3 = [0.0, 0.0, 0.0]
+
+
+class SmallBodyWaypointTranslation(PassthroughModel):
+    """Fly between points near a small body: ``type = "smallBodyWaypoint"``.
+
+    ``smallBodyWaypointFeedback`` applies an ideal body-frame force, a
+    Lyapunov law that models the body's point-mass gravity, solar gravity and
+    SRP, toward the active waypoint. The Hill frame ``O`` has its first axis
+    from the Sun to the body and its third along the body's orbit normal.
+
+    Attributes:
+        body: The small body, a gravity body with an ephemeris.
+        waypoints: Points flown in time order.
+        position_gain: Diagonal position gain.
+        velocity_gain: Diagonal velocity gain.
+        area_m2: Area the law's SRP model sees [m^2].
+    """
+
+    type: Literal["smallBodyWaypoint"] = "smallBodyWaypoint"
+    body: str
+    waypoints: list[SmallBodyWaypoint] = Field(min_length=1)
+    position_gain: float = Field(5.0e-4, gt=0)
+    velocity_gain: float = Field(1.0, gt=0)
+    area_m2: float = Field(1.0, gt=0)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> SmallBodyWaypointTranslation:
+        times = [w.at for w in self.waypoints]
+        if times != sorted(times) or len(set(times)) != len(times):
+            raise ValueError(f"waypoints run in increasing time, saw {times}")
+        return self
+
+
 TranslationConfig = Annotated[
-    HillFrameRelativeTranslation | DockTranslation | MeanOeFeedbackTranslation,
+    HillFrameRelativeTranslation
+    | DockTranslation
+    | MeanOeFeedbackTranslation
+    | SmallBodyWaypointTranslation,
     Field(discriminator="type"),
 ]
+
+
+class SmallBodyNavConfig(PassthroughModel):
+    """Relative navigation near a small body: ``[spacecraft.fsw.small_body_nav]``.
+
+    ``smallBodyNavEKF`` estimates the vehicle's position and velocity in the
+    body's Hill frame and the body's attitude and rate; its estimate feeds a
+    ``smallBodyWaypoint`` translation. ``smallBodyNavUKF`` estimates position,
+    velocity and the non-Keplerian acceleration in the body-fixed frame. Both
+    start from their first measurement. Measurements come from a ``simpleNav``
+    with ``position_sigma_m`` and ``velocity_sigma`` and, for the EKF, a
+    ``planetNav`` with ``attitude_sigma_deg`` and ``rate_sigma_dps``; each
+    noise wanders within its sigma.
+
+    Attributes:
+        type: ``smallBodyNavEKF`` or ``smallBodyNavUKF``.
+        body: The small body, a gravity body with an ephemeris.
+        position_sigma_m: Measured position noise [m].
+        velocity_sigma: Measured velocity noise [m/s].
+        attitude_sigma_deg: Measured body attitude noise [deg]; EKF only.
+        rate_sigma_dps: Measured body rate noise [deg/s]; EKF only.
+        process_noise: Process noise variances by state group: position,
+            velocity, then attitude and rate (EKF) or acceleration (UKF).
+        initial_variance: Starting variance of each state.
+    """
+
+    type: Literal["smallBodyNavEKF", "smallBodyNavUKF"] = "smallBodyNavEKF"
+    body: str
+    position_sigma_m: float = Field(10.0, gt=0)
+    velocity_sigma: float = Field(0.01, gt=0)
+    attitude_sigma_deg: float = Field(1.0, gt=0)
+    rate_sigma_dps: float = Field(0.1, gt=0)
+    process_noise: list[float] | None = None
+    initial_variance: float = Field(0.1, gt=0)
+
+    @model_validator(mode="after")
+    def _noise_groups(self) -> SmallBodyNavConfig:
+        groups = 4 if self.type == "smallBodyNavEKF" else 3
+        if self.process_noise is not None and len(self.process_noise) != groups:
+            raise ValueError(
+                f"{self.type} takes {groups} process_noise values, "
+                f"saw {len(self.process_noise)}"
+            )
+        return self
 
 
 # --- Allocation ------------------------------------------------------------
@@ -874,7 +966,9 @@ class FswSection(PassthroughModel):
         control: Attitude control law producing a commanded body torque.
         deadband: Pointing deadband in front of the control law.
         allocation: Maps the commanded torque onto effector commands.
-        translation: Holds a point in another vehicle's Hill frame.
+        translation: Holds a point in another vehicle's Hill frame, a mean-element
+            offset, a docking approach or small-body waypoints.
+        small_body_nav: Relative navigation near a small body.
         momentum_management: Wheel momentum dumping through thrusters or MTBs.
         desaturation: Wheel-speed null-space steering.
         mass_properties: ``"configured"`` gives the flight software the hub's
@@ -896,6 +990,7 @@ class FswSection(PassthroughModel):
     deadband: PointingDeadbandConfig | None = None
     allocation: AllocationConfig | None = None
     translation: TranslationConfig | None = None
+    small_body_nav: SmallBodyNavConfig | None = None
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
     mass_properties: Literal["configured", "live"] = "configured"

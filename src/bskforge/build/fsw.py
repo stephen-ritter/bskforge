@@ -598,6 +598,10 @@ class _SpiceToEphemeris(sysModel.SysModel):
         payload.v_BdyZero_N = [float(x) for x in planet.VelocityVector]
         j2k_to_planet = np.array(planet.J20002Pfix, dtype=float).reshape(3, 3)
         payload.sigma_BN = [float(x) for x in rbk.C2MRP(j2k_to_planet)]
+        # [omega~] in the body frame is -dC/dt C^T.
+        rate = np.array(planet.J20002Pfix_dot, dtype=float).reshape(3, 3)
+        skew = -rate @ j2k_to_planet.T
+        payload.omega_BN_B = [float(skew[2, 1]), float(skew[0, 2]), float(skew[1, 0])]
         self.out_msg.write(payload, CurrentSimNanos, self.moduleID)
 
 
@@ -618,7 +622,7 @@ def _ephem_from(ctx: SimContext, source: Any, key: str) -> Any:
     return out
 
 
-def _ephem_for(ctx: SimContext, name: str, purpose: str) -> Any:
+def ephem_for(ctx: SimContext, name: str, purpose: str) -> Any:
     """Return an ``EphemerisMsg`` for body ``name`` (bridging SPICE output)."""
     return _ephem_from(ctx, _body_ephem(ctx, name, purpose), name.lower())
 
@@ -840,7 +844,7 @@ def _guide_location_pointing(
     ref.scTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
     if guid.target_body is not None:
         ref.celBodyInMsg.subscribeTo(
-            _ephem_for(ctx, guid.target_body, "locationPointing")
+            ephem_for(ctx, guid.target_body, "locationPointing")
         )
     elif guid.target_position_N is not None:
         target = messaging.NavTransMsgPayload()
@@ -914,10 +918,10 @@ def _guide_celestial_two_body_point(
     ref.ModelTag = f"{prefix}_celestialTwoBodyPoint"
     ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
     ref.celBodyInMsg.subscribeTo(
-        _ephem_for(ctx, guid.target_body, "celestialTwoBodyPoint")
+        ephem_for(ctx, guid.target_body, "celestialTwoBodyPoint")
     )
     ref.secCelBodyInMsg.subscribeTo(
-        _ephem_for(ctx, guid.constraint_body, "celestialTwoBodyPoint")
+        ephem_for(ctx, guid.constraint_body, "celestialTwoBodyPoint")
     )
     return ref, ref.attRefOutMsg, "ref"
 
@@ -965,7 +969,7 @@ def _guide_solar_array_point(
     else:
         assert guid.target_body is not None
         ref.ephemerisInMsg.subscribeTo(
-            _ephem_for(ctx, guid.target_body, "solarArrayPoint")
+            ephem_for(ctx, guid.target_body, "solarArrayPoint")
         )
         ref.transNavInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
     return ref, ref.attRefOutMsg, "ref"

@@ -1,6 +1,7 @@
 # Asteroid proximity: a probe 34 km from Eros, which spins about its pole once per
 # 5.27 h and pulls through its polyhedral shape. Eros flies its own heliocentric
 # orbit, so the Sun's direction comes from it; the probe records the solar flux.
+# A surveyor flies between two points in Eros's Hill frame on an EKF estimate.
 
 [simulation]
 name = "asteroid_proximity"
@@ -49,3 +50,36 @@ type = "rv"
 [spacecraft.orbit.rv]
 position = [34000.0, 0.0, 0.0]
 velocity = [0.0, 3.623, 0.0]
+
+[[spacecraft]]
+name = "surveyor"
+
+[spacecraft.hub]
+mass = 500.0
+[spacecraft.hub.inertia]
+ixx = 100.0
+iyy = 100.0
+izz = 100.0
+
+[spacecraft.orbit]
+type = "rv"
+[spacecraft.orbit.rv]
+position = [0.0, 34000.0, 0.0]
+velocity = [-3.623, 0.0, 0.0]
+
+# Position, velocity, and Eros's attitude and rate, from noisy measurements.
+[spacecraft.fsw.small_body_nav]
+type = "smallBodyNavEKF"
+body = "eros"
+position_sigma_m = 10.0
+velocity_sigma = 0.01
+
+# The Hill frame's first axis points from the Sun to Eros.
+[spacecraft.fsw.translation]
+type = "smallBodyWaypoint"
+body = "eros"
+position_gain = 2.0e-3
+waypoints = [
+    { at = 0.0, position_O = [-30000.0, 0.0, 0.0] },
+    { at = 1800.0, position_O = [0.0, 30000.0, 0.0] },
+]
