@@ -252,6 +252,29 @@ See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
+## World and environment
+
+- A `type = "custom"` gravity body takes a `polyhedral` shape (a support-data key
+  such as `"eros007790"`, or a `.tab`/`.obj` path), an `orbit` (heliocentric
+  classical elements) and a `rotation` (pole, starting angle and period).
+  `planetEphemeris` flies orbits and spins without SPICE. When the central body
+  has an orbit, every body is reported relative to it and the Sun's state is its
+  heliocentric state reversed.
+- `[environment.atmosphere]` adds `type = "tabular"`: a support-data `table`
+  (`USStandardAtmosphere1976`, `EarthGRAMNominal`, `NRLMSISE00Nominal`, and the
+  Mars, Venus, Jupiter, Uranus and Titan GRAM tables) or an inline `altitude_m`,
+  `density` and `temperature_K` profile. MSIS reads a CelesTrak
+  `space_weather_file` by date in place of fixed `ap` and `f107`.
+  `wind = "corotating"` gives drag the velocity of air turning with the planet.
+- `[environment.solar_flux]` and `[environment.earth_radiation]` record the
+  sunlight, and the Earth's reflected light and infrared, at each vehicle
+  (`<vehicle>.solar_flux`, `<vehicle>.earth_radiation`).
+- `[environment.albedo]` adds the planet's reflected light to every coarse sun
+  sensor of a vehicle, from one average albedo or a support-data map. From low
+  orbit use a 1x1 map: coarser maps can have no cell centre in view.
+
+See [`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -352,6 +375,7 @@ Every example is executed by the test suite:
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
+| `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
@@ -363,10 +387,13 @@ Every example is executed by the test suite:
 
 Implemented: TOML loading with `extends` inheritance and friendly errors,
 SPICE-driven worlds (presets, custom point masses, spherical harmonics,
-third-body perturbations, sun-centered frames), hub + orbit/attitude initial
+third-body perturbations, sun-centered frames), polyhedral bodies and
+element-defined orbits and spins (`planetEphemeris`), hub + orbit/attitude initial
 state, reaction-wheel effectors, CSS / star tracker / IMU / magnetometer /
 GNSS-receiver / pinhole landmark-camera sensors, CSS constellations, magnetic field (dipole,
-WMM), atmosphere (exponential, MSIS), penumbra eclipse, gravity-gradient /
+WMM), atmosphere (exponential, MSIS with fixed or file space weather,
+tabular), co-rotating wind, penumbra eclipse, solar flux, Earth radiation,
+albedo on sun sensors, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
 `mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, eight

@@ -5,25 +5,35 @@
 #
 #  See LICENSE for full terms.
 
-"""Environment build phase: magnetic field, atmosphere, eclipse models.
+"""Environment build phase: field, atmosphere, wind, eclipse, flux and albedo models.
 
-Vehicles with identical configuration share one module. ``[spacecraft.environment]``
-is deep-merged over the global ``[environment]`` section.
+Vehicles with identical configuration share one module; solar flux, Earth radiation
+and albedo are per vehicle. ``[spacecraft.environment]`` is deep-merged over the
+global ``[environment]`` section.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
+import numpy as np
 from Basilisk.simulation import (
+    albedo,
+    earthRadiationModel,
     eclipse,
     exponentialAtmosphere,
     magneticFieldCenteredDipole,
     magneticFieldWMM,
     msisAtmosphere,
+    solarFlux,
+    spaceWeatherData,
+    tabularAtmosphere,
+    zeroWindModel,
 )
-from Basilisk.utilities import simHelpers, simSetPlanetEnvironment
+from Basilisk.utilities import macros, simHelpers, simSetPlanetEnvironment
+from Basilisk.utilities.readAtmTable import readAtmTable
 from Basilisk.utilities.supportDataTools.dataFetcher import (
     DataFile,
     get_path,
@@ -31,9 +41,12 @@ from Basilisk.utilities.supportDataTools.dataFetcher import (
 
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.registry import apply_params
-from bskforge.errors import BuildError, UnsupportedError
+from bskforge.errors import BuildError
 from bskforge.schema.environment import (
+    ATMOSPHERE_TABLES,
+    AlbedoConfig,
     AtmosphereConfig,
+    EarthRadiationConfig,
     EnvironmentSection,
     MagneticFieldConfig,
 )
@@ -52,7 +65,13 @@ ATMO_PRESET_PLANETS = ("earth",)
 #: Kinds whose modules are shared per-configuration and per-planet.
 MAGNETIC_FIELD = "magnetic_field"
 ATMOSPHERE = "atmosphere"
+WIND = "wind"
 ECLIPSE = "eclipse"
+
+
+def albedo_key(css: str) -> str:
+    """The ``ctx.env_msgs`` kind of the albedo message for coarse sun sensor ``css``."""
+    return f"albedo:{css}"
 
 
 def resolve_environment(
@@ -62,10 +81,8 @@ def resolve_environment(
     """Deep-merge a vehicle environment over the global one; ``None`` if empty."""
     if global_env is None and vehicle_env is None:
         return None
-    base = global_env.model_dump(mode="json", exclude_none=True) if global_env else {}
-    override = (
-        vehicle_env.model_dump(mode="json", exclude_none=True) if vehicle_env else {}
-    )
+    base = _set_fields(global_env)
+    override = _set_fields(vehicle_env)
     merged = {**base, **override}
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
@@ -74,9 +91,15 @@ def resolve_environment(
     return None if section.is_empty() else section
 
 
+def _set_fields(section: EnvironmentSection | None) -> dict[str, Any]:
+    """The fields a section's TOML set, so validation restores every default."""
+    if section is None:
+        return {}
+    return section.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+
+
 def build_environment(ctx: SimContext) -> None:
     """Create shared environment modules and fill ``ctx.env_msgs[(sc, kind)]``."""
-    _reject_unsupported(ctx)
     for bundle in ctx.bundles.values():
         env = resolve_environment(ctx.config.environment, bundle.config.environment)
         bundle.resolved_env = env
@@ -86,21 +109,16 @@ def build_environment(ctx: SimContext) -> None:
             _attach_magnetic_field(ctx, bundle, env.magnetic_field)
         if env.atmosphere is not None:
             _attach_atmosphere(ctx, bundle, env.atmosphere)
+            if env.atmosphere.wind == "corotating":
+                _attach_wind(ctx, bundle)
         if env.eclipse is not None:
             _attach_eclipse(ctx, bundle, env.eclipse)
-
-
-def _reject_unsupported(ctx: SimContext) -> None:
-    """Fail clearly for environment knobs with no Basilisk consumer yet."""
-    sections = [ctx.config.environment] + [
-        sc.environment for sc in ctx.config.spacecraft
-    ]
-    for section in sections:
-        if section is not None and section.solar_flux is not None:
-            raise UnsupportedError(
-                "[environment].solar_flux has no consumer in this Basilisk "
-                "build; the SRP effector carries its own flux constant"
-            )
+        if env.solar_flux is not None:
+            _attach_solar_flux(ctx, bundle)
+        if env.earth_radiation is not None:
+            _attach_earth_radiation(ctx, bundle, env.earth_radiation)
+        if env.albedo is not None:
+            _attach_albedo(ctx, bundle, env.albedo)
 
 
 # --- magnetic field ---------------------------------------------------------
@@ -157,11 +175,18 @@ def _attach_atmosphere(
         if cfg.type == "msis":
             module = msisAtmosphere.MsisAtmosphere()
             module.ModelTag = f"{planet}_msis"
-            for index, value in enumerate(_sw_values(cfg)):
-                module.swDataInMsgs[index].subscribeTo(_sw_payload(ctx, value))
+            if cfg.space_weather_file is not None:
+                weather = _space_weather(ctx, cfg.space_weather_file)
+                for index, msg in enumerate(weather.swDataOutMsgs):
+                    module.swDataInMsgs[index].subscribeTo(msg)
+            else:
+                for index, value in enumerate(_sw_values(cfg)):
+                    module.swDataInMsgs[index].subscribeTo(_sw_payload(ctx, value))
             epoch = ctx.config.world.epoch
             if epoch:
                 module.epochInMsg.subscribeTo(_epoch_msg(ctx, epoch))
+        elif cfg.type == "tabular":
+            module = _tabular_atmosphere(ctx, cfg, planet)
         else:
             module = exponentialAtmosphere.ExponentialAtmosphere()
             module.ModelTag = f"{planet}_expoAtmo"
@@ -180,6 +205,100 @@ def _attach_atmosphere(
     index = len(module.scStateInMsgs)
     module.addSpacecraftToModel(bundle.sc.scStateOutMsg)
     ctx.env_msgs[(bundle.config.name, ATMOSPHERE)] = module.envOutMsgs[index]
+
+
+def _tabular_atmosphere(ctx: SimContext, cfg: AtmosphereConfig, planet: str) -> Any:
+    """A ``TabularAtmosphere`` from a support-data table or the inline profile."""
+    module = tabularAtmosphere.TabularAtmosphere()
+    module.ModelTag = f"{planet}_tabularAtmo"
+    if cfg.table is not None:
+        path = str(get_path(DataFile.AtmosphereData[cfg.table]))
+        altitudes, densities, temperatures = readAtmTable(
+            path, ATMOSPHERE_TABLES[cfg.table]
+        )
+    else:
+        altitudes, densities = cfg.altitude_m or [], cfg.density or []
+        temperatures = cfg.temperature_K or []
+    module.altList = tabularAtmosphere.DoubleVector([float(a) for a in altitudes])
+    module.rhoList = tabularAtmosphere.DoubleVector([float(r) for r in densities])
+    module.tempList = tabularAtmosphere.DoubleVector([float(t) for t in temperatures])
+    radius = float(ctx.central_body.radEquator) if ctx.central_body is not None else 0.0
+    if radius <= 0.0:
+        raise BuildError(
+            f"a tabular atmosphere measures altitude from {planet!r}'s radius, "
+            "which is unset; give the central body a radius"
+        )
+    module.planetRadius = radius
+    return module
+
+
+def _space_weather(ctx: SimContext, path_str: str) -> Any:
+    """The ``spaceWeatherData`` module reading the CSV at the scenario epoch."""
+    epoch = ctx.config.world.epoch
+    if not epoch:
+        raise BuildError(
+            "space_weather_file is read by date: set [world].epoch, e.g. "
+            '"2026-01-01 00:00:00.0 TDB"'
+        )
+    key = ("space_weather", path_str)
+    module = ctx.env_modules.get(key)
+    if module is None:
+        module = spaceWeatherData.SpaceWeatherData()
+        module.ModelTag = "spaceWeather"
+        module.loadSpaceWeatherFile(str(ctx.scenario_path(path_str)))
+        module.epochInMsg.subscribeTo(_epoch_msg(ctx, epoch))
+        ctx.add_dyn(module, priority=10)
+        ctx.register_tag(module.ModelTag, module)
+        ctx.env_modules[key] = module
+    return module
+
+
+# --- wind --------------------------------------------------------------------
+
+
+def _attach_wind(ctx: SimContext, bundle: SpacecraftBundle) -> None:
+    """Attach this vehicle to the central body's co-rotating air model."""
+    planet = ctx.config.world.central_body.lower()
+    key = (WIND, planet)
+    module = ctx.env_modules.get(key)
+    if module is None:
+        module = zeroWindModel.ZeroWindModel()
+        module.ModelTag = f"{planet}_wind"
+        module.planetPosInMsg.subscribeTo(ctx.central_state_msg())
+        if ctx.config.world.spice.enabled:
+            module.setUseSpiceOmegaFlag(True)
+        else:
+            module.setPlanetOmega_N(list(_spin_N(ctx, planet)))
+        ctx.add_dyn(module)
+        ctx.register_tag(module.ModelTag, module)
+        ctx.env_modules[key] = module
+    index = len(module.scStateInMsgs)
+    module.addSpacecraftToModel(bundle.sc.scStateOutMsg)
+    ctx.env_msgs[(bundle.config.name, WIND)] = module.envOutMsgs[index]
+
+
+#: Earth's sidereal spin about its pole [rad/s].
+EARTH_SPIN_RAD_S = 7.2921159e-5
+
+
+def _spin_N(ctx: SimContext, planet: str) -> np.ndarray:
+    """The central body's spin vector in the inertial frame [rad/s], without SPICE."""
+    body = next(
+        (b for b in ctx.config.world.gravities if b.name.lower() == planet), None
+    )
+    if body is not None and body.rotation is not None:
+        ra = math.radians(body.rotation.ra_deg)
+        dec = math.radians(body.rotation.dec_deg)
+        pole = np.array(
+            [math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)]
+        )
+        return pole * (2.0 * math.pi / body.rotation.period_s)
+    if planet == "earth":
+        return np.array([0.0, 0.0, EARTH_SPIN_RAD_S])
+    raise BuildError(
+        f'wind = "corotating" needs {planet!r} to spin: give it a rotation in '
+        "[world.gravities], or enable [world.spice]"
+    )
 
 
 #: MSIS space-weather inputs: 21 Ap values (daily, then 3-hourly back 57 h), then
@@ -247,6 +366,90 @@ def ensure_eclipse_msg(
 def _attach_eclipse(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
     """Create (once) the shared eclipse module and attach this vehicle."""
     ensure_eclipse_msg(ctx, bundle, cfg.params)
+
+
+# --- radiation at the vehicle -------------------------------------------------
+
+
+def _attach_solar_flux(ctx: SimContext, bundle: SpacecraftBundle) -> None:
+    """A ``solarFlux`` module for this vehicle, recorded as ``<vehicle>.solar_flux``."""
+    name = bundle.config.name
+    module = solarFlux.SolarFlux()
+    module.ModelTag = f"{name}_solarFlux"
+    module.sunPositionInMsg.subscribeTo(ctx.ensure_sun_msg())
+    module.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+    eclipse_msg = ctx.env_msgs.get((name, ECLIPSE))
+    if eclipse_msg is not None:
+        module.eclipseInMsg.subscribeTo(eclipse_msg)
+    ctx.add_dyn(module)
+    ctx.register_tag(module.ModelTag, module)
+    ctx.add_scenario_recorder(f"{name}.solar_flux", module.solarFluxOutMsg)
+
+
+def _attach_earth_radiation(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: EarthRadiationConfig
+) -> None:
+    """An ``earthRadiationModel`` for this vehicle, as ``<vehicle>.earth_radiation``."""
+    name = bundle.config.name
+    module = earthRadiationModel.EarthRadiationModel()
+    module.ModelTag = f"{name}_earthRadiation"
+    module.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+    module.sunPositionInMsg.subscribeTo(ctx.ensure_sun_msg())
+    module.planetInMsg.subscribeTo(_earth_state_msg(ctx))
+    if cfg.albedo is not None:
+        module.albedoAvg = cfg.albedo
+    if cfg.ir_flux is not None:
+        module.irFluxMean = cfg.ir_flux
+    ctx.add_dyn(module)
+    ctx.register_tag(module.ModelTag, module)
+    ctx.add_scenario_recorder(f"{name}.earth_radiation", module.earthRadiationOutMsg)
+
+
+def _earth_state_msg(ctx: SimContext) -> Any:
+    """Earth's state: SPICE's, or the central body's when Earth is central."""
+    msg = ctx.planet_state_msgs.get("earth")
+    if msg is not None:
+        return msg
+    if ctx.config.world.central_body.lower() == "earth":
+        return ctx.central_state_msg()
+    raise BuildError(
+        "[environment.earth_radiation] needs Earth: make it the central body or "
+        "list it in [world.gravities] with [world.spice]"
+    )
+
+
+def _attach_albedo(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: AlbedoConfig
+) -> None:
+    """One ``albedo`` module feeding each coarse sun sensor of this vehicle."""
+    name = bundle.config.name
+    sensors = [s for s in bundle.config.sensors if s.type == "coarseSunSensor"]
+    if not sensors:
+        raise BuildError(
+            f"spacecraft {name!r}: [environment.albedo] feeds coarse sun sensors, "
+            "and it has none"
+        )
+    module = albedo.Albedo()
+    module.ModelTag = f"{name}_albedo"
+    module.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+    module.sunPositionInMsg.subscribeTo(ctx.ensure_sun_msg())
+    planet_msg = ctx.central_state_msg()
+    if cfg.type == "map":
+        path = get_path(DataFile.AlbedoData[str(cfg.map)])
+        module.addPlanetandAlbedoDataModel(planet_msg, str(path.parent), path.name)
+    elif cfg.average is not None:
+        module.addPlanetandAlbedoAverageModel(planet_msg, cfg.average, -1, -1)
+    else:
+        module.addPlanetandAlbedoAverageModel(planet_msg)
+    for sensor in sensors:
+        module.addInstrumentConfig(
+            sensor.fov_deg * macros.D2R, list(sensor.boresight_B), [0.0, 0.0, 0.0]
+        )
+    apply_params(module, cfg.params, f"albedo {module.ModelTag!r}")
+    ctx.add_dyn(module)
+    ctx.register_tag(module.ModelTag, module)
+    for index, sensor in enumerate(sensors):
+        ctx.env_msgs[(name, albedo_key(sensor.name))] = module.albOutMsgs[index]
 
 
 def _signature(cfg: Any, planet: str) -> str:

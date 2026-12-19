@@ -124,10 +124,46 @@ class ScenarioConfig(ScenarioModel):
         return self
 
     def _check_spice_bodies(self) -> None:
-        """Refuse non-central gravity bodies when SPICE cannot place them."""
-        if self.world.spice.enabled:
+        """Refuse a body nothing places, and element orbits that disagree on origin."""
+        world = self.world
+        flown = [b for b in world.gravities if b.orbit or b.rotation]
+        if world.spice.enabled:
+            if flown:
+                raise ValueError(
+                    f"world.gravities {[b.name for b in flown]}: orbit and "
+                    "rotation come from planetEphemeris, which runs without "
+                    "[world.spice]; SPICE places every body here"
+                )
             return
-        riders = [body.name for body in self.world.gravities if not body.central]
+        central = world.central_body.lower()
+        orbiting = [b.name for b in world.gravities if b.orbit]
+        central_body = next(
+            (b for b in world.gravities if b.name.lower() == central), None
+        )
+        heliocentric = central == "sun" or (
+            central_body is not None and central_body.orbit is not None
+        )
+        if orbiting and not heliocentric:
+            raise ValueError(
+                f"world.gravities {orbiting}: orbits are heliocentric, so the "
+                f"central body {central!r} needs an orbit too, or the sun must "
+                "be central"
+            )
+        spinning = [
+            b.name
+            for b in world.gravities
+            if b.rotation and not b.orbit and b.name.lower() != central
+        ]
+        if spinning:
+            raise ValueError(
+                f"world.gravities {spinning}: a body other than the central one "
+                "needs an orbit to be placed"
+            )
+        riders = [
+            body.name
+            for body in world.gravities
+            if not body.central and body.name.lower() != central and not body.orbit
+        ]
         if riders:
             raise ValueError(
                 f"world.gravities {riders}: a non-central body is placed by "

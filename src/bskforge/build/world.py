@@ -5,15 +5,22 @@
 #
 #  See LICENSE for full terms.
 
-"""World build phase: gravity bodies via ``simIncludeGravBody``."""
+"""World build phase: gravity bodies, with SPICE or planetEphemeris placing them.
+
+Custom bodies with an orbit or rotation get their states from one ``planetEphemeris``.
+When the central body has an orbit, the module reports every body relative to it, and
+the Sun's state is the central body's heliocentric state reversed.
+"""
 
 from __future__ import annotations
 
+import math
 from math import cos, sin
 from typing import Any
 
 from Basilisk.architecture import messaging, sysModel
-from Basilisk.utilities import simIncludeGravBody
+from Basilisk.simulation import planetEphemeris
+from Basilisk.utilities import orbitalMotion, simIncludeGravBody
 from Basilisk.utilities.supportDataTools.dataFetcher import (
     DataFile,
     get_path,
@@ -22,7 +29,7 @@ from Basilisk.utilities.supportDataTools.dataFetcher import (
 from bskforge.build.context import SimContext
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
-from bskforge.schema.world import GravityBody
+from bskforge.schema.world import BodyOrbit, GravityBody
 
 #: Tag under which ``[[modules]]`` endpoints reach the planet ephemerides.
 EPHEMERIS_TAG = "ephemeris"
@@ -64,7 +71,7 @@ def build_world(ctx: SimContext) -> None:
     for body_cfg in world.gravities:
         body = _create_body(factory, body_cfg)
         apply_params(body, body_cfg.params, f"gravity body {body_cfg.name!r}")
-        _apply_grav_model(body, body_cfg)
+        _apply_grav_model(ctx, body, body_cfg)
         bodies[body_cfg.name.lower()] = body
         if body_cfg.central:
             if explicit_central is not None:
@@ -93,7 +100,112 @@ def build_world(ctx: SimContext) -> None:
 
     if world.spice.enabled:
         _build_spice(ctx, central_key)
+    else:
+        _build_planet_ephemeris(ctx, bodies, central_key)
     _register_ephemerides(ctx)
+
+
+#: Orbit standing in for a central body that only spins: planetEphemeris needs one,
+#: and reporting relative to the central body puts it at the origin.
+_PLACEHOLDER_ORBIT = BodyOrbit(a=orbitalMotion.AU * 1000.0)
+
+
+def _build_planet_ephemeris(
+    ctx: SimContext, bodies: dict[str, Any], central_key: str
+) -> None:
+    """Fly the custom bodies with an orbit or rotation through ``planetEphemeris``."""
+    flown = [b for b in ctx.config.world.gravities if b.orbit or b.rotation]
+    if not flown:
+        return
+    names = [b.name.lower() for b in flown]
+    module = planetEphemeris.PlanetEphemeris()
+    module.ModelTag = "planetEphemeris"
+    module.setPlanetNames(planetEphemeris.StringVector(names))
+    module.planetElements = planetEphemeris.classicElementVector(
+        [_elements(b.orbit or _PLACEHOLDER_ORBIT) for b in flown]
+    )
+    if any(b.rotation for b in flown):
+        spins = [b.rotation for b in flown]
+        module.rightAscension = planetEphemeris.DoubleVector(
+            [math.radians(r.ra_deg) if r else 0.0 for r in spins]
+        )
+        module.declination = planetEphemeris.DoubleVector(
+            [math.radians(r.dec_deg) if r else math.pi / 2 for r in spins]
+        )
+        module.lst0 = planetEphemeris.DoubleVector(
+            [math.radians(r.lst0_deg) if r else 0.0 for r in spins]
+        )
+        module.rotRate = planetEphemeris.DoubleVector(
+            [2.0 * math.pi / r.period_s if r else 0.0 for r in spins]
+        )
+    central = next((b for b in flown if b.name.lower() == central_key), None)
+    if central is not None:
+        module.zeroBase = central_key
+    ctx.add_dyn(module)
+    ctx.register_tag(module.ModelTag, module)
+    for index, name in enumerate(names):
+        msg = module.planetOutMsgs[index]
+        bodies[name].planetBodyInMsg.subscribeTo(msg)
+        ctx.planet_state_msgs[name] = msg
+    if central is not None and central.orbit is not None:
+        ctx.planet_state_msgs["sun"] = _sun_from_central(ctx, central.orbit)
+    elif central_key == "sun":
+        ctx.planet_state_msgs["sun"] = ctx.central_state_msg()
+
+
+def _elements(orbit: BodyOrbit) -> Any:
+    """``ClassicElements`` from a body's heliocentric orbit."""
+    elements = planetEphemeris.ClassicElements()
+    elements.a = orbit.a
+    elements.e = orbit.e
+    elements.i = math.radians(orbit.i_deg)
+    elements.Omega = math.radians(orbit.raan_deg)
+    elements.omega = math.radians(orbit.argp_deg)
+    elements.f = math.radians(orbit.f_deg)
+    return elements
+
+
+def _sun_from_central(ctx: SimContext, orbit: BodyOrbit) -> Any:
+    """The Sun's state relative to a central body flying ``orbit``."""
+    heliocentric = planetEphemeris.PlanetEphemeris()
+    heliocentric.ModelTag = "centralHeliocentric"
+    heliocentric.setPlanetNames(planetEphemeris.StringVector(["central"]))
+    heliocentric.planetElements = planetEphemeris.classicElementVector(
+        [_elements(orbit)]
+    )
+    ctx.add_dyn(heliocentric)
+    out = messaging.SpicePlanetStateMsg()
+    feed = SunFromCentral(heliocentric.planetOutMsgs[0], out)
+    feed.ModelTag = "sunFromCentral"
+    ctx.add_dyn(feed)
+    ctx.hold(heliocentric, feed)
+    return out
+
+
+class SunFromCentral(sysModel.SysModel):
+    """Publish the Sun's state as the central body's heliocentric state reversed."""
+
+    def __init__(self, central_msg: Any, out_msg: Any) -> None:
+        """Read ``central_msg``; write ``out_msg``."""
+        super().__init__()
+        self.central_msg = central_msg
+        self.out_msg = out_msg
+        self.reader = central_msg.addSubscriber()
+        self.name = "sun"
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Write the starting state."""
+        self.UpdateState(CurrentSimNanos)
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Write the Sun's state for this step."""
+        central = self.reader()
+        payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+        payload.PositionVector = [-float(x) for x in central.PositionVector]
+        payload.VelocityVector = [-float(x) for x in central.VelocityVector]
+        payload.J20002Pfix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        payload.PlanetName = self.name
+        self.out_msg.write(payload, CurrentSimNanos, self.moduleID)
 
 
 def _build_spice(ctx: SimContext, central_key: str) -> None:
@@ -161,8 +273,18 @@ def _register_ephemerides(ctx: SimContext) -> None:
     ctx.register_tag(EPHEMERIS_TAG, Ephemerides(messages))
 
 
-def _apply_grav_model(body: Any, body_cfg: GravityBody) -> None:
+def _apply_grav_model(ctx: SimContext, body: Any, body_cfg: GravityBody) -> None:
     """Attach the configured gravity model to a body."""
+    if body_cfg.polyhedral is not None:
+        key = body_cfg.polyhedral
+        names = [m.name for m in DataFile.LocalGravData]
+        path = (
+            get_path(DataFile.LocalGravData[key])
+            if key in names
+            else ctx.scenario_path(key)
+        )
+        body.usePolyhedralGravityModel(str(path))
+        return
     if body_cfg.grav_order is None:
         return
     file_key = body_cfg.grav_file or DEFAULT_GRAV_FILES.get(body_cfg.name)

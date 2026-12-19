@@ -22,7 +22,7 @@ from Basilisk.simulation import (
 )
 
 from bskforge.build.context import SimContext, SpacecraftBundle
-from bskforge.build.environment import ATMOSPHERE, ECLIPSE
+from bskforge.build.environment import ATMOSPHERE, ECLIPSE, WIND
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.effectors import (
@@ -86,6 +86,9 @@ def _build_drag(
         effector.coreParams.dragCoeff = cfg.drag_coeff
     effector.ModelTag = f"{bundle.config.name}_drag"
     effector.atmoDensInMsg.subscribeTo(atmo_msg)
+    wind_msg = ctx.env_msgs.get((bundle.config.name, WIND))
+    if wind_msg is not None:
+        effector.windVelInMsg.subscribeTo(wind_msg)
     apply_params(effector, cfg.params, f"disturbance {effector.ModelTag!r}")
     bundle.sc.addDynamicEffector(effector)
     ctx.add_dyn(effector)

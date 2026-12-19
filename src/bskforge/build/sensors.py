@@ -26,7 +26,7 @@ from Basilisk.simulation import (
 from Basilisk.utilities import macros
 
 from bskforge.build.context import SimContext, SpacecraftBundle
-from bskforge.build.environment import ECLIPSE, MAGNETIC_FIELD
+from bskforge.build.environment import ECLIPSE, MAGNETIC_FIELD, albedo_key
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.sensors import (
@@ -83,6 +83,9 @@ def _build_css(
     eclipse_msg = ctx.env_msgs.get((bundle.config.name, ECLIPSE))
     if eclipse_msg is not None:
         sensor.sunEclipseInMsg.subscribeTo(eclipse_msg)
+    albedo_msg = ctx.env_msgs.get((bundle.config.name, albedo_key(cfg.name)))
+    if albedo_msg is not None:
+        sensor.albedoInMsg.subscribeTo(albedo_msg)
     apply_params(sensor, cfg.params, f"sensor {sensor.ModelTag!r}")
     if armed:
         _seed_rng(sensor)
