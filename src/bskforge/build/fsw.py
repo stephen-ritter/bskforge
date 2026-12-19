@@ -67,6 +67,7 @@ from bskforge.build.registry import apply_params, builder_for
 from bskforge.errors import BuildError
 from bskforge.modes import FswModes, GuidanceMode
 from bskforge.schema.fsw import (
+    SUN_DIRECTION_ESTIMATORS,
     SUNLINE_FILTERS,
     AllocationConfig,
     CelestialTwoBodyPointGuidance,
@@ -107,6 +108,17 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         for guid in cfg.guidances()
     )
     nav_msg = _build_estimator(ctx, bundle, cfg, needs_nav)
+    if cfg.estimator is not None and cfg.estimator.type in SUN_DIRECTION_ESTIMATORS:
+        # A sun-line estimate has no attitude: it feeds sunSafePoint, and the
+        # rates the control chain reads come from a truth simpleNav.
+        bundle.fsw["sun_direction"] = nav_msg
+        nav = simpleNav.SimpleNav()
+        nav.ModelTag = f"{bundle.config.name}_rateNav"
+        nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+        ctx.add_fsw(nav)
+        ctx.register_tag(nav.ModelTag, nav)
+        bundle.fsw["estimator"] = nav
+        nav_msg = nav.attOutMsg
     modes: list[GuidanceMode] = []
     tracking_error = None
     err_msg = None
@@ -782,18 +794,23 @@ def _guide_sun_safe_point(
     prefix: str,
     handles: dict[str, Any],
 ) -> _Guidance:
-    sunline = sunlineEphem.sunlineEphem()
-    sunline.ModelTag = f"{prefix}_sunlineEphem"
-    sunline.scPositionInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
-    sunline.scAttitudeInMsg.subscribeTo(nav_msg)
-    sunline.sunPositionInMsg.subscribeTo(_ephem_from(ctx, ctx.ensure_sun_msg(), "sun"))
-    ctx.add_fsw(sunline)
-    ctx.register_tag(sunline.ModelTag, sunline)
+    sun_direction = bundle.fsw.get("sun_direction")
+    if sun_direction is None:
+        sunline = sunlineEphem.sunlineEphem()
+        sunline.ModelTag = f"{prefix}_sunlineEphem"
+        sunline.scPositionInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+        sunline.scAttitudeInMsg.subscribeTo(nav_msg)
+        sunline.sunPositionInMsg.subscribeTo(
+            _ephem_from(ctx, ctx.ensure_sun_msg(), "sun")
+        )
+        ctx.add_fsw(sunline)
+        ctx.register_tag(sunline.ModelTag, sunline)
+        sun_direction = sunline.navStateOutMsg
     ref = sunSafePoint.sunSafePoint()
     ref.ModelTag = f"{prefix}_sunSafePoint"
     ref.sHatBdyCmd = list(guid.sun_axis_B)
     ref.sunAxisSpinRate = guid.spin_rate
-    ref.sunDirectionInMsg.subscribeTo(sunline.navStateOutMsg)
+    ref.sunDirectionInMsg.subscribeTo(sun_direction)
     ref.imuInMsg.subscribeTo(nav_msg)
     return ref, ref.attGuidanceOutMsg, "guid"
 
