@@ -352,6 +352,28 @@ See [`examples/coverage.toml`](examples/coverage.toml).
 
 See [`examples/attitude_fsw.toml`](examples/attitude_fsw.toml).
 
+## Orbit maneuvers
+
+`[[spacecraft.maneuvers]]` lists burns, each applied to the hub's velocity as
+an impulse at its time and recorded as `<vehicle>.<name>.burn`:
+
+- `type = "lambert"` reaches `target_N` at `arrive` with a burn at `at`.
+  `lambertPlanner`, `lambertSolver` and `lambertValidator` re-solve the
+  transfer every FSW step until the burn, and the last command that passes the
+  validator (`max_miss_m`, `min_radius_m`, navigation and burn uncertainty) is
+  the one flown; `<vehicle>.<name>.validation` records the checks. The plan uses
+  the central body's point-mass gravity, with that body at the inertial origin.
+  `arrival_velocity_N` adds a second burn at `arrive` from `lambertSecondDV`,
+  recorded as `<vehicle>.<name>_arrival.burn`.
+- `type = "impulse"` applies `dv` at `at`, in the `inertial` frame, the `hill`
+  frame (radial, along-track, orbit normal) or the `body` frame.
+
+`[spacecraft.fsw.translation]` with `type = "meanOEFeedback"` holds a
+mean-element difference (`target_difference`, classic or equinoctial) from
+another vehicle with an ideal force, recorded as `<vehicle>.formation_force`.
+
+See [`examples/orbit_maneuvers.toml`](examples/orbit_maneuvers.toml).
+
 ## Charging
 
 `[spacecraft.charging]` gives a vehicle a multi-sphere charge model (`spheres`,
@@ -470,6 +492,7 @@ Every example is executed by the test suite:
 | `onboard_data.toml` | an imager filling partitioned storage, drained by a transmitter over a station pass |
 | `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
 | `attitude_fsw.toml` | solar-array pointing, a spinning reference behind a torque filter, and a sun-line EKF |
+| `orbit_maneuvers.toml` | a Lambert transfer with an arrival burn, a Hill-frame impulse, and mean-element formation keeping |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
@@ -502,7 +525,9 @@ guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
 `vehiclePoint`, `dockAlign`, `solarArrayPoint`), reference rotation and offset
 (`mrpRotation`, `eulerRotation`, `attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
-(`hillFrameRelative`, under ideal force or pulsed authority), thruster
+(`hillFrameRelative`, under ideal force or pulsed authority) or a mean-element
+offset from it (`meanOEFeedback`), Lambert transfers with arrival burns and
+scheduled impulses, thruster
 sets with force-mapping and Schmitt/round firing, first-order thrust and
 propellant slosh, control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW

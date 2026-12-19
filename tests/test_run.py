@@ -307,6 +307,17 @@ class TestRun:
                 },
             ),
             (
+                "orbit_maneuvers.toml",
+                {
+                    "probe.state",
+                    "probe.drop.burn",
+                    "probe.drop.validation",
+                    "probe.drop_arrival.burn",
+                    "tug.raise.burn",
+                    "deputy.formation_force",
+                },
+            ),
+            (
                 "coverage.toml",
                 {
                     "imager.state",

@@ -20,13 +20,15 @@ from typing import Any
 
 import numpy as np
 from Basilisk.architecture import messaging, sysModel
-from Basilisk.fswAlgorithms import hillFrameRelativeControl
+from Basilisk.fswAlgorithms import hillFrameRelativeControl, meanOEFeedback
+from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import build_dock, joint_named
 from bskforge.build.fsw import _build_firing_logic, ensure_trans_msg
+from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
-from bskforge.schema.fsw import ThrusterTorqueAllocation
+from bskforge.schema.fsw import MeanOeFeedbackTranslation, ThrusterTorqueAllocation
 
 MAX_PULSES = 36  # Basilisk's fixed thruster-array width
 
@@ -224,7 +226,48 @@ def build_translations(ctx: SimContext) -> None:
             converter = _hill_converter(ctx, bundle.config.name, joint.parent)
             build_dock(ctx, bundle, cfg, converter.hillStateOutMsg)
             continue
+        if cfg.type == "meanOEFeedback":
+            _build_mean_oe_feedback(ctx, bundle, cfg)
+            continue
         _build_hold(ctx, bundle, cfg)
+
+
+def _build_mean_oe_feedback(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: MeanOeFeedbackTranslation
+) -> None:
+    """``meanOEFeedback`` against the target vehicle, as an ideal inertial force."""
+    name = bundle.config.name
+    planet = ctx.config.world.central_body.upper()
+    j2 = cfg.j2 if cfg.j2 is not None else getattr(orbitalMotion, f"J2_{planet}", None)
+    radius = cfg.radius
+    if radius is None:
+        radius = getattr(orbitalMotion, f"REQ_{planet}", None)
+        radius = radius * 1e3 if radius is not None else None
+    if j2 is None or radius is None:
+        raise BuildError(
+            f"spacecraft {name!r}: meanOEFeedback has no J2 or radius for "
+            f"{ctx.config.world.central_body!r}; set j2 and radius"
+        )
+    controller = meanOEFeedback.meanOEFeedback()
+    controller.ModelTag = f"{name}_meanOEFeedback"
+    controller.chiefTransInMsg.subscribeTo(
+        ensure_trans_msg(ctx, ctx.bundles[cfg.target])
+    )
+    controller.deputyTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    controller.K = (np.eye(6) * cfg.gain).reshape(-1).tolist()
+    controller.targetDiffOeMean = [float(v) for v in cfg.target_difference]
+    controller.oeType = 0 if cfg.elements == "classic" else 1
+    controller.mu = cfg.mu if cfg.mu is not None else ctx.central_mu
+    controller.req = float(radius)
+    controller.J2 = float(j2)
+    apply_params(controller, cfg.params, f"translation {controller.ModelTag!r}")
+    ctx.add_fsw(controller)
+    ctx.register_tag(controller.ModelTag, controller)
+    bundle.fsw["translation"] = controller
+    bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(controller.forceOutMsg)
+    ctx.add_scenario_recorder(
+        f"{name}.formation_force", controller.forceOutMsg, task=FSW_TASK
+    )
 
 
 def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:

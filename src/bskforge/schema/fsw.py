@@ -586,8 +586,36 @@ class DockTranslation(PassthroughModel):
     mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
 
 
+class MeanOeFeedbackTranslation(PassthroughModel):
+    """Hold a mean-element offset from another vehicle: ``type = "meanOEFeedback"``.
+
+    Basilisk's ``meanOEFeedback`` applies an ideal inertial force, from J2 mean
+    elements, that drives the difference to ``target_difference``.
+
+    Attributes:
+        target: Vehicle whose elements are the reference.
+        elements: ``classic`` (a, e, i, RAAN, argument of periapsis, mean
+            anomaly) or ``equinoctial``.
+        target_difference: Wanted mean-element difference; ``a`` is divided by
+            the target's ``a`` and angles are in radians.
+        gain: Diagonal feedback gain.
+        j2: Central body's J2; Basilisk's constant for a planet when unset.
+        radius: Central body's equatorial radius; the planet's when unset.
+    """
+
+    type: Literal["meanOEFeedback"] = "meanOEFeedback"
+    target: str
+    elements: Literal["classic", "equinoctial"] = "classic"
+    target_difference: list[float] = Field(min_length=6, max_length=6)
+    gain: float = Field(1.0e7, gt=0)
+    j2: float | None = Field(None, ge=0)
+    radius: float | None = Field(None, gt=0, description="equatorial radius [m]")
+    mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
+
+
 TranslationConfig = Annotated[
-    HillFrameRelativeTranslation | DockTranslation, Field(discriminator="type")
+    HillFrameRelativeTranslation | DockTranslation | MeanOeFeedbackTranslation,
+    Field(discriminator="type"),
 ]
 
 
