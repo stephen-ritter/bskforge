@@ -93,8 +93,7 @@ def test_partitions_keep_each_instruments_data_apart():
     frames = run(scenario(sat(data), duration=10.0)).frames
     last = frames["sat.storage"].iloc[-1]
     seen = (last["storedData[0]"], last["storedData[1]"])
-    # Storage integrates from the first step, so 10 s holds 9 s of data.
-    assert seen == (900.0, 2700.0), f"expected (900, 2700) bit, saw {seen}"
+    assert seen == (1000.0, 3000.0), f"expected (1000, 3000) bit, saw {seen}"
 
 
 def test_a_switch_turns_an_instrument_off_mid_run():

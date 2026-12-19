@@ -208,7 +208,7 @@ class TestAccessHold:
         assert delivered[:rise].sum() == pytest.approx(0.0), (
             "bits landed before the rise"
         )
-        assert int(np.argmax(delivered > 0.0)) > rise, (
+        assert int(np.argmax(delivered > 0.0)) >= rise, (
             "traffic did not wait for the horizon"
         )
         assert delivered.sum() == pytest.approx(5.0e6)

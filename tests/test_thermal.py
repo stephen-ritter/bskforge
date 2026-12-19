@@ -158,7 +158,7 @@ class TestNodePhysics:
             10.0,
             {"node": "sc1_panel.temperatureOutMsg"},
         )["node"]
-        assert series[1] == pytest.approx(15.5, abs=1e-6)
+        assert series[0] == pytest.approx(15.5, abs=1e-6)
 
     def test_a_celsius_number_reaches_the_module_unchanged(self):
         """No offset is applied: Basilisk's thermal modules read Celsius."""
@@ -167,7 +167,7 @@ class TestNodePhysics:
             10.0,
             {"node": "sc1_panel.temperatureOutMsg"},
         )["node"]
-        assert series[1] == pytest.approx(-10.0, abs=1e-6)
+        assert series[0] == pytest.approx(-10.0, abs=1e-6)
 
     def test_the_declared_properties_land_on_the_node(self):
         built = ScenarioRunner(

@@ -184,9 +184,9 @@ def _field_array(recorder: Any, field: str) -> np.ndarray | None:
 def _recorded_fields(recorder: Any) -> list[str]:
     """List payload field names backed by recorder storage.
 
-    Float fields have ``_<name>_array`` storage; integer fields are only a
-    public attribute holding one integer per sample; a list whose length varies
-    has ``_<name>_list`` storage.
+    Float fields have ``_<name>_array`` storage; integer fields and fixed-width
+    list fields are only a public array holding one row per sample; a list whose
+    length varies has ``_<name>_list`` storage.
     """
     fields = set()
     samples = recorder.size()
@@ -203,7 +203,7 @@ def _recorded_fields(recorder: Any) -> list[str]:
                 continue
             if (
                 isinstance(value, np.ndarray)
-                and value.dtype.kind in "biu"
+                and value.dtype.kind in "biuf"
                 and value.shape[:1] == (samples,)
             ):
                 fields.add(name)
