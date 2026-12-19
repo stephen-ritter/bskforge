@@ -17,6 +17,7 @@ from bskforge.schema.attitude import AttitudeConfig
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 from bskforge.schema.bodies import BodyConfig
 from bskforge.schema.charging import ChargingConfig
+from bskforge.schema.collisions import HullConfig
 from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.coverage import GroundMappingConfig, VehicleAccessConfig
 from bskforge.schema.data import DataSection
@@ -116,6 +117,7 @@ class SpacecraftSection(ScenarioModel):
         ground_mapping: Ground points an instrument sees.
         data: Onboard storage, instruments and transmitters.
         maneuvers: Lambert transfers and impulses applied to the hub.
+        hull: Spheres bounding the vehicle, checked for contact with other hulls.
         vehicle_access: Line of sight to other vehicles.
         link: RF links to ground stations, one per station.
         power: Electrical system; absent builds no power modules.
@@ -136,6 +138,7 @@ class SpacecraftSection(ScenarioModel):
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
     charging: ChargingConfig | None = None
+    hull: HullConfig | None = None
     data: DataSection | None = None
     maneuvers: list[ManeuverConfig] = Field(default_factory=list)
     power: PowerSection | None = None

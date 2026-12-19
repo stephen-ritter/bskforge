@@ -31,8 +31,15 @@ type = "rv"
 position = [7.0e6, 0.0, 0.0]
 velocity = [0.0, 7546.05, 0.0]
 
+# hulls stop short of the ports, so a clean capture leaves 0.4 m clearance
+[[spacecraft.hull.spheres]]
+radius = 1.8
+
 [[spacecraft]]
 name = "chaser"
+
+[[spacecraft.hull.spheres]]
+radius = 0.8
 
 [spacecraft.hub]
 mass = 200.0
