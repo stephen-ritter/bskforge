@@ -609,24 +609,6 @@ class _GroundStateWriter(sysModel.SysModel):
         self.out_msg.write(payload, CurrentSimNanos, self.moduleID)
 
 
-def _resolve_scenario_path(ctx: SimContext, path_str: str) -> Any:
-    """Resolve ``path_str`` against the scenario file directory when relative."""
-    from pathlib import Path
-
-    path = Path(path_str)
-    if path.is_absolute() or path.exists():
-        return path
-    source = getattr(ctx.config, "source_path", None)
-    if source is not None:
-        candidate = Path(str(source)).parent / path
-        if candidate.exists():
-            return candidate
-    raise BuildError(
-        f"file {path_str!r} not found "
-        "(relative paths resolve against the scenario file's directory)"
-    )
-
-
 _Guidance = tuple[Any, Any, str]
 
 
@@ -837,7 +819,7 @@ def _guide_waypoint_reference(
     prefix: str,
     handles: dict[str, Any],
 ) -> _Guidance:
-    path = _resolve_scenario_path(ctx, str(guid.waypoint_file))
+    path = ctx.scenario_path(str(guid.waypoint_file))
     ref = waypointReference.WaypointReference()
     ref.ModelTag = f"{prefix}_waypointReference"
     ref.dataFileName = str(path)

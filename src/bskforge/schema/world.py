@@ -31,6 +31,48 @@ PLANET_NAMES = (
 )
 
 
+class BodyOrbit(ScenarioModel):
+    """Heliocentric classical elements of a body: ``[world.gravities.orbit]``.
+
+    Attributes:
+        a: Semi-major axis [m].
+        e: Eccentricity.
+        i_deg: Inclination [deg].
+        raan_deg: Right ascension of the ascending node [deg].
+        argp_deg: Argument of periapsis [deg].
+        f_deg: True anomaly at the start of the run [deg].
+    """
+
+    a: float = Field(gt=0, description="Semi-major axis [m]")
+    e: float = Field(0.0, ge=0, lt=1, description="Eccentricity [-]")
+    i_deg: float = 0.0
+    raan_deg: float = 0.0
+    argp_deg: float = 0.0
+    f_deg: float = 0.0
+
+
+class BodyRotation(ScenarioModel):
+    """Spin of a body: ``[world.gravities.rotation]``.
+
+    Attributes:
+        ra_deg: Right ascension of the north pole [deg].
+        dec_deg: Declination of the north pole [deg].
+        lst0_deg: Rotation angle about the pole at the start of the run [deg].
+        period_s: Rotation period [s]; negative spins retrograde.
+    """
+
+    ra_deg: float = 0.0
+    dec_deg: float = 90.0
+    lst0_deg: float = 0.0
+    period_s: float = Field(description="Rotation period [s]")
+
+    @model_validator(mode="after")
+    def _spins(self) -> BodyRotation:
+        if self.period_s == 0:
+            raise ValueError("rotation period_s must not be zero")
+        return self
+
+
 class GravityBody(PassthroughModel):
     """A gravitating body: ``[[world.gravities]]``.
 
@@ -46,6 +88,12 @@ class GravityBody(PassthroughModel):
             point-mass model.
         grav_file: Basilisk support-data grav-file key (e.g. ``"GGM03S"``,
             ``"GGM03S_J2_only"``); defaults to the planet's canonical file.
+        polyhedral: Shape model of a custom body, as a support-data key
+            (``"eros007790"``) or a path to a ``.tab`` or ``.obj`` file; the
+            body's mass is spread evenly through it.
+        orbit: Heliocentric orbit of a custom body, flown by
+            ``planetEphemeris`` instead of SPICE.
+        rotation: Spin of a custom body, from ``planetEphemeris``.
     """
 
     name: str
@@ -62,6 +110,9 @@ class GravityBody(PassthroughModel):
         None, ge=1, description="Spherical-harmonics order [-]"
     )
     grav_file: str | None = Field(None, description="LocalGravData support-file key")
+    polyhedral: str | None = Field(None, description="Shape file key or path")
+    orbit: BodyOrbit | None = None
+    rotation: BodyRotation | None = None
 
     @model_validator(mode="after")
     def _check(self) -> GravityBody:
@@ -74,6 +125,16 @@ class GravityBody(PassthroughModel):
             raise ValueError("custom gravity bodies require an explicit mu")
         if self.grav_file is not None and self.grav_order is None:
             raise ValueError("grav_file requires grav_order")
+        if self.type == "planet":
+            given = [k for k in ("polyhedral", "orbit", "rotation") if getattr(self, k)]
+            if given:
+                raise ValueError(
+                    f"{', '.join(given)} apply to a custom body; planet "
+                    f"{self.name!r} takes its shape and motion from its preset "
+                    "and SPICE"
+                )
+        if self.polyhedral is not None and self.grav_order is not None:
+            raise ValueError("a body uses polyhedral or grav_order, not both")
         return self
 
 

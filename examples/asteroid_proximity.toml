@@ -1,0 +1,51 @@
+# Asteroid proximity: a probe 34 km from Eros, which spins about its pole once per
+# 5.27 h and pulls through its polyhedral shape. Eros flies its own heliocentric
+# orbit, so the Sun's direction comes from it; the probe records the solar flux.
+
+[simulation]
+name = "asteroid_proximity"
+duration = 3600.0
+
+[simulation.dt]
+dynamics = 1.0
+fsw = 1.0
+
+[world]
+central_body = "eros"
+
+[[world.gravities]]
+name = "eros"
+type = "custom"
+central = true
+mu = 4.46275472004e5
+radius = 16000.0
+polyhedral = "eros007790"
+
+# Heliocentric orbit near perihelion.
+[world.gravities.orbit]
+a = 2.18160e11
+e = 0.2227
+i_deg = 10.829
+raan_deg = 304.3
+argp_deg = 178.9
+f_deg = 10.0
+
+[world.gravities.rotation]
+ra_deg = 11.369
+dec_deg = 17.227
+period_s = 18972.0
+
+[environment.solar_flux]
+
+[[spacecraft]]
+name = "probe"
+
+[spacecraft.hub]
+mass = 500.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [34000.0, 0.0, 0.0]
+velocity = [0.0, 3.623, 0.0]

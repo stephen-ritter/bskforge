@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from Basilisk.architecture import messaging
@@ -169,6 +170,21 @@ class SimContext:
 
     # -- task helpers ------------------------------------------------------
 
+    def scenario_path(self, path_str: str) -> Path:
+        """Resolve ``path_str`` against the scenario file's directory when relative."""
+        path = Path(path_str)
+        if path.is_absolute() or path.exists():
+            return path
+        source = getattr(self.config, "source_path", None)
+        if source is not None:
+            candidate = Path(str(source)).parent / path
+            if candidate.exists():
+                return candidate
+        raise BuildError(
+            f"file {path_str!r} not found "
+            "(relative paths resolve against the scenario file's directory)"
+        )
+
     def add_dyn(self, model: Any, priority: int = -1) -> None:
         """Add ``model`` to the dynamics task."""
         self.sim.AddModelToTask(DYN_TASK, model, ModelPriority=priority)
@@ -290,7 +306,9 @@ class SimContext:
         # Modules such as eclipse resolve the body by its SPICE name.
         name = sys.intern(key)
         payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
-            PositionVector=[0.0, 0.0, 0.0], PlanetName=name
+            PositionVector=[0.0, 0.0, 0.0],
+            PlanetName=name,
+            J20002Pfix=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         )
         static = messaging.SpicePlanetStateMsg()
         # Payload, name and message are held on the context so subscribers

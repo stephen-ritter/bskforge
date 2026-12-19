@@ -70,6 +70,31 @@ A gravitating body: [[world.gravities]].
 | `model_dictionary_key` | str / `null` | `None` |  |  |
 | `grav_order` | int / `null` | `None` |  | Spherical-harmonics order [-] |
 | `grav_file` | str / `null` | `None` |  | LocalGravData support-file key |
+| `polyhedral` | str / `null` | `None` |  | Shape file key or path |
+| `orbit` | `BodyOrbit` / `null` | `None` |  |  |
+| `rotation` | `BodyRotation` / `null` | `None` |  |  |
+
+### `[world.gravities.orbit]`
+Heliocentric classical elements of a body: [world.gravities.orbit].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `a` | float |  | ✅ | Semi-major axis [m] |
+| `e` | float | `0.0` |  | Eccentricity [-] |
+| `i_deg` | float | `0.0` |  |  |
+| `raan_deg` | float | `0.0` |  |  |
+| `argp_deg` | float | `0.0` |  |  |
+| `f_deg` | float | `0.0` |  |  |
+
+### `[world.gravities.rotation]`
+Spin of a body: [world.gravities.rotation].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `ra_deg` | float | `0.0` |  |  |
+| `dec_deg` | float | `90.0` |  |  |
+| `lst0_deg` | float | `0.0` |  |  |
+| `period_s` | float |  | ✅ | Rotation period [s] |
 
 ### `[world.spice]`
 SPICE ephemerides: [world.spice].
@@ -95,7 +120,9 @@ Fixed inertial sun position for sensors and SRP when SPICE is off.
 | `magnetic_field` | `MagneticFieldConfig` / `null` | `None` |  |  |
 | `atmosphere` | `AtmosphereConfig` / `null` | `None` |  |  |
 | `eclipse` | `EclipseConfig` / `null` | `None` |  |  |
-| `solar_flux` | float / `null` | `None` |  |  |
+| `solar_flux` | `SolarFluxConfig` / `null` | `None` |  |  |
+| `earth_radiation` | `EarthRadiationConfig` / `null` | `None` |  |  |
+| `albedo` | `AlbedoConfig` / `null` | `None` |  |  |
 
 ### `[environment.magnetic_field]`
 Planetary magnetic field: [environment.magnetic_field].
@@ -111,9 +138,15 @@ Planetary atmosphere: [environment.atmosphere].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | `exponential` / `msis` | `'exponential'` |  |  |
+| `type` | `exponential` / `msis` / `tabular` | `'exponential'` |  |  |
 | `ap` | float | `4.0` |  | Ap index, every MSIS Ap input |
 | `f107` | float | `150.0` |  | F10.7 flux, mean and previous day (MSIS) |
+| `space_weather_file` | str / `null` | `None` |  |  |
+| `table` | str / `null` | `None` |  |  |
+| `altitude_m` | array[float] / `null` | `None` |  |  |
+| `density` | array[float] / `null` | `None` |  |  |
+| `temperature_K` | array[float] / `null` | `None` |  |  |
+| `wind` | `none` / `corotating` | `'none'` |  |  |
 
 ### `[environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -122,6 +155,24 @@ Planet shadow model: [environment.eclipse].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'penumbra'` |  |  |
+
+### `[environment.earth_radiation]`
+Earth albedo and infrared at the vehicle: [environment.earth_radiation].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `albedo` | float / `null` | `None` |  |  |
+| `ir_flux` | float / `null` | `None` |  |  |
+
+### `[environment.albedo]`
+Planet albedo seen by the coarse sun sensors: [environment.albedo].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | `average` / `map` | `'average'` |  |  |
+| `average` | float / `null` | `None` |  |  |
+| `map` | str / `null` | `None` |  |  |
 
 ## `[[spacecraft]]`
 [[spacecraft]]: one complete space vehicle.
@@ -1096,7 +1147,9 @@ Hold the docked attitude toward a joint's parent: type = "dockAlign".
 | `magnetic_field` | `MagneticFieldConfig` / `null` | `None` |  |  |
 | `atmosphere` | `AtmosphereConfig` / `null` | `None` |  |  |
 | `eclipse` | `EclipseConfig` / `null` | `None` |  |  |
-| `solar_flux` | float / `null` | `None` |  |  |
+| `solar_flux` | `SolarFluxConfig` / `null` | `None` |  |  |
+| `earth_radiation` | `EarthRadiationConfig` / `null` | `None` |  |  |
+| `albedo` | `AlbedoConfig` / `null` | `None` |  |  |
 
 ### `[spacecraft.environment.magnetic_field]`
 Planetary magnetic field: [environment.magnetic_field].
@@ -1112,9 +1165,15 @@ Planetary atmosphere: [environment.atmosphere].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `type` | `exponential` / `msis` | `'exponential'` |  |  |
+| `type` | `exponential` / `msis` / `tabular` | `'exponential'` |  |  |
 | `ap` | float | `4.0` |  | Ap index, every MSIS Ap input |
 | `f107` | float | `150.0` |  | F10.7 flux, mean and previous day (MSIS) |
+| `space_weather_file` | str / `null` | `None` |  |  |
+| `table` | str / `null` | `None` |  |  |
+| `altitude_m` | array[float] / `null` | `None` |  |  |
+| `density` | array[float] / `null` | `None` |  |  |
+| `temperature_K` | array[float] / `null` | `None` |  |  |
+| `wind` | `none` / `corotating` | `'none'` |  |  |
 
 ### `[spacecraft.environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -1123,6 +1182,24 @@ Planet shadow model: [environment.eclipse].
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'penumbra'` |  |  |
+
+### `[spacecraft.environment.earth_radiation]`
+Earth albedo and infrared at the vehicle: [environment.earth_radiation].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `albedo` | float / `null` | `None` |  |  |
+| `ir_flux` | float / `null` | `None` |  |  |
+
+### `[spacecraft.environment.albedo]`
+Planet albedo seen by the coarse sun sensors: [environment.albedo].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | `average` / `map` | `'average'` |  |  |
+| `average` | float / `null` | `None` |  |  |
+| `map` | str / `null` | `None` |  |  |
 
 ### `[spacecraft.power]`
 [spacecraft.power]: the electrical system of one vehicle.

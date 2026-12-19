@@ -16,7 +16,7 @@ import pytest
 from Basilisk.simulation import groundLocation, linkBudget, simpleAntenna
 
 from bskforge.build.context import FSW_TASK
-from bskforge.errors import BuildError, ConfigError, UnsupportedError
+from bskforge.errors import BuildError, ConfigError
 from bskforge.loader import load_scenario, validate_scenario
 from bskforge.montecarlo import run_monte_carlo
 from bskforge.runner import ScenarioRunner
@@ -98,16 +98,6 @@ class TestBuild:
             {"spacecraft": [{"name": "sc1", "disturbances": [{"type": "drag"}]}]}
         )
         with pytest.raises(BuildError, match="atmosphere"):
-            ScenarioRunner(config).build()
-
-    def test_solar_flux_unsupported(self):
-        config = validate_scenario(
-            {
-                "environment": {"solar_flux": 1361.0},
-                "spacecraft": [{"name": "sc1"}],
-            }
-        )
-        with pytest.raises(UnsupportedError, match="solar_flux"):
             ScenarioRunner(config).build()
 
     def test_magnetic_field_and_magnetometer_builds(self):
@@ -301,6 +291,10 @@ class TestRun:
                     "dock.status",
                     "pair.rel_chaser",
                 },
+            ),
+            (
+                "asteroid_proximity.toml",
+                {"probe.state", "probe.solar_flux"},
             ),
             (
                 "mutual_pointing.toml",
