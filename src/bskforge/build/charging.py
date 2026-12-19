@@ -21,6 +21,7 @@ from Basilisk.simulation import (
     dentonFluxModel,
     extForceTorque,
     msmForceTorque,
+    simpleVoltEstimator,
     spacecraftChargingEquilibrium,
 )
 from Basilisk.utilities import simHelpers
@@ -73,6 +74,15 @@ def build_charging(ctx: SimContext) -> None:
             ctx.hold(volt_msg)
         msm.voltInMsgs[index].subscribeTo(volt_msg)
         ctx.add_scenario_recorder(f"{name}.potential", volt_msg)
+        if cfg.estimate is not None:
+            meter = simpleVoltEstimator.SimpleVoltEstimator()
+            meter.ModelTag = f"{name}_voltEstimator"
+            meter.PMatrix = [cfg.estimate.sigma_v]
+            meter.walkBounds = [cfg.estimate.bound_v]
+            meter.voltInMsg.subscribeTo(volt_msg)
+            ctx.add_dyn(meter)
+            ctx.register_tag(meter.ModelTag, meter)
+            ctx.add_scenario_recorder(f"{name}.potential_estimate", meter.voltOutMsg)
     ctx.add_dyn(msm)
     ctx.register_tag(msm.ModelTag, msm)
     for index, bundle in enumerate(charged):

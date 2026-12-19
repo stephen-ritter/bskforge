@@ -89,6 +89,18 @@ class ChargeSphere(ScenarioModel):
     position_B: Vec3 = [0.0, 0.0, 0.0]
 
 
+class VoltEstimateConfig(ScenarioModel):
+    """``simpleVoltEstimator``: a measured potential that wanders about the truth.
+
+    Attributes:
+        sigma_v: One-sigma step of the error's random walk [V].
+        bound_v: Largest error [V].
+    """
+
+    sigma_v: float = Field(gt=0)
+    bound_v: float = Field(gt=0)
+
+
 class ChargingConfig(ScenarioModel):
     """Electric charge of a vehicle: ``[spacecraft.charging]``.
 
@@ -96,7 +108,8 @@ class ChargingConfig(ScenarioModel):
     electrostatic force and torque between every charged vehicle, of which a
     scenario has two or more. Streams:
     ``<vehicle>.potential``, ``<vehicle>.electrostatic_force`` and
-    ``<vehicle>.electrostatic_torque``.
+    ``<vehicle>.electrostatic_torque``, and ``<vehicle>.potential_estimate``
+    with ``estimate``.
 
     Attributes:
         spheres: Multi-sphere model of the vehicle.
@@ -105,12 +118,14 @@ class ChargingConfig(ScenarioModel):
             potential against ``[plasma]``.
         sunlit_area: Sunlit area emitting photoelectrons [m^2]; unset keeps
             Basilisk's default.
+        estimate: A measured potential.
     """
 
     spheres: list[ChargeSphere] = Field(min_length=1)
     potential: Literal["fixed", "equilibrium"] = "fixed"
     voltage: float | None = None
     sunlit_area: float | None = Field(None, gt=0)
+    estimate: VoltEstimateConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> ChargingConfig:

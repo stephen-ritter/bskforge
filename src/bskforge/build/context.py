@@ -46,6 +46,8 @@ class RwBundle:
     factory: Any
     cfg_msg: Any
     recorder_cfg: Any = None
+    speed_msg: Any = None  # wheel speeds the flight software reads
+    torque_in: Any = None  # input the flight software's motor torques drive
 
 
 @dataclass

@@ -80,7 +80,7 @@ def build_thruster_platform(ctx: SimContext, bundle: SpacecraftBundle) -> None:
                 "reads the reaction wheels; declare a reactionWheels effector"
             )
         reference.rwConfigDataInMsg.subscribeTo(bundle.rw.cfg_msg)
-        reference.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+        reference.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
     if cfg.cm_estimation is not None:
         estimator = _cm_estimator(ctx, bundle, cfg, state)
         reference.vehConfigInMsg.subscribeTo(estimator.vehConfigOutMsgC)

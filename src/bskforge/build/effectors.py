@@ -14,10 +14,13 @@ from typing import Any
 
 import numpy as np
 from Basilisk.architecture import messaging
+from Basilisk.fswAlgorithms import rwMotorVoltage
 from Basilisk.simulation import (
     MtbEffector,
+    encoder,
     fuelTank,
     linearSpringMassDamper,
+    motorVoltageInterface,
     reactionWheelStateEffector,
     sphericalPendulum,
     thrusterDynamicEffector,
@@ -27,6 +30,7 @@ from Basilisk.simulation import (
 from Basilisk.utilities import fswSetupVSCMGs, macros, simIncludeRW, simIncludeThruster
 
 from bskforge.build.context import (
+    FSW_TASK,
     CmgBundle,
     MtbBundle,
     RwBundle,
@@ -49,6 +53,9 @@ from bskforge.schema.effectors import (
 )
 
 #: Jitter model label -> Basilisk RWModel enum.
+#: Runs after the default-priority FSW stack.
+VOLTAGE_PRIORITY = -20
+
 JITTER_MODELS = {
     "none": reactionWheelStateEffector.BalancedWheels,
     "constant": reactionWheelStateEffector.JitterSimple,
@@ -106,6 +113,58 @@ def build_reaction_wheels(
         factory=factory,
         cfg_msg=factory.getConfigMessage(),
         recorder_cfg=cfg.recorder,
+        speed_msg=rw_effector.rwSpeedOutMsg,
+        torque_in=rw_effector.rwMotorCmdInMsg,
+    )
+    name = bundle.config.name
+    if cfg.encoder is not None:
+        counter = encoder.Encoder()
+        counter.ModelTag = f"{name}_rwEncoder"
+        counter.numRW = len(cfg.wheels)
+        counter.clicksPerRotation = cfg.encoder.clicks_per_rotation
+        counter.rwSpeedInMsg.subscribeTo(rw_effector.rwSpeedOutMsg)
+        ctx.add_dyn(counter)
+        ctx.register_tag(counter.ModelTag, counter)
+        bundle.rw.speed_msg = counter.rwSpeedOutMsg
+        ctx.add_scenario_recorder(f"{name}.rw_speeds_sensed", counter.rwSpeedOutMsg)
+    if cfg.voltage is not None:
+        _drive_by_voltage(ctx, bundle, cfg, factory)
+
+
+def _drive_by_voltage(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: ReactionWheelsConfig, factory: Any
+) -> None:
+    """Route the wheel torques through ``rwMotorVoltage`` and the motors."""
+    rw = bundle.rw
+    volts = cfg.voltage
+    assert rw is not None and volts is not None
+    name = bundle.config.name
+    count = len(cfg.wheels)
+    u_max = np.array([wheel.u_max for wheel in factory.rwList.values()], dtype=float)
+    motors = motorVoltageInterface.MotorVoltageInterface()
+    motors.ModelTag = f"{name}_rwMotors"
+    motors.setGains(u_max / volts.max_v)
+    motors.setScaleFactors(np.array(volts.scale_factors or [1.0] * count))
+    motors.setBiases(np.array(volts.biases_Nm or [0.0] * count))
+    rw.effector.rwMotorCmdInMsg.subscribeTo(motors.motorTorqueOutMsg)
+    ctx.add_dyn(motors)
+    ctx.register_tag(motors.ModelTag, motors)
+
+    command = rwMotorVoltage.rwMotorVoltage()
+    command.ModelTag = f"{name}_rwMotorVoltage"
+    command.VMax = volts.max_v
+    command.VMin = volts.min_v
+    command.K = volts.speed_gain
+    command.rwParamsInMsg.subscribeTo(rw.cfg_msg)
+    if volts.speed_gain > 0.0:
+        command.rwSpeedInMsg.subscribeTo(rw.speed_msg)
+    motors.motorVoltageInMsg.subscribeTo(command.voltageOutMsg)
+    # After the control stack, so each step's torques reach the motors that step.
+    ctx.add_fsw(command, priority=VOLTAGE_PRIORITY)
+    ctx.register_tag(command.ModelTag, command)
+    rw.torque_in = command.torqueInMsg
+    ctx.add_scenario_recorder(
+        f"{name}.rw_voltages", command.voltageOutMsg, task=FSW_TASK
     )
 
 

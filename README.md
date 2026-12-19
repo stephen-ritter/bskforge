@@ -189,9 +189,14 @@ bus, each named by its class in `type`:
   to `angle_deg`, along a `profile` ramp (`hingedBodyLinearProfiler`), or to face
   the Sun with `track_sun = { normal_B = [...] }` (`solarArrayReference`, about
   the joint's own axis), through `hingedRigidBodyMotor`; `ki_Nm_per_rad_s`
-  selects `hingedRigidBodyPIDMotor`.
+  selects `hingedRigidBodyPIDMotor`. A motor's `sensor` table
+  (`hingedRigidBodyMotorSensor`) adds noise, bias and resolution to the angle
+  and rate it acts on, recorded as `<stream>_sensed`.
 - A `prescribedMotion` body follows `prescribedRotation1DOF` (or `prescribedRot2DOF`
-  with `type = "rotation2DOF"`) and `prescribedLinearTranslation` profiles.
+  with `type = "rotation2DOF"`) and `prescribedLinearTranslation` profiles, or
+  turns in whole steps with `type = "stepper"` (`stepperMotor`): each of its
+  `commands` takes the body to `angle_deg` from `at` in `step_angle_deg` steps
+  of `step_time_s`, recorded as `body_<name>_stepper`.
 - Streams are `<vehicle>.body_<name>`, `body_<name>_<n>` for stage *n* of a chain,
   `body_<name>_rotation`/`_translation` for a prescribed body, and `_motor` for a
   motor's torque. Modules are tagged `<vehicle>_<name>` with `_motor`, `_profile`,
@@ -400,6 +405,15 @@ See [`examples/coverage.toml`](examples/coverage.toml).
 - `[spacecraft.fsw.torque_filter]` passes the commanded torque through a
   second-order low-pass filter (`lowPassFilterTorqueCommand`, `cutoff_hz`),
   recorded as `<vehicle>.filtered_torque`.
+- A reaction-wheel set's `voltage` table drives its motors through a voltage:
+  `rwMotorVoltage` asks `max_v` for each wheel's `max_torque`, adds `min_v`
+  to any non-zero command, and with `speed_gain` corrects each command by the
+  wheel's measured spin-up; `motorVoltageInterface` turns the voltage back into
+  torque with per-wheel `scale_factors` and `biases_Nm`. Voltages are recorded
+  as `<vehicle>.rw_voltages`. Every wheel needs a `max_torque`.
+- A set's `encoder` (`clicks_per_rotation`) gives the flight software wheel
+  speeds counted in whole clicks over each dynamics step, recorded as
+  `<vehicle>.rw_speeds_sensed`; `<vehicle>.rw_speeds` holds the true speeds.
 
 See [`examples/attitude_fsw.toml`](examples/attitude_fsw.toml).
 
@@ -487,7 +501,9 @@ each a `radius` and a body-frame `position_B`) and a potential: a fixed
 `voltage`, or `potential = "equilibrium"`. `msmForceTorque` applies the
 electrostatic force and torque between the charged vehicles, of which there are
 two or more. Each records `<vehicle>.potential`, `<vehicle>.electrostatic_force`
-and `<vehicle>.electrostatic_torque`.
+and `<vehicle>.electrostatic_torque`. An `estimate` table
+(`simpleVoltEstimator`) adds `<vehicle>.potential_estimate`, a measured
+potential whose error wanders by `sigma_v` within `bound_v`.
 
 `[plasma]` sets the GEO plasma from Denton's mean flux tables (`kp`, `data`,
 `energies`), recorded as `plasma.flux`. An equilibrium potential is solved
@@ -645,7 +661,10 @@ gated by pointing (`simpleInstrumentController`,
 sets with force-mapping and Schmitt/round firing, first-order thrust and
 propellant slosh, gimballed thruster platforms aimed through a measured or
 estimated centre of mass (`thrusterPlatformReference`,
-`thrusterPlatformState`, `thrustCMEstimation`), control moment gyros with steering, joints between
+`thrusterPlatformState`, `thrustCMEstimation`), wheel motors on voltage with
+encoders (`rwMotorVoltage`, `motorVoltageInterface`, `encoder`), joint motor
+sensors and stepper motors (`hingedRigidBodyMotorSensor`, `stepperMotor`),
+measured potentials (`simpleVoltEstimator`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,
