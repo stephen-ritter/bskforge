@@ -84,6 +84,7 @@ class SpacecraftBundle:
     hinge_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     body_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     held: list[Any] = field(default_factory=list)
+    viz_parts: list[tuple[str, Any, Any]] = field(default_factory=list)
     estimator_msg: Any = None
     modes: FswModes | None = None
     recorders: list[RecorderSpec] = field(default_factory=list)

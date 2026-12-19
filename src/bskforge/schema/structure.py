@@ -18,6 +18,7 @@ from pydantic import Field, model_validator
 from bskforge.schema.base import PassthroughModel
 from bskforge.schema.bodies import MotorConfig
 from bskforge.schema.recorder import RecorderConfig
+from bskforge.schema.visualization import PartViz
 
 
 class HingeConfig(PassthroughModel):
@@ -31,6 +32,7 @@ class HingeConfig(PassthroughModel):
         stiffness_Nm_per_rad: Torsional stiffness; zero lets the panel swing free.
         angle_ref_deg: Angle the spring pulls the hinge toward.
         motor: A motor that drives the hinge to a target angle.
+        viz: How the renderer draws the panel; absent draws nothing.
     """
 
     name: str
@@ -54,6 +56,7 @@ class HingeConfig(PassthroughModel):
     angle_rate_init_dps: float = Field(0.0, description="thetaDotInit [deg/s]")
     angle_ref_deg: float = Field(0.0, description="thetaRef [deg]")
     motor: MotorConfig | None = None
+    viz: PartViz | None = None
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")

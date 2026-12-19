@@ -195,6 +195,13 @@ bus, each named by its class in `type`:
   motor's torque. Modules are tagged `<vehicle>_<name>` with `_motor`, `_profile`,
   `_rotation` or `_translation` for the parts that drive them.
 
+- A hinge, a stage or a panel with a `viz` table is sent to the renderer as a
+  child of its spacecraft, at the part's center of mass in its stage frame's
+  attitude, and drawn with
+  `model` (an obj path, a renderer model name, or `CUBE`, `CYLINDER`, `SPHERE`)
+  placed by `offset`, `rotation_deg` and `scale`, in `color`. A part without
+  `viz` is not drawn.
+
 See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
 
 ## Modules by class

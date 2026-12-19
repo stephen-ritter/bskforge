@@ -9,8 +9,10 @@
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
+from typing import Any
 
 from Basilisk.simulation import simSynch
 from Basilisk.utilities import vizSupport
@@ -87,16 +89,35 @@ def build_viz(ctx: SimContext) -> None:
         marker.unlink(missing_ok=True)
         marker.write_bytes(b"")
 
+    # Each spacecraft is followed by its drawn parts, which vizSupport sends as its
+    # children; the per-entry lists name nothing for a part.
+    entries: list[Any] = []
+    wheels: list[Any] = []
+    keys: list[str] = []
+    for bundle in bundles:
+        entries.append(bundle.sc)
+        wheels.append(bundle.rw.effector if bundle.rw is not None else None)
+        keys.append(bundle.config.viz.model_key or "")
+        for name, state_msg, _ in bundle.viz_parts:
+            entries.append((name, state_msg))
+            wheels.append(None)
+            keys.append("")
     ctx.viz = vizSupport.enableUnityVisualization(
         ctx.sim,
         DYN_TASK,
-        [bundle.sc for bundle in bundles],
-        # one RW effector (or None) per spacecraft
-        rwEffectorList=[
-            bundle.rw.effector if bundle.rw is not None else None for bundle in bundles
-        ],
-        modelDictionaryKeyList=[
-            bundle.config.viz.model_key or "" for bundle in bundles
-        ],
+        entries,
+        rwEffectorList=wheels,
+        modelDictionaryKeyList=keys,
         **kwargs,
     )
+    for bundle in bundles:
+        for name, _, part in bundle.viz_parts:
+            vizSupport.createCustomModel(
+                ctx.viz,
+                modelPath=part.model,
+                simBodiesToModify=[name],
+                offset=list(part.offset),
+                rotation=[math.radians(angle) for angle in part.rotation_deg],
+                scale=list(part.scale),
+                color=list(part.color) if part.color is not None else None,
+            )

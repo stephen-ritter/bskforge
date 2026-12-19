@@ -19,7 +19,7 @@ import numpy as np
 from Basilisk.simulation import hingedRigidBodyStateEffector
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
-from bskforge.build.bodies import build_motor
+from bskforge.build.bodies import build_motor, draw_part
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.registry import apply_params
 from bskforge.schema.structure import HingeConfig
@@ -53,6 +53,7 @@ def _build_hinge(ctx: SimContext, bundle: SpacecraftBundle, cfg: HingeConfig) ->
     bundle.sc.addStateEffector(panel)
     ctx.add_dyn(panel)
     ctx.register_tag(panel.ModelTag, panel)
+    draw_part(bundle, panel.ModelTag, panel.hingedRigidBodyConfigLogOutMsg, cfg.viz)
     stream = f"hinge_{cfg.name}"
     bundle.hinge_msgs[stream] = (panel.hingedRigidBodyOutMsg, cfg.recorder)
     if cfg.motor is not None:

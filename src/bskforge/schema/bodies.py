@@ -21,6 +21,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3
 from bskforge.schema.recorder import RecorderConfig
+from bskforge.schema.visualization import PartViz
 
 
 def _inertia(value: Any) -> list[float]:
@@ -115,6 +116,7 @@ class SpinningAxis(ScenarioModel):
         None, description="reference angle the spring pulls toward [deg]"
     )
     locked: bool = Field(False, description="hold the stage fixed (motorLockInMsg)")
+    viz: PartViz | None = None
 
 
 class SpinningBodyOneDOFConfig(_Body):
@@ -165,6 +167,7 @@ class TranslatingAxis(ScenarioModel):
         None, description="reference offset the spring pulls toward [m]"
     )
     locked: bool = Field(False, description="hold the stage fixed (motorLockInMsg)")
+    viz: PartViz | None = None
 
 
 class LinearTranslationOneDOFConfig(_Body):
@@ -191,6 +194,7 @@ class Panel(ScenarioModel):
     damping_Nm_s_per_rad: float = Field(0.0, ge=0, description="c [N m s/rad]")
     angle_init_deg: float = Field(0.0, description="thetaInit [deg]")
     angle_rate_init_dps: float = Field(0.0, description="thetaDotInit [deg/s]")
+    viz: PartViz | None = None
 
 
 class DualHingedRigidBodyConfig(_Body):
@@ -274,6 +278,7 @@ class PrescribedMotionConfig(_Body):
     )
     rotation: RotationProfile | Rotation2DOFProfile | None = None
     translation: TranslationProfile | None = None
+    viz: PartViz | None = None
 
 
 BodyConfig = Annotated[

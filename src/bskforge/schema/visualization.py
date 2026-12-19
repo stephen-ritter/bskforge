@@ -86,6 +86,29 @@ class CameraSection(ScenarioModel):
     downlink: bool = False
 
 
+class PartViz(ScenarioModel):
+    """How the renderer draws one moving part: ``viz`` on a hinge or body stage.
+
+    The part is sent to the renderer as a child of its spacecraft, placed at the
+    part's center of mass with the attitude of its stage frame, and drawn with
+    this model through ``vizSupport.createCustomModel``. A part without ``viz`` is
+    not drawn.
+
+    Attributes:
+        model: Obj path, renderer model name, or ``CUBE``, ``CYLINDER``, ``SPHERE``.
+        offset: Model origin from the part's center of mass, in the stage frame [m].
+        rotation_deg: 3-2-1 Euler angles of the model in the stage frame [deg].
+        scale: Scale along the stage frame axes.
+        color: RGBA, 0-255 each.
+    """
+
+    model: str = Field(min_length=1)
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    color: tuple[int, int, int, int] | None = None
+
+
 class SpacecraftViz(ScenarioModel):
     """Per-vehicle scene appearance hints: ``[spacecraft.viz]``.
 

@@ -405,6 +405,7 @@ One hinged appendage: [[spacecraft.hinge]].
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
 | `angle_ref_deg` | float | `0.0` |  | thetaRef [deg] |
 | `motor` | `MotorConfig` / `null` | `None` |  |  |
+| `viz` | `PartViz` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[spacecraft.hinge.motor]`
@@ -437,6 +438,17 @@ Recorder settings for a single message stream.
 | --- | --- | --- | --- | --- |
 | `enabled` | bool | `True` |  |  |
 | `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
+
+### `[spacecraft.hinge.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[spacecraft.hinge.recorder]`
 Recorder settings for a single message stream.
@@ -475,6 +487,18 @@ One rotating stage of a spinning body.
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
 | `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
 | `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axis.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[spacecraft.bodies.motor]`
 A motor that holds a hinge or a one-axis spinning body at a target angle.
@@ -535,6 +559,18 @@ One rotating stage of a spinning body.
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
 | `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
 | `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axes.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `spinningBodyNDOF`
 spinningBodyNDOFStateEffector: a chain of rotating stages.
@@ -564,6 +600,18 @@ One rotating stage of a spinning body.
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
 | `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
 | `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axes.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `linearTranslationOneDOF`
 linearTranslationOneDOFStateEffector: one body sliding along an axis.
@@ -593,6 +641,18 @@ One sliding stage of a translating body.
 | `rate_init_m_s` | float | `0.0` |  | rhoDotInit [m/s] |
 | `offset_ref_m` | float / `null` | `None` |  | reference offset the spring pulls toward [m] |
 | `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axis.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `linearTranslationNDOF`
 linearTranslationNDOFStateEffector: a chain of sliding stages.
@@ -622,6 +682,18 @@ One sliding stage of a translating body.
 | `rate_init_m_s` | float | `0.0` |  | rhoDotInit [m/s] |
 | `offset_ref_m` | float / `null` | `None` |  | reference offset the spring pulls toward [m] |
 | `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axes.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `dualHingedRigidBody`
 dualHingedRigidBodyStateEffector: a panel on the bus, one on that panel.
@@ -650,6 +722,18 @@ One panel of a hinged chain: mass, CoM distance from its hinge, spring.
 | `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
 | `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.panels.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `nHingedRigidBody`
 nHingedRigidBodyStateEffector: panels end to end on parallel hinges.
@@ -676,6 +760,18 @@ One panel of a hinged chain: mass, CoM distance from its hinge, spring.
 | `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
 | `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `viz` | `PartViz` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.panels.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]]` — `prescribedMotion`
 prescribedMotionStateEffector: a body moved along a set path on its mount.
@@ -693,6 +789,7 @@ prescribedMotionStateEffector: a body moved along a set path on its mount.
 | `com_P` | array[float] |  |  | r_PcP_P [m] |
 | `rotation` | `RotationProfile` / `Rotation2DOFProfile` / `null` | `None` |  |  |
 | `translation` | `TranslationProfile` / `null` | `None` |  |  |
+| `viz` | `PartViz` / `null` | `None` |  |  |
 
 ### `[spacecraft.bodies.translation]`
 prescribedLinearTranslation: a bang-coast-bang slide along one axis.
@@ -705,6 +802,17 @@ prescribedLinearTranslation: a bang-coast-bang slide along one axis.
 | `max_accel_m_s2` | float |  | ✅ | transAccelMax [m/s^2] |
 | `coast_bang_s` | float | `0.0` |  | coastOptionBangDuration [s] |
 | `smoothing_s` | float | `0.0` |  | smoothingDuration [s] |
+
+### `[spacecraft.bodies.viz]`
+How the renderer draws one moving part: viz on a hinge or body stage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | str |  | ✅ |  |
+| `offset` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `rotation_deg` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
+| `scale` | array[table] | `[1.0, 1.0, 1.0]` |  |  |
+| `color` | array[table] / `null` | `None` |  |  |
 
 ### `[[spacecraft.bodies]].recorder` — used by `spinningBodyOneDOF`, `spinningBodyTwoDOF`, `spinningBodyNDOF`, `linearTranslationOneDOF`, `linearTranslationNDOF`, `dualHingedRigidBody`, `nHingedRigidBody`, `prescribedMotion`
 Recorder settings for a single message stream.

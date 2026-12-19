@@ -37,6 +37,13 @@ hinge_location_B = [0.5, 0.0, 0.0]
 com_distance_m = 1.0
 inertia_kg_m2 = [2.0, 2.0, 2.0]
 
+# A 1.6 m x 0.8 m panel, long along the hinge frame's s1 axis, centred on its center
+# of mass 1 m out from the hinge.
+[spacecraft.hinge.viz]
+model = "CUBE"
+scale = [1.6, 0.8, 0.02]
+color = [30, 50, 140, 255]
+
 [spacecraft.hinge.motor]
 kp_Nm_per_rad = 20.0
 kd_Nm_s_per_rad = 40.0

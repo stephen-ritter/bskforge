@@ -59,6 +59,7 @@ from bskforge.schema.bodies import (
 )
 from bskforge.schema.recorder import RecorderConfig
 from bskforge.schema.spacecraft import SpacecraftSection
+from bskforge.schema.visualization import PartViz
 
 
 def build_bodies(ctx: SimContext, bundle: SpacecraftBundle) -> None:
@@ -137,6 +138,7 @@ def _build_spinning_one(
         body.motorLockInMsg.subscribeTo(_locks(bundle, [axis.locked]))
     stream = f"body_{cfg.name}"
     bundle.body_msgs[stream] = (body.spinningBodyOutMsg, cfg.recorder)
+    draw_part(bundle, tag, body.spinningBodyConfigLogOutMsg, axis.viz)
     if cfg.motor is not None:
         build_motor(
             ctx,
@@ -171,8 +173,11 @@ def _build_spinning_two(
     body.theta2Init = math.radians(second.angle_init_deg)
     body.theta1DotInit = math.radians(first.angle_rate_init_dps)
     body.theta2DotInit = math.radians(second.angle_rate_init_dps)
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
     _spinning_refs_and_locks(bundle, cfg.axes, body)
+    _draw_each(
+        bundle, tag, body.spinningBodyConfigLogOutMsgs, [a.viz for a in cfg.axes]
+    )
     _record_each(
         bundle, cfg.name, body.spinningBodyOutMsgs, len(cfg.axes), cfg.recorder
     )
@@ -195,8 +200,11 @@ def _build_spinning_n(
         stage.setThetaInit(math.radians(axis.angle_init_deg))
         stage.setThetaDotInit(math.radians(axis.angle_rate_init_dps))
         body.addSpinningBody(stage)
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
     _spinning_refs_and_locks(bundle, cfg.axes, body)
+    _draw_each(
+        bundle, tag, body.spinningBodyConfigLogOutMsgs, [a.viz for a in cfg.axes]
+    )
     _record_each(
         bundle, cfg.name, body.spinningBodyOutMsgs, len(cfg.axes), cfg.recorder
     )
@@ -217,7 +225,8 @@ def _build_translating_one(
     body.setC(axis.damping_N_s_per_m)
     body.setRhoInit(axis.offset_init_m)
     body.setRhoDotInit(axis.rate_init_m_s)
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
+    draw_part(bundle, tag, body.translatingBodyConfigLogOutMsg, axis.viz)
     if axis.offset_ref_m is not None:
         body.translatingBodyRefInMsg.subscribeTo(
             _slide_state(bundle, axis.offset_ref_m)
@@ -244,7 +253,10 @@ def _build_translating_n(
         stage.setRhoInit(axis.offset_init_m)
         stage.setRhoDotInit(axis.rate_init_m_s)
         body.addTranslatingBody(stage)
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
+    _draw_each(
+        bundle, tag, body.translatingBodyConfigLogOutMsgs, [a.viz for a in cfg.axes]
+    )
     for index, axis in enumerate(cfg.axes):
         if axis.offset_ref_m is not None:
             body.translatingBodyRefInMsgs[index].subscribeTo(
@@ -276,8 +288,14 @@ def _build_dual_hinged(
     body.r_H1B_B = [[v] for v in cfg.hinge_location_B]
     body.dcm_H1B = _dcm(cfg.sigma_HB)
     body.thetaH2S1 = math.radians(cfg.second_hinge_offset_deg)
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
     _record_each(bundle, cfg.name, body.dualHingedRigidBodyOutMsgs, 2, cfg.recorder)
+    _draw_each(
+        bundle,
+        tag,
+        body.dualHingedRigidBodyConfigLogOutMsgs,
+        [p.viz for p in cfg.panels],
+    )
 
 
 def _build_n_hinged(
@@ -288,7 +306,10 @@ def _build_n_hinged(
     body.dcm_HB = _dcm(cfg.sigma_HB)
     for panel_cfg in cfg.panels:
         body.addHingedPanel(_panel(panel_cfg))
-    _attach(ctx, bundle, cfg, body)
+    tag = _attach(ctx, bundle, cfg, body)
+    _draw_each(
+        bundle, tag, body.nHingedRigidBodyConfigLogOutMsgs, [p.viz for p in cfg.panels]
+    )
     _record_each(
         bundle, cfg.name, body.nHingedRigidBodyOutMsgs, len(cfg.panels), cfg.recorder
     )
@@ -310,6 +331,7 @@ def _build_prescribed(
     body.setOmegaPrime_PM_P([0.0, 0.0, 0.0])
     body.setSigma_PM([0.0, 0.0, 0.0])
     tag = _attach(ctx, bundle, cfg, body)
+    draw_part(bundle, tag, body.prescribedMotionConfigLogOutMsg, cfg.viz)
     stream = f"body_{cfg.name}"
 
     rotation = cfg.rotation
@@ -470,6 +492,22 @@ def _attach(
     return body.ModelTag
 
 
+def draw_part(
+    bundle: SpacecraftBundle, name: str, state_msg: Any, viz: PartViz | None
+) -> None:
+    """Send a stage's pose to the renderer as a child of its spacecraft, if modelled."""
+    if viz is not None:
+        bundle.viz_parts.append((name, state_msg, viz))
+
+
+def _draw_each(
+    bundle: SpacecraftBundle, tag: str, msgs: Any, vizzes: list[PartViz | None]
+) -> None:
+    """Draw stage ``i`` of a chain as ``<tag>_<i>``, counting from 1."""
+    for index, viz in enumerate(vizzes):
+        draw_part(bundle, f"{tag}_{index + 1}", msgs[index], viz)
+
+
 def _profiler(ctx: SimContext, tag: str, profiler: Any) -> None:
     profiler.ModelTag = tag
     ctx.add_dyn(profiler)
@@ -559,5 +597,6 @@ __all__ = [
     "BODY_CLASSES",
     "build_bodies",
     "build_motor",
+    "draw_part",
     "part_classes",
 ]
