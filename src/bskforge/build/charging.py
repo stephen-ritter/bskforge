@@ -80,6 +80,7 @@ def build_charging(ctx: SimContext) -> None:
         effector = extForceTorque.ExtForceTorque()
         effector.ModelTag = f"{name}_electrostatic"
         effector.cmdForceInertialInMsg.subscribeTo(msm.eForceOutMsgs[index])
+        bundle.electrostatic_force = msm.eForceOutMsgs[index]
         effector.cmdTorqueInMsg.subscribeTo(msm.eTorqueOutMsgs[index])
         bundle.sc.addDynamicEffector(effector)
         ctx.add_dyn(effector)

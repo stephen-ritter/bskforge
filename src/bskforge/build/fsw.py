@@ -23,6 +23,8 @@ from Basilisk.fswAlgorithms import (
     dipoleMapping,
     eulerRotation,
     hillPoint,
+    hillStateConverter,
+    hillToAttRef,
     inertial3D,
     inertialUKF,
     locationPointing,
@@ -40,6 +42,7 @@ from Basilisk.fswAlgorithms import (
     rwMotorTorque,
     rwNullSpace,
     simpleDeadband,
+    spacecraftPointing,
     sunlineEKF,
     sunlineEphem,
     sunlineSEKF,
@@ -61,7 +64,7 @@ from Basilisk.fswAlgorithms import (
 from Basilisk.simulation import magnetometer, simpleMassProps, simpleNav
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
-from bskforge.build.context import SimContext, SpacecraftBundle
+from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
 from bskforge.build.registry import apply_params, builder_for
@@ -80,6 +83,7 @@ from bskforge.schema.fsw import (
     DesaturationConfig,
     FswSection,
     HillPointGuidance,
+    HillToAttRefGuidance,
     Inertial3DGuidance,
     InertialUkfEstimator,
     LocationPointingGuidance,
@@ -88,6 +92,7 @@ from bskforge.schema.fsw import (
     PointingDeadbandConfig,
     RasterLeg,
     SolarArrayPointGuidance,
+    SpacecraftPointingGuidance,
     SunlineFilterEstimator,
     SunSafePointGuidance,
     ThrusterTorqueAllocation,
@@ -1076,6 +1081,54 @@ def _guide_constrained_slew(
     return model, model.attRefOutMsg, "ref"
 
 
+def _guide_spacecraft_pointing(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: SpacecraftPointingGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    ref = spacecraftPointing.spacecraftPointing()
+    ref.ModelTag = f"{prefix}_spacecraftPointing"
+    axis = np.asarray(guid.alignment_B, dtype=float)
+    ref.alignmentVector_B = [float(x) for x in axis / np.linalg.norm(axis)]
+    ref.chiefPositionInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.target]))
+    ref.deputyPositionInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    return ref, ref.attReferenceOutMsg, "ref"
+
+
+def _guide_hill_to_att_ref(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: HillToAttRefGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    hill = hillStateConverter.hillStateConverter()
+    hill.ModelTag = f"{prefix}_hillToAttRefState"
+    hill.chiefStateInMsg.subscribeTo(ensure_trans_msg(ctx, ctx.bundles[guid.chief]))
+    hill.depStateInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
+    base = inertial3D.inertial3D()
+    base.ModelTag = f"{prefix}_hillToAttRefBase"
+    base.sigma_R0N = list(guid.sigma_R0N)
+    for module in (hill, base):
+        ctx.add_fsw(module)
+        ctx.register_tag(module.ModelTag, module)
+    ref = hillToAttRef.hillToAttRef()
+    ref.ModelTag = f"{prefix}_hillToAttRef"
+    ref.gainMatrix = hillToAttRef.MultiArray([list(row) for row in guid.gain])
+    ref.relMRPMin = -guid.mrp_limit
+    ref.relMRPMax = guid.mrp_limit
+    ref.hillStateInMsg.subscribeTo(hill.hillStateOutMsg)
+    ref.attRefInMsg.subscribeTo(base.attRefOutMsg)
+    ctx.add_scenario_recorder(
+        f"{bundle.config.name}.hill_state", hill.hillStateOutMsg, task=FSW_TASK
+    )
+    return ref, ref.attRefOutMsg, "ref"
+
+
 _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "inertial3D": _guide_inertial3d,
     "velocityPoint": _guide_velocity_point,
@@ -1088,6 +1141,8 @@ _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "waypointReference": _guide_waypoint_reference,
     "solarArrayPoint": _guide_solar_array_point,
     "constrainedSlew": _guide_constrained_slew,
+    "spacecraftPointing": _guide_spacecraft_pointing,
+    "hillToAttRef": _guide_hill_to_att_ref,
 }
 
 

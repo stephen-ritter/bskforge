@@ -25,6 +25,11 @@ from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import build_dock, joint_named
+from bskforge.build.formation_control import (
+    build_electrostatic_tractor,
+    build_inertial_cart_feedback,
+    build_reconfiguration,
+)
 from bskforge.build.fsw import _build_firing_logic, ensure_trans_msg
 from bskforge.build.registry import apply_params
 from bskforge.build.small_body import (
@@ -237,6 +242,15 @@ def build_translations(ctx: SimContext) -> None:
             continue
         if cfg.type == "smallBodyWaypoint":
             build_small_body_waypoints(ctx, bundle, cfg)
+            continue
+        if cfg.type == "inertialCartFeedback":
+            build_inertial_cart_feedback(ctx, bundle, cfg)
+            continue
+        if cfg.type == "etSphericalControl":
+            build_electrostatic_tractor(ctx, bundle, cfg)
+            continue
+        if cfg.type == "spacecraftReconfig":
+            build_reconfiguration(ctx, bundle, cfg)
             continue
         _build_hold(ctx, bundle, cfg)
 

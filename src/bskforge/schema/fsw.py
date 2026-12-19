@@ -290,6 +290,49 @@ class ConstrainedSlewGuidance(PassthroughModel):
     keep_in: SlewZone | None = None
 
 
+class SpacecraftPointingGuidance(PassthroughModel):
+    """Point a body axis at another vehicle: ``type = "spacecraftPointing"``.
+
+    ``spacecraftPointing`` aligns ``alignment_B`` with the line to ``target``
+    and feeds forward the line's rate.
+
+    Attributes:
+        target: Vehicle to point at.
+        alignment_B: Body axis that points at it.
+    """
+
+    type: Literal["spacecraftPointing"] = "spacecraftPointing"
+    target: str
+    alignment_B: Vec3 = [1.0, 0.0, 0.0]
+
+
+class HillToAttRefGuidance(PassthroughModel):
+    """Attitude from the state relative to a chief: ``type = "hillToAttRef"``.
+
+    ``hillToAttRef`` turns the Hill-frame position and velocity relative to
+    ``chief`` into an attitude offset from ``sigma_R0N`` through ``gain``, so
+    drag or SRP area steers the formation.
+
+    Attributes:
+        chief: Vehicle whose Hill frame the state is in.
+        gain: 3x6 matrix from the Hill state to the MRP offset.
+        sigma_R0N: Inertial attitude the offset is applied to.
+        mrp_limit: Largest magnitude of each offset component.
+    """
+
+    type: Literal["hillToAttRef"] = "hillToAttRef"
+    chief: str
+    gain: list[list[float]]
+    sigma_R0N: Vec3 = [0.0, 0.0, 0.0]
+    mrp_limit: float = Field(0.2, gt=0)
+
+    @model_validator(mode="after")
+    def _three_by_six(self) -> HillToAttRefGuidance:
+        if len(self.gain) != 3 or any(len(row) != 6 for row in self.gain):
+            raise ValueError("hillToAttRef gain is 3 rows of 6")
+        return self
+
+
 GuidanceConfig = Annotated[
     Inertial3DGuidance
     | VelocityPointGuidance
@@ -301,7 +344,9 @@ GuidanceConfig = Annotated[
     | WaypointReferenceGuidance
     | DockAlignGuidance
     | SolarArrayPointGuidance
-    | ConstrainedSlewGuidance,
+    | ConstrainedSlewGuidance
+    | SpacecraftPointingGuidance
+    | HillToAttRefGuidance,
     Field(discriminator="type"),
 ]
 
@@ -739,11 +784,85 @@ class SmallBodyWaypointTranslation(PassthroughModel):
         return self
 
 
+class InertialCartFeedbackTranslation(PassthroughModel):
+    """Track a point fixed to another vehicle: ``type = "inertialCartFeedback"``.
+
+    ``inertialCartFeedback`` applies an ideal inertial force that cancels the
+    central body's point-mass gravity, adds the reference's acceleration and
+    feeds back the position and velocity error. The reference sits at
+    ``offset_N`` from ``target`` and moves with it.
+
+    Attributes:
+        target: Vehicle the reference moves with.
+        offset_N: Reference position relative to the target, inertial [m].
+        k: Position gain [N/m].
+        p: Velocity gain [N*s/m].
+    """
+
+    type: Literal["inertialCartFeedback"] = "inertialCartFeedback"
+    target: str
+    offset_N: Vec3 = [0.0, 0.0, 0.0]
+    k: float = Field(1.0, gt=0)
+    p: float = Field(30.0, gt=0)
+
+
+class ElectrostaticTractorTranslation(PassthroughModel):
+    """Hold station on a charged object: ``type = "etSphericalControl"``.
+
+    ``etSphericalControl`` holds the servicer at ``distance_m`` from ``debris``
+    and at Basilisk's in-plane and out-of-plane angles ``theta_deg`` and
+    ``phi_deg`` about it, with an ideal inertial force that accounts for the
+    electrostatic force on the servicer. Both vehicles need
+    ``[spacecraft.charging]``.
+
+    Attributes:
+        debris: The charged vehicle to hold station on.
+        distance_m: Separation [m].
+        theta_deg: In-plane angle [deg].
+        phi_deg: Out-of-plane angle [deg].
+        k: Position gain.
+        p: Velocity gain.
+    """
+
+    type: Literal["etSphericalControl"] = "etSphericalControl"
+    debris: str
+    distance_m: float = Field(gt=0)
+    theta_deg: float = 0.0
+    phi_deg: float = 0.0
+    k: float = Field(4.0e-7, gt=0)
+    p: float = Field(1.17e-3, gt=0)
+
+
+class SpacecraftReconfigTranslation(PassthroughModel):
+    """Reach a mean-element offset by thruster burns: ``type = "spacecraftReconfig"``.
+
+    ``spacecraftReconfig`` plans up to three burns over one orbit, two at
+    periapsis and apoapsis, that take the vehicle to ``target_difference`` from
+    ``chief``. It turns the vehicle's thrusters along each burn ``slew_s``
+    before it and fires them; burns closer than that merge. Between burns the
+    vehicle follows its own guidance.
+
+    Attributes:
+        chief: Vehicle the elements are relative to.
+        target_difference: Wanted classic element difference; ``a`` divided by
+            the chief's ``a`` and angles in radians.
+        slew_s: Seconds the vehicle gets to turn to a burn.
+    """
+
+    type: Literal["spacecraftReconfig"] = "spacecraftReconfig"
+    chief: str
+    target_difference: list[float] = Field(min_length=6, max_length=6)
+    slew_s: float = Field(600.0, gt=0)
+
+
 TranslationConfig = Annotated[
     HillFrameRelativeTranslation
     | DockTranslation
     | MeanOeFeedbackTranslation
-    | SmallBodyWaypointTranslation,
+    | SmallBodyWaypointTranslation
+    | InertialCartFeedbackTranslation
+    | ElectrostaticTractorTranslation
+    | SpacecraftReconfigTranslation,
     Field(discriminator="type"),
 ]
 
