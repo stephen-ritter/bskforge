@@ -337,6 +337,10 @@ See [`examples/coverage.toml`](examples/coverage.toml).
   `sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF` or `okeefeEKF`, with
   `measurement_noise`, `process_noise`, `sensor_threshold`, `ekf_switch` and
   `initial_sunline_B`. The estimate is recorded on `<vehicle>.nav_state`.
+  These estimators and `cssWlsEst` give the Sun direction and no attitude, so a
+  controller follows them only through `sunSafePoint` guidance; the body rates
+  it reads come from a truth `simpleNav`. Under active slews the filters track
+  more closely with a larger `process_noise` than their defaults.
 - `guidance = { type = "solarArrayPoint" }` (`oneAxisSolarArrayPoint`) points
   `heading_B` along `heading_N` or at `target_body`, and turns about it so
   `array_axis_B` is square to the Sun; `array_normal_B` picks between the two

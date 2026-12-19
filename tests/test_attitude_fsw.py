@@ -317,3 +317,49 @@ def test_solar_array_pointing_aims_the_heading_at_a_target_body():
     assert heading @ nadir > math.cos(math.radians(0.5)), (
         f"body +z should point at Earth's centre {nadir}, got {heading}"
     )
+
+
+def sun_safe(estimator: dict, guidance: str = "sunSafePoint") -> dict:
+    """A vehicle 67 degrees off the Sun with a CSS cluster under a controller."""
+    return scenario(
+        {
+            "estimator": {"cluster": "css", **estimator},
+            "guidance": {"type": guidance},
+            "control": {"type": "mrpPD"},
+        },
+        attitude={"initial": {"sigma_BN": [0.0, 0.0, 0.3]}},
+        sensors=[
+            {
+                "type": "coarseSunSensor",
+                "name": name,
+                "boresight_B": axis,
+                "fov_deg": 90.0,
+            }
+            for name, axis in AXES.items()
+        ],
+        css_constellations=[{"name": "css", "members": list(AXES)}],
+    )
+
+
+@pytest.mark.parametrize(
+    ("estimator", "limit_deg"),
+    [
+        ({"type": "cssWlsEst"}, 0.1),
+        ({"type": "sunlineSuKF", "process_noise": 0.05}, 5.0),
+    ],
+)
+def test_sun_safe_pointing_follows_a_sun_line_estimate(estimator: dict, limit_deg):
+    """The estimator's Sun direction steers +x onto the Sun."""
+    sigma, _, r_bn = final_state(run(sun_safe(estimator)))
+    sun = mrp_to_dcm(sigma) @ (np.array(SUN_N) - r_bn)
+    error = math.degrees(math.acos(sun[0] / np.linalg.norm(sun)))
+    assert error < limit_deg, (
+        f"{estimator['type']}: +x should be within {limit_deg} deg of the Sun, "
+        f"got {error}"
+    )
+
+
+def test_a_sun_line_estimator_refuses_pointing_that_needs_an_attitude():
+    """Only sunSafePoint can follow an estimate that carries no attitude."""
+    with pytest.raises(ConfigError, match="gives the Sun direction, not an attitude"):
+        validate_scenario(sun_safe({"type": "sunlineEKF"}, guidance="inertial3D"))

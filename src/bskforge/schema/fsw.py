@@ -417,6 +417,10 @@ class SunlineFilterEstimator(PassthroughModel):
     initial_sunline_B: Vec3 = [1.0, 0.1, 0.0]
 
 
+#: Estimators that give the Sun direction in the body frame and no attitude.
+SUN_DIRECTION_ESTIMATORS = frozenset({"cssWlsEst", *SUNLINE_FILTERS})
+
+
 EstimatorConfig = Annotated[
     SimpleNavEstimator
     | InertialUkfEstimator
@@ -862,6 +866,24 @@ class FswSection(PassthroughModel):
             raise ValueError(
                 "solarArrayPoint reads the Sun direction from simpleNav; use "
                 f"estimator simpleNav or none, not {self.estimator.type!r}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _sun_direction_feeds_sun_safe_point(self) -> FswSection:
+        """A sun-line estimate steers a controller only through sunSafePoint."""
+        if self.estimator is None or self.control is None:
+            return self
+        if self.estimator.type not in SUN_DIRECTION_ESTIMATORS:
+            return self
+        others = sorted({g.type for g in self.guidances() if g.type != "sunSafePoint"})
+        if others or not self.guidances():
+            raise ValueError(
+                f"estimator {self.estimator.type!r} gives the Sun direction, not "
+                "an attitude; a controller can follow it only through "
+                "sunSafePoint guidance"
+                + (f", not {others}" if others else "")
+                + "; use simpleNav or inertialUKF for other pointing"
             )
         return self
 
