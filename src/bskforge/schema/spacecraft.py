@@ -19,6 +19,7 @@ from bskforge.schema.bodies import BodyConfig
 from bskforge.schema.charging import ChargingConfig
 from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.coverage import GroundMappingConfig, VehicleAccessConfig
+from bskforge.schema.data import DataSection
 from bskforge.schema.effectors import (
     DisturbanceConfig,
     EffectorConfig,
@@ -112,6 +113,7 @@ class SpacecraftSection(ScenarioModel):
         ground_stations: ``[[ground_station]]`` names to compute access for.
         strips: ``[[strip]]`` names to compute access for.
         ground_mapping: Ground points an instrument sees.
+        data: Onboard storage, instruments and transmitters.
         vehicle_access: Line of sight to other vehicles.
         link: RF links to ground stations, one per station.
         power: Electrical system; absent builds no power modules.
@@ -132,6 +134,7 @@ class SpacecraftSection(ScenarioModel):
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
     charging: ChargingConfig | None = None
+    data: DataSection | None = None
     power: PowerSection | None = None
     thermal: ThermalSection | None = None
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)

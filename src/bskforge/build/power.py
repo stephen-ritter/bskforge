@@ -20,6 +20,7 @@ from typing import Any
 
 from Basilisk.simulation import (
     ReactionWheelPower,
+    antennaPower,
     simpleBattery,
     simplePowerMonitor,
     simplePowerSink,
@@ -88,6 +89,18 @@ def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
             ctx.add_dyn(load, priority=_NODE_PRIORITY)
             ctx.register_tag(load.ModelTag, load)
             nodes.append(load)
+
+    if cfg.loads.antennas:
+        for antenna in bundle.antennas:
+            load = antennaPower.AntennaPower()
+            load.ModelTag = f"{antenna.ModelTag}_power"
+            load.basePowerNeed = cfg.loads.antenna_base_w
+            load.antennaSetStateInMsg.subscribeTo(antenna.antennaOutMsg)
+            ctx.add_dyn(load, priority=_NODE_PRIORITY)
+            ctx.register_tag(load.ModelTag, load)
+            nodes.append(load)
+
+    nodes.extend(bundle.power_nodes)
 
     for device in cfg.loads.devices:
         sink = simplePowerSink.SimplePowerSink()

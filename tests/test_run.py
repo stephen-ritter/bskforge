@@ -293,6 +293,10 @@ class TestRun:
                 },
             ),
             (
+                "onboard_data.toml",
+                {"sat.state", "sat.storage", "sat.imager", "sat.hk_log", "sat.xband"},
+            ),
+            (
                 "coverage.toml",
                 {
                     "imager.state",

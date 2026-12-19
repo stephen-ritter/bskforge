@@ -22,6 +22,7 @@ from bskforge.build.coverage import (
     build_strips,
     build_vehicle_access,
 )
+from bskforge.build.data import build_data
 from bskforge.build.disturbances import build_disturbances
 from bskforge.build.downlink import build_downlinks
 from bskforge.build.effectors import EFFECTOR_BUILDERS
@@ -113,6 +114,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_ground_stations(ctx)
     build_ground_mapping(ctx)
     build_vehicle_access(ctx)
+    build_data(ctx)
     build_station_links(ctx)
     build_downlinks(ctx)
     power.build_power(ctx)
