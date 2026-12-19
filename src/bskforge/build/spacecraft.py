@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 from Basilisk.architecture import messaging
-from Basilisk.simulation import extForceTorque, spacecraft
+from Basilisk.simulation import extForceTorque, spacecraft, svIntegrators
 from Basilisk.utilities import macros, orbitalMotion, simHelpers
 
 from bskforge.build.context import SimContext, SpacecraftBundle
@@ -39,6 +39,7 @@ def build_vehicle(ctx: SimContext, sc_cfg: SpacecraftSection) -> SpacecraftBundl
     _set_attitude_state(sc, sc_cfg)
 
     ctx.grav_factory.addBodiesTo(sc)
+    integrator = _integrator(sc, ctx.config.simulation.integrator)
     ctx.add_dyn(sc)
     ctx.register_tag(sc_cfg.name, sc)
 
@@ -58,8 +59,28 @@ def build_vehicle(ctx: SimContext, sc_cfg: SpacecraftSection) -> SpacecraftBundl
     bundle = SpacecraftBundle(
         config=sc_cfg, sc=sc, ext_ft=ext_ft, veh_config_msg=veh_config_msg
     )
+    if integrator is not None:
+        bundle.held.append(integrator)
     ctx.bundles[sc_cfg.name] = bundle
     return bundle
+
+
+_INTEGRATORS = {
+    "euler": "svIntegratorEuler",
+    "rk2": "svIntegratorRK2",
+    "rk4": "svIntegratorRK4",
+    "rkf45": "svIntegratorRKF45",
+    "rkf78": "svIntegratorRKF78",
+}
+
+
+def _integrator(sc: Any, name: str | None) -> Any:
+    """Set the ``[simulation].integrator`` on ``sc``; return it to keep alive."""
+    if name is None:
+        return None
+    integrator = getattr(svIntegrators, _INTEGRATORS[name])(sc)
+    sc.setIntegrator(integrator)
+    return integrator
 
 
 def _set_orbit_state(sc: Any, sc_cfg: SpacecraftSection, central_mu: float) -> None:

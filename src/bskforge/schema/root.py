@@ -127,7 +127,38 @@ class ScenarioConfig(ScenarioModel):
         self._check_cameras(names)
         self._check_charging()
         self._check_coverage(names)
+        self._check_integrators()
         return self
+
+    def _check_integrators(self) -> None:
+        """Each vehicle gets one integrator: joined, noisy or the chosen one."""
+        joined = {j.parent for j in self.constraints} | {
+            j.child for j in self.constraints
+        }
+        noisy = [
+            sc.name
+            for sc in self.spacecraft
+            if any(
+                getattr(d, "density_noise", None) is not None for d in sc.disturbances
+            )
+        ]
+        both = sorted(joined & set(noisy))
+        if both:
+            raise ValueError(
+                f"spacecraft {both}: [[constraints]] integrate joined vehicles with "
+                "RKF45, and density_noise needs a stochastic integrator"
+            )
+        chosen = self.simulation.integrator
+        if chosen is not None and (joined or noisy):
+            reason = (
+                "[[constraints]] integrate joined vehicles with RKF45"
+                if joined
+                else f"density_noise gives {noisy} a stochastic integrator"
+            )
+            raise ValueError(
+                f"[simulation].integrator = {chosen!r} cannot apply: {reason}; "
+                "leave it unset"
+            )
 
     def _check_coverage(self, names: list[str]) -> None:
         """Strips and vehicle-access targets name things that exist."""

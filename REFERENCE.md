@@ -38,6 +38,8 @@ Top-level keys:
 | `name` | str | `'bskforge_scenario'` |  |  |
 | `duration` | float | `600.0` |  | Simulated duration [s] |
 | `dt` | `DtConfig` |  |  |  |
+| `integrator` | `euler` / `rk2` / `rk4` / `rkf45` / `rkf78` / `null` | `None` |  |  |
+| `seed` | int / `null` | `None` |  |  |
 
 ### `[simulation.dt]`
 Task rates for the simulation processes.
@@ -978,6 +980,7 @@ Atmospheric drag: type = "drag".
 | `area` | float | `20.0` |  | Projected area [m^2] |
 | `drag_coeff` | float | `2.2` |  | Drag coeff [-] |
 | `facets` | array[table] |  |  |  |
+| `density_noise` | `DensityNoise` / `null` | `None` |  |  |
 
 ### `[[spacecraft.disturbances.facets]]`
 One flat plate of a faceted drag geometry.
@@ -988,6 +991,16 @@ One flat plate of a faceted drag geometry.
 | `drag_coeff` | float | `2.2` |  | Facet drag coeff [-] |
 | `normal_B` | array[float] |  | ✅ |  |
 | `location_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.disturbances.density_noise]`
+A random correction to the drag density, in stationary form.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | `meanReverting` / `igbm` | `'meanReverting'` |  |  |
+| `std` | float |  | ✅ | Stationary standard deviation [-] |
+| `time_constant` | float |  | ✅ | Correlation time [s] |
+| `mean` | float / `null` | `None` |  | igbm factor mean [-] |
 
 ### `[[spacecraft.disturbances]]` — `solarRadiationPressure`
 Solar radiation pressure: type = "solarRadiationPressure".
