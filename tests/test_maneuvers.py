@@ -78,13 +78,9 @@ def run(doc: dict) -> dict[str, Any]:
 
 
 def state_at(frames: dict, vehicle_name: str, seconds: float) -> tuple:
-    """r_BN_N and v_BN_N at ``seconds``.
-
-    A state sample stamped ``t`` holds the state at ``t - dt``: the recorder runs
-    ahead of the spacecraft in each dynamics step.
-    """
+    """r_BN_N and v_BN_N at ``seconds``."""
     states = frames[f"{vehicle_name}.state"]
-    row = states.iloc[int(np.argmin(np.abs(states["time"] - (seconds + DT))))]
+    row = states.iloc[int(np.argmin(np.abs(states["time"] - seconds)))]
     r = np.array([row[f"r_BN_N[{i}]"] for i in range(3)])
     v = np.array([row[f"v_BN_N[{i}]"] for i in range(3)])
     return r, v

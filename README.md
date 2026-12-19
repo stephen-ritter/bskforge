@@ -547,10 +547,12 @@ dispersion campaigns (`bskforge mc`), and modules named by class.
 Every documented block fails loudly (never silently) when it references
 spacecraft, links or modules that do not exist.
 
-Known Basilisk behavior: recorder samples taken at `t = 0` capture messages
-before their writer modules first execute (Basilisk logs them as
-"not properly initialized" warnings once per stream); all later samples are
-full-rate data.
+Recorder timing: dynamics recorders run last in each dynamics step, so a
+sample stamped `t` holds the state at `t`. The dynamics task runs before the
+flight software in each step, so a flight-software message recorded at the
+dynamics rate holds the latest output written before `t`; at `t = 0` nothing
+has written it yet, and Basilisk logs a "not properly initialized" warning once
+for that stream.
 
 ## Development
 

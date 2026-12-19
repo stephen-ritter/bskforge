@@ -26,6 +26,8 @@ DYN_PROCESS = "dynamicsProcess"
 DYN_TASK = "dynamicsTask"
 FSW_PROCESS = "fswProcess"
 FSW_TASK = "fswTask"
+#: Dynamics recorders run last in each step, so a sample holds that step's state.
+RECORDER_PRIORITY = -1000
 
 
 @dataclass
@@ -293,7 +295,7 @@ class SimContext:
             )
         recorder = msg.recorder(int(sample_time))
         if task == DYN_TASK:
-            self.add_dyn(recorder, priority=100)
+            self.add_dyn(recorder, priority=RECORDER_PRIORITY)
         else:
             self.add_to_task(task, recorder)
         return recorder
