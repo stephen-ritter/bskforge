@@ -27,13 +27,14 @@ from Basilisk.fswAlgorithms import (
     lambertPlanner,
     lambertSecondDV,
     lambertSolver,
+    lambertSurfaceRelativeVelocity,
     lambertValidator,
 )
 from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros
 
 from bskforge.build.context import FSW_PROCESS, FSW_TASK, SimContext, SpacecraftBundle
-from bskforge.build.fsw import ensure_trans_msg
+from bskforge.build.fsw import ensure_trans_msg, ephem_for
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.maneuvers import ImpulseManeuver, LambertManeuver
@@ -290,14 +291,26 @@ def _build_lambert(
     burns = [
         _Burn(cfg.name, round(cfg.at * NANO), cfg.name, cfg, validator.dvBurnCmdOutMsg)
     ]
-    if cfg.arrival_velocity_N is None:
+    if cfg.arrival_velocity_N is not None:
+        desired = messaging.DesiredVelocityMsgPayload()
+        desired.vDesired_N = [float(v) for v in cfg.arrival_velocity_N]
+        desired.maneuverTime = cfg.arrive
+        desired_msg = messaging.DesiredVelocityMsg().write(desired)
+        bundle.held.append(desired_msg)
+    elif cfg.arrival_velocity_S is not None:
+        surface = lambertSurfaceRelativeVelocity.LambertSurfaceRelativeVelocity()
+        surface.ModelTag = f"{prefix}_lambertSurfaceRelativeVelocity"
+        surface.setVRelativeDesired_S([float(v) for v in cfg.arrival_velocity_S])
+        surface.setTime(cfg.arrive)
+        surface.lambertProblemInMsg.subscribeTo(planner.lambertProblemOutMsg)
+        surface.ephemerisInMsg.subscribeTo(
+            ephem_for(ctx, ctx.config.world.central_body, f"maneuver {prefix!r}")
+        )
+        ctx.add_to_task(task, surface, priority=6)
+        ctx.register_tag(surface.ModelTag, surface)
+        desired_msg = surface.desiredVelocityOutMsg
+    else:
         return burns
-
-    desired = messaging.DesiredVelocityMsgPayload()
-    desired.vDesired_N = [float(v) for v in cfg.arrival_velocity_N]
-    desired.maneuverTime = cfg.arrive
-    desired_msg = messaging.DesiredVelocityMsg().write(desired)
-    bundle.held.append(desired_msg)
     second = lambertSecondDV.LambertSecondDV()
     second.ModelTag = f"{prefix}_lambertSecondDV"
     second.lambertSolutionInMsg.subscribeTo(solver.lambertSolutionOutMsg)

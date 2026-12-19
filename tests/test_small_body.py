@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from Basilisk.utilities import macros
 
+from bskforge.build.fsw import ephem_for
 from bskforge.build.small_body import hill_dcm
 from bskforge.errors import BuildError, ConfigError
 from bskforge.loader import validate_scenario
@@ -233,3 +234,60 @@ def test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin() -> None:
         f"the EKF's body ephemeris reads {position}: Basilisk fills it; subscribe "
         "the waypoint law to nav.asteroidEphemerisOutMsg"
     )
+
+
+def test_a_lambert_arrival_matches_the_turning_surface():
+    """``arrival_velocity_S = 0`` leaves the probe moving with the surface."""
+    from Basilisk.utilities import RigidBodyKinematics as rbk
+
+    target = [17320.5, 10000.0, 0.0]
+    doc = document()
+    doc["simulation"]["duration"] = 1210.0
+    doc["spacecraft"][0]["maneuvers"] = [
+        {
+            "type": "lambert",
+            "name": "descend",
+            "at": 100.0,
+            "arrive": 1200.0,
+            "target_N": target,
+            "max_miss_m": 100.0,
+            "min_radius_m": 10000.0,
+            "arrival_velocity_S": [0.0, 0.0, 0.0],
+        }
+    ]
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    ephemeris = ephem_for(ctx, "eros", "test").recorder()
+    state = ctx.bundles["probe"].sc.scStateOutMsg.recorder()
+    for recorder in (ephemeris, state):
+        ctx.sim.AddModelToTask(ctx.sim.TaskList[0].Name, recorder)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(macros.sec2nano(1205.0))
+    ctx.sim.ExecuteSimulation()
+    position = state.r_BN_N[-1]
+    miss = np.linalg.norm(position - target)
+    assert miss < 100.0, f"probe should reach the target, missed by {miss:.1f} m"
+    dcm_an = rbk.MRP2C(ephemeris.sigma_BN[-1])
+    spin_N = dcm_an.T @ ephemeris.omega_BN_B[-1]
+    surface = np.cross(spin_N, position)
+    slip = np.linalg.norm(state.v_BN_N[-1] - surface)
+    assert slip < 0.05, (
+        f"probe should move with the surface at {surface}, moves at "
+        f"{state.v_BN_N[-1]} ({slip:.3f} m/s apart)"
+    )
+
+
+def test_a_lambert_takes_one_arrival_velocity():
+    doc = document()
+    doc["spacecraft"][0]["maneuvers"] = [
+        {
+            "type": "lambert",
+            "name": "descend",
+            "at": 100.0,
+            "arrive": 1200.0,
+            "target_N": [17320.5, 10000.0, 0.0],
+            "arrival_velocity_N": [0.0, 0.0, 0.0],
+            "arrival_velocity_S": [0.0, 0.0, 0.0],
+        }
+    ]
+    with pytest.raises(ConfigError, match="arrival_velocity_N or arrival_velocity_S"):
+        validate_scenario(doc)

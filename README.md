@@ -401,7 +401,10 @@ an impulse at its time and recorded as `<vehicle>.<name>.burn`:
   the one flown; `<vehicle>.<name>.validation` records the checks. The plan uses
   the central body's point-mass gravity, with that body at the inertial origin.
   `arrival_velocity_N` adds a second burn at `arrive` from `lambertSecondDV`,
-  recorded as `<vehicle>.<name>_arrival.burn`.
+  recorded as `<vehicle>.<name>_arrival.burn`. `arrival_velocity_S` sets that
+  burn's velocity relative to the central body's turning surface, east, north
+  and up at `target_N` (`lambertSurfaceRelativeVelocity`); the central body
+  needs an ephemeris.
 - `type = "impulse"` applies `dv` at `at`, in the `inertial` frame, the `hill`
   frame (radial, along-track, orbit normal) or the `body` frame.
 - `execution = "thrusters"` flies a maneuver's burns on the vehicle's thruster

@@ -1483,6 +1483,7 @@ A transfer to a point by a set time: type = "lambert".
 | `dv_sigma` | float | `0.01` |  |  |
 | `dv_tolerance` | float | `1.0` |  |  |
 | `arrival_velocity_N` | array[float] / `null` | `None` |  |  |
+| `arrival_velocity_S` | array[float] / `null` | `None` |  |  |
 
 ### `[[spacecraft.maneuvers]]` — `impulse`
 A set velocity change at a set time: type = "impulse".
