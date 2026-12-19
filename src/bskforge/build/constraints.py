@@ -41,6 +41,8 @@ def _column(value: Any) -> np.ndarray:
 
 def _place_child(ctx: SimContext, joint: ConstraintConfig) -> None:
     """Set the child's initial state so the joint starts closed."""
+    if not joint.docked:
+        return
     parent = ctx.bundles[joint.parent].sc.hub
     child = ctx.bundles[joint.child].sc.hub
     dcm_b1n = rbk.MRP2C(_column(parent.sigma_BNInit))
@@ -76,54 +78,150 @@ def _build_joint(ctx: SimContext, joint: ConstraintConfig) -> None:
     ctx.bundles[joint.child].sc.addDynamicEffector(effector)
     ctx.add_dyn(effector)
     ctx.register_tag(joint.name, effector)
-    release = JointRelease(effector, joint.release_at_s)
-    release.ModelTag = f"{joint.name}_release"
-    ctx.add_dyn(release, priority=100)
-    ctx.register_tag(release.ModelTag, release)
-    ctx.bundles[joint.parent].held.extend([effector, release])
+    switch = JointSwitch(
+        effector,
+        joint,
+        ctx.bundles[joint.parent].sc.scStateOutMsg,
+        ctx.bundles[joint.child].sc.scStateOutMsg,
+    )
+    switch.ModelTag = f"{joint.name}_switch"
+    ctx.add_dyn(switch, priority=100)
+    ctx.register_tag(switch.ModelTag, switch)
+    ctx.add_scenario_recorder(f"{joint.name}.status", switch.statusOutMsg)
+    ctx.bundles[joint.parent].held.extend([effector, switch])
 
 
-#: Gain a released joint holds; Basilisk refuses zero gains.
-RELEASED_GAIN = 1e-12
+#: Gain an open joint holds; Basilisk refuses zero gains.
+OPEN_GAIN = 1e-12
 
 
-class JointRelease(sysModel.SysModel):
-    """Let a joint go at a set time or on a ``deviceStatus = 0`` command.
+class JointSwitch(sysModel.SysModel):
+    """Open and close a joint: release at a time or on command, close on capture.
 
     Basilisk 2.12.2 applies a joint's loads whatever ``effectorStatusInMsg``
-    says, so release drops the joint's gains to ``RELEASED_GAIN`` instead.
+    says, so an open joint holds its gains at ``OPEN_GAIN`` instead.
+
+    Attributes:
+        statusInMsg: ``0`` releases the joint and disarms capture; ``1`` arms
+            capture. Each acts when the value changes.
+        statusOutMsg: ``1`` while the joint holds, ``0`` while it is open.
+        docked: Whether the joint holds.
+        armed: Whether an open joint closes on capture.
+        measures: Port distance [m], attitude error [deg], port speed [m/s] and
+            relative rate [deg/s] at the last step.
+        events: ``(time [s], "capture" | "release")`` in order.
     """
 
-    def __init__(self, effector: Any, release_at_s: float | None) -> None:
-        """Watch ``effector``; release it at ``release_at_s`` when given."""
+    def __init__(
+        self, effector: Any, joint: ConstraintConfig, parent_msg: Any, child_msg: Any
+    ) -> None:
+        """Watch ``effector`` and the two vehicles' states."""
         super().__init__()
         self.effector = effector
-        self.release_at_ns = None if release_at_s is None else int(release_at_s * 1e9)
+        self.joint = joint
+        self.parent_msg = parent_msg
+        self.child_msg = child_msg
+        self.release_at_ns = (
+            None if joint.release_at_s is None else int(joint.release_at_s * 1e9)
+        )
         self.statusInMsg = messaging.DeviceStatusMsgReader()
-        self.released = False
+        self.statusOutMsg = messaging.DeviceStatusMsg()
+        self.docked = joint.docked
+        self.armed = joint.capture is not None
+        self.measures: dict[str, float] = {}
+        self.events: list[tuple[float, str]] = []
+        self._applied: bool | None = None
+        self._last_status: int | None = None
+        self._p1 = np.asarray(joint.parent_point_B, dtype=float) + np.asarray(
+            joint.offset_B, dtype=float
+        )
+        self._p2 = np.asarray(joint.child_point_B, dtype=float)
+        self._dcm_b2b1 = rbk.MRP2C(np.asarray(joint.sigma_child_parent, dtype=float))
 
     def Reset(self, CurrentSimNanos: int) -> None:
-        """A reset leaves a released joint released."""
+        """Publish the starting state; the gains follow on the first step."""
+        self._write(CurrentSimNanos)
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
-        """Release the joint once its time comes or a command says so."""
-        if self.released:
-            return
+        """Apply commands and the release time, then check capture."""
+        time_s = CurrentSimNanos * 1e-9
+        self._read_command(time_s)
         due = self.release_at_ns is not None and CurrentSimNanos >= self.release_at_ns
-        commanded = (
-            self.statusInMsg.isLinked()
-            and self.statusInMsg.isWritten()
-            and self.statusInMsg().deviceStatus == 0
+        if due:
+            self.release_at_ns = None
+            self._release(time_s)
+        if CurrentSimNanos > 0:
+            self.measures = self._measure()
+            if not self.docked and self.armed and self._captured():
+                self.docked = True
+                self.events.append((time_s, "capture"))
+        self._set_gains()
+        self._write(CurrentSimNanos)
+
+    def _read_command(self, time_s: float) -> None:
+        if not (self.statusInMsg.isLinked() and self.statusInMsg.isWritten()):
+            return
+        status = int(self.statusInMsg().deviceStatus)
+        if status == self._last_status:
+            return
+        self._last_status = status
+        if status == 0:
+            self._release(time_s)
+        elif self.joint.capture is not None:
+            self.armed = True
+
+    def _release(self, time_s: float) -> None:
+        self.armed = False
+        if self.docked:
+            self.docked = False
+            self.events.append((time_s, "release"))
+
+    def _measure(self) -> dict[str, float]:
+        """Port distance, attitude error, port speed and rate against the hold."""
+        parent = self.parent_msg.read()
+        child = self.child_msg.read()
+        dcm_b1n = rbk.MRP2C(np.asarray(parent.sigma_BN, dtype=float))
+        dcm_b2n = rbk.MRP2C(np.asarray(child.sigma_BN, dtype=float))
+        w1_n = dcm_b1n.T @ np.asarray(parent.omega_BN_B, dtype=float)
+        w2_n = dcm_b2n.T @ np.asarray(child.omega_BN_B, dtype=float)
+        arm1 = dcm_b1n.T @ self._p1
+        arm2 = dcm_b2n.T @ self._p2
+        gap = (np.asarray(child.r_BN_N) + arm2) - (np.asarray(parent.r_BN_N) + arm1)
+        speed = (np.asarray(child.v_BN_N) + np.cross(w2_n, arm2)) - (
+            np.asarray(parent.v_BN_N) + np.cross(w1_n, arm1)
         )
-        if due or commanded:
-            for set_gain in (
-                self.effector.setK_d,
-                self.effector.setC_d,
-                self.effector.setK_a,
-                self.effector.setC_a,
-            ):
-                set_gain(RELEASED_GAIN)
-            self.released = True
+        error = dcm_b2n @ (self._dcm_b2b1 @ dcm_b1n).T
+        cos_angle = np.clip((np.trace(error) - 1.0) / 2.0, -1.0, 1.0)
+        return {
+            "distance_m": float(np.linalg.norm(gap)),
+            "angle_deg": float(np.degrees(np.arccos(cos_angle))),
+            "speed_mps": float(np.linalg.norm(speed)),
+            "rate_degps": float(np.degrees(np.linalg.norm(w2_n - w1_n))),
+        }
+
+    def _captured(self) -> bool:
+        capture = self.joint.capture
+        assert capture is not None  # armed only with a capture section
+        limits = capture.model_dump()
+        return all(self.measures[key] <= limits[key] for key in limits)
+
+    def _set_gains(self) -> None:
+        if self._applied is self.docked:
+            return
+        if self.docked:
+            stiffness, damping = self.joint.alpha**2, 2.0 * self.joint.beta
+        else:
+            stiffness = damping = OPEN_GAIN
+        self.effector.setK_d(stiffness)
+        self.effector.setC_d(damping)
+        self.effector.setK_a(stiffness)
+        self.effector.setC_a(damping)
+        self._applied = self.docked
+
+    def _write(self, CurrentSimNanos: int) -> None:
+        payload = messaging.DeviceStatusMsgPayload()
+        payload.deviceStatus = int(self.docked)
+        self.statusOutMsg.write(payload, CurrentSimNanos, self.moduleID)
 
 
 def _groups(joints: list[ConstraintConfig], order: list[str]) -> list[list[str]]:

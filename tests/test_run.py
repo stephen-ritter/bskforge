@@ -293,6 +293,16 @@ class TestRun:
                 },
             ),
             (
+                "docking.toml",
+                {
+                    "station.state",
+                    "chaser.state",
+                    "chaser.dock_force",
+                    "dock.status",
+                    "pair.rel_chaser",
+                },
+            ),
+            (
                 "mutual_pointing.toml",
                 {
                     "chief.state",

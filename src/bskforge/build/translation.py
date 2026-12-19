@@ -23,6 +23,7 @@ from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import hillFrameRelativeControl
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
+from bskforge.build.docking import build_dock, joint_named
 from bskforge.build.fsw import _build_firing_logic, ensure_trans_msg
 from bskforge.errors import BuildError
 from bskforge.schema.fsw import ThrusterTorqueAllocation
@@ -217,6 +218,11 @@ def build_translations(ctx: SimContext) -> None:
         fsw = bundle.config.fsw
         cfg = fsw.translation if fsw is not None else None
         if cfg is None:
+            continue
+        if cfg.type == "dock":
+            joint = joint_named(ctx, cfg.constraint)
+            converter = _hill_converter(ctx, bundle.config.name, joint.parent)
+            build_dock(ctx, bundle, cfg, converter.hillStateOutMsg)
             continue
         _build_hold(ctx, bundle, cfg)
 
