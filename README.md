@@ -529,6 +529,38 @@ against it by `spacecraftChargingEquilibrium`, which takes exactly two charged
 vehicles; `yields` sets the surfaces' secondary-emission and backscatter curves.
 See [`examples/charged_pair.toml`](examples/charged_pair.toml).
 
+`potential = "dynamic"` integrates the potentials of exactly two charged
+vehicles from their currents (`spacecraftChargingDynamics`), starting from
+`voltage`, with `capacitance_F` each. The plasma is `[plasma.thermal]`: electron
+and ion temperatures and densities, the ion bulk speed and the photoelectron
+temperature and flux. A vehicle's exposed areas are `surface_area` and
+`sunlit_area`, or come from `facets` (`facetedSpacecraftModel`,
+`facetedSpacecraftProjectedArea`), each an `area`, `normal_B` and `location_B`;
+a facet with `body` and `axis_B` turns with that `spinningBodyOneDOF` body about
+`hinge_B`. Faceted areas stream as `<vehicle>.surface_area` and `sunlit_area`.
+A `beam` (`energy_eV`, `current_A`, `alpha`) fires electrons from one vehicle
+onto the other. The currents stream as `<vehicle>.photoelectric_current`,
+`plasma_electron_current`, `plasma_ion_current` and `beam_current`.
+
+## Ephemerides
+
+- `[spacecraft] headings = ["sun", ...]` streams each body's direction in the
+  body frame as `<vehicle>.heading_<body>` (`planetHeading`).
+- `[[world.ephemeris_errors]]` puts `planetNav` errors on the ephemeris of one
+  `body` that the flight software reads (guidance targets, the central body):
+  random walks of `position_sigma_m` and `velocity_sigma_mps` steps within
+  `position_bound_m` and `velocity_bound_mps`. The ephemeris the flight
+  software sees streams as `<body>.ephemeris_estimate`.
+- `[spacecraft.fsw.ephemeris_nav]` gives the flight software its position from
+  an uploaded ephemeris instead of a navigation sensor. bskforge predicts the
+  orbit about the central body on two-body motion and fits it over `span_s`
+  (the run's duration when unset) in `records` pieces of `coefficients` each:
+  `model = "chebyshev"` (`chebyPosEphem`) fits the position, `"elements"`
+  (`oeStateEphem`) the orbit elements. `ephemNavConverter` turns the fit into
+  the translation estimate every guidance and translation law reads, streamed
+  as `<vehicle>.ephemeris_nav`. The fit parts from the truth as perturbations
+  act, and holds its end values past `span_s`.
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -683,7 +715,11 @@ estimated centre of mass (`thrusterPlatformReference`,
 `thrusterPlatformState`, `thrustCMEstimation`), wheel motors on voltage with
 encoders (`rwMotorVoltage`, `motorVoltageInterface`, `encoder`), joint motor
 sensors and stepper motors (`hingedRigidBodyMotorSensor`, `stepperMotor`),
-measured potentials (`simpleVoltEstimator`), control moment gyros with steering, joints between
+measured potentials (`simpleVoltEstimator`), integrated potentials on faceted
+surfaces with electron beams (`spacecraftChargingDynamics`,
+`facetedSpacecraftModel`, `facetedSpacecraftProjectedArea`), body headings
+(`planetHeading`), ephemeris errors (`planetNav`), uploaded ephemerides
+(`chebyPosEphem`, `oeStateEphem`, `ephemNavConverter`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,

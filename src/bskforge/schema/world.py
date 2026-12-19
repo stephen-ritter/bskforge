@@ -161,6 +161,28 @@ class SpiceConfig(ScenarioModel):
     zero_base: str | None = Field(None, description="Origin body name")
 
 
+class EphemerisErrors(ScenarioModel):
+    """Errors on the flight software's ephemeris of one body (``planetNav``).
+
+    Each error is a random walk with one-sigma step ``*_sigma`` held within
+    ``*_bound``. The flight software's ephemeris streams as
+    ``<body>.ephemeris_estimate``.
+
+    Attributes:
+        body: The body, as the scenario names it.
+        position_sigma_m: Position step [m].
+        velocity_sigma_mps: Velocity step [m/s].
+        position_bound_m: Largest position error [m].
+        velocity_bound_mps: Largest velocity error [m/s].
+    """
+
+    body: str
+    position_sigma_m: float = Field(ge=0)
+    velocity_sigma_mps: float = Field(0.0, ge=0)
+    position_bound_m: float = Field(gt=0)
+    velocity_bound_mps: float = Field(1e-3, gt=0)
+
+
 class WorldSection(ScenarioModel):
     """``[world]``: gravitational environment shared by all vehicles.
 
@@ -169,6 +191,7 @@ class WorldSection(ScenarioModel):
         epoch: SPICE time string, e.g. ``"2026-01-01 00:00:00.0 TDB"``;
             required with SPICE and also sets the WMM epoch.
         sun: Fixed sun position; ignored when SPICE provides the sun.
+        ephemeris_errors: Errors on the ephemerides the flight software reads.
     """
 
     central_body: str = "earth"
@@ -176,3 +199,4 @@ class WorldSection(ScenarioModel):
     epoch: str | None = None
     spice: SpiceConfig = Field(default_factory=SpiceConfig)
     sun: SunConfig = Field(default_factory=SunConfig)
+    ephemeris_errors: list[EphemerisErrors] = Field(default_factory=list)

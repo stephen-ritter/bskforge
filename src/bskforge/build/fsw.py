@@ -66,12 +66,13 @@ from Basilisk.fswAlgorithms import (
     vscmgVelocitySteering,
     waypointReference,
 )
-from Basilisk.simulation import magnetometer, simpleMassProps, simpleNav
+from Basilisk.simulation import magnetometer, planetNav, simpleMassProps, simpleNav
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
+from bskforge.build.ephemeris_nav import build_ephemeris_nav
 from bskforge.build.registry import apply_params, builder_for
 from bskforge.build.slew import build_constrained_slew
 from bskforge.errors import BuildError
@@ -108,6 +109,7 @@ from bskforge.schema.fsw import (
     VelocityPointGuidance,
     WaypointReferenceGuidance,
 )
+from bskforge.schema.world import EphemerisErrors
 
 
 def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
@@ -582,6 +584,10 @@ def ensure_trans_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     cached = bundle.fsw.get("trans_msg")
     if cached is not None:
         return cached
+    fsw = bundle.config.fsw
+    if fsw is not None and fsw.ephemeris_nav is not None:
+        bundle.fsw["trans_msg"] = build_ephemeris_nav(ctx, bundle, fsw.ephemeris_nav)
+        return bundle.fsw["trans_msg"]
     estimator = bundle.fsw.get("estimator")
     if estimator is not None and hasattr(estimator, "transOutMsg"):
         bundle.fsw["trans_msg"] = estimator.transOutMsg
@@ -646,13 +652,38 @@ def _ephem_from(ctx: SimContext, source: Any, key: str) -> Any:
         ctx.register_tag(bridge.ModelTag, bridge)
     else:
         out.subscribeTo(source)  # ty: ignore
+    body = ctx.config.world.central_body.lower() if key == "central" else key
+    errors = next(
+        (e for e in ctx.config.world.ephemeris_errors if e.body.lower() == body), None
+    )
+    if errors is not None:
+        noisy = cache.get(f"{body} with errors")
+        if noisy is None:
+            noisy = cache[f"{body} with errors"] = _with_errors(ctx, out, errors, body)
+        out = noisy
     cache[key] = out
     return out
 
 
+def _with_errors(ctx: SimContext, truth: Any, errors: EphemerisErrors, key: str) -> Any:
+    """``truth`` through ``planetNav``, streamed as ``<body>.ephemeris_estimate``."""
+    nav = planetNav.PlanetNav()
+    nav.ModelTag = f"ephem_{key}_errors"
+    sigmas = [errors.position_sigma_m] * 3 + [errors.velocity_sigma_mps] * 3
+    bounds = [errors.position_bound_m] * 3 + [errors.velocity_bound_mps] * 3
+    nav.PMatrix = np.diag(sigmas + [0.0] * 6).tolist()
+    # A zero bound fixes the attitude and rate errors at zero.
+    nav.walkBounds = bounds + [0.0] * 6
+    nav.ephemerisInMsg.subscribeTo(truth)
+    ctx.add_dyn(nav)
+    ctx.register_tag(nav.ModelTag, nav)
+    ctx.add_scenario_recorder(f"{key}.ephemeris_estimate", nav.ephemerisOutMsg)
+    return nav.ephemerisOutMsg
+
+
 def ephem_for(ctx: SimContext, name: str, purpose: str) -> Any:
     """Return an ``EphemerisMsg`` for body ``name`` (bridging SPICE output)."""
-    return _ephem_from(ctx, _body_ephem(ctx, name, purpose), name.lower())
+    return _ephem_from(ctx, body_state_msg(ctx, name, purpose), name.lower())
 
 
 def _central_ephem(ctx: SimContext) -> Any | None:
@@ -665,7 +696,7 @@ def _central_ephem(ctx: SimContext) -> Any | None:
     return None
 
 
-def _body_ephem(ctx: SimContext, name: str, purpose: str) -> Any:
+def body_state_msg(ctx: SimContext, name: str, purpose: str) -> Any:
     """Return the ephemeris message for ``name`` (sun fallback: ``[world.sun]``)."""
     lowered = name.lower()
     msg = ctx.planet_state_msgs.get(lowered)

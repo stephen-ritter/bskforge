@@ -30,6 +30,7 @@ from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
 from bskforge.build.ground import build_ground_stations
+from bskforge.build.headings import build_headings
 from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
 from bskforge.build.platform import build_thruster_platform
@@ -93,7 +94,6 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     environment.build_environment(ctx)
 
-    build_charging(ctx)
     build_strips(ctx)
 
     for bundle in ctx.bundles.values():
@@ -111,7 +111,10 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
         build_css_constellations(ctx, bundle)
         build_fsw(ctx, bundle)
         build_thruster_platform(ctx, bundle)
+        build_headings(ctx, bundle)
 
+    # After the bodies, which turn charged facets.
+    build_charging(ctx)
     build_formations(ctx)
     build_translations(ctx)
     build_maneuvers(ctx)

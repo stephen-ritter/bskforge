@@ -1162,6 +1162,39 @@ class PlatformMotors(ScenarioModel):
     switch_s: float = Field(0.0, ge=0)
 
 
+class EphemerisNavConfig(ScenarioModel):
+    """The position from an uploaded ephemeris: ``[spacecraft.fsw.ephemeris_nav]``.
+
+    bskforge predicts the orbit about the central body from the initial state
+    on two-body motion and fits it piecewise over ``span_s``; the flight
+    software reads the fit through ``ephemNavConverter`` as its translation
+    estimate, streamed as ``<vehicle>.ephemeris_nav``. ``"chebyshev"``
+    (``chebyPosEphem``) fits the position, up to 4 records of 13
+    coefficients; ``"elements"`` (``oeStateEphem``) fits the orbit elements,
+    up to 10 records of 20.
+
+    Attributes:
+        model: Which fit.
+        records: Pieces the span splits into.
+        coefficients: Chebyshev coefficients per piece.
+        span_s: Seconds the fit covers; the run's duration when unset.
+    """
+
+    model: Literal["chebyshev", "elements"] = "chebyshev"
+    records: int = Field(4, ge=1, le=10)
+    coefficients: int = Field(12, ge=2, le=20)
+    span_s: float | None = Field(None, gt=0)
+
+    @model_validator(mode="after")
+    def _check(self) -> EphemerisNavConfig:
+        if self.model == "chebyshev" and (self.records > 4 or self.coefficients > 13):
+            raise ValueError(
+                "chebyPosEphem holds up to 4 records of 13 coefficients, saw "
+                f"{self.records} of {self.coefficients}"
+            )
+        return self
+
+
 class ThrusterPlatformConfig(ScenarioModel):
     """``[spacecraft.fsw.thruster_platform]``: aim a gimballed thruster.
 
@@ -1220,6 +1253,7 @@ class FswSection(PassthroughModel):
             mass.
         momentum_management: Wheel momentum dumping through thrusters or MTBs.
         desaturation: Wheel-speed null-space steering.
+        ephemeris_nav: The translation estimate from an uploaded ephemeris.
         mass_properties: ``"configured"`` gives the flight software the hub's
             mass and inertia; ``"live"`` gives it the whole vehicle's as they
             change, through ``simpleMassProps``, so draining fuel, slosh and
@@ -1244,6 +1278,7 @@ class FswSection(PassthroughModel):
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
     mass_properties: Literal["configured", "live"] = "configured"
+    ephemeris_nav: EphemerisNavConfig | None = None
     reference_rotation: ReferenceRotationConfig | None = None
     reference_offset_B: Vec3 | None = Field(
         None,

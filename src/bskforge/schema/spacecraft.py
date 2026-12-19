@@ -138,6 +138,10 @@ class SpacecraftSection(ScenarioModel):
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
     charging: ChargingConfig | None = None
+    headings: list[str] = Field(
+        default_factory=list,
+        description="Bodies whose direction streams on <vehicle>.heading_<body>",
+    )
     hull: HullConfig | None = None
     data: DataSection | None = None
     maneuvers: list[ManeuverConfig] = Field(default_factory=list)

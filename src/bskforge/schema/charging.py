@@ -35,6 +35,28 @@ class PlasmaYields(ScenarioModel):
     backscattered: list[float]
 
 
+class ThermalPlasma(ScenarioModel):
+    """Maxwellian plasma and photoemission for ``potential = "dynamic"`` vehicles.
+
+    Attributes:
+        electron_temperature_eV: Electron temperature [eV].
+        electron_density: Electron density [1/m^3].
+        ion_temperature_eV: Ion temperature [eV].
+        ion_density: Ion density [1/m^3].
+        ion_bulk_velocity: Bulk ion speed [m/s].
+        photoelectron_temperature_eV: Photoelectron temperature [eV].
+        photoelectron_flux: Photoelectron current density [A/m^2].
+    """
+
+    electron_temperature_eV: float = Field(2.0, gt=0)
+    electron_density: float = Field(9.5e5, gt=0)
+    ion_temperature_eV: float = Field(2.0, gt=0)
+    ion_density: float = Field(9.5e5, gt=0)
+    ion_bulk_velocity: float = Field(4.0e5, ge=0)
+    photoelectron_temperature_eV: float = Field(2.0, gt=0)
+    photoelectron_flux: float = Field(1e-6, ge=0)
+
+
 class PlasmaSection(PassthroughModel):
     """GEO plasma: ``[plasma]``.
 
@@ -42,7 +64,8 @@ class PlasmaSection(PassthroughModel):
     charged vehicle's local time, for one Kp index. With a ``potential =
     "equilibrium"`` vehicle, ``spacecraftChargingEquilibrium`` solves the two
     charged vehicles against it; ``params`` reach that module. The
-    ``plasma.flux`` stream records the flux.
+    ``plasma.flux`` stream records the flux. ``thermal`` describes the plasma
+    that ``potential = "dynamic"`` vehicles charge in.
 
     Attributes:
         kp: Kp index, ``"0o"`` to ``"9o"`` in thirds (``"2+"``, ``"3-"``).
@@ -50,12 +73,14 @@ class PlasmaSection(PassthroughModel):
         energies: Energy bins between 100 eV and 40 keV.
         yields: Emission yields, each with ``energies`` entries at least;
             unset means the surfaces emit nothing.
+        thermal: Plasma for ``potential = "dynamic"`` vehicles.
     """
 
     kp: str = "2+"
     data: Literal["all", "low", "mid", "high"] = "all"
     energies: int = Field(30, ge=2, le=100)
     yields: PlasmaYields | None = None
+    thermal: ThermalPlasma = Field(default_factory=ThermalPlasma)
 
     @model_validator(mode="after")
     def _check(self) -> PlasmaSection:
@@ -89,6 +114,46 @@ class ChargeSphere(ScenarioModel):
     position_B: Vec3 = [0.0, 0.0, 0.0]
 
 
+class SurfaceFacet(ScenarioModel):
+    """One flat facet of a vehicle's surface, for its exposed areas.
+
+    Attributes:
+        area: Facet area [m^2].
+        normal_B: Outward normal in the body frame.
+        location_B: Facet centre in the body frame [m].
+        body: A one-axis body the facet turns with; unset keeps it fixed.
+        axis_B: Hinge axis in the body frame, with ``body``.
+        hinge_B: A point on the hinge axis in the body frame [m].
+    """
+
+    area: float = Field(gt=0)
+    normal_B: Vec3
+    location_B: Vec3 = [0.0, 0.0, 0.0]
+    body: str | None = None
+    axis_B: Vec3 | None = None
+    hinge_B: Vec3 = [0.0, 0.0, 0.0]
+
+    @model_validator(mode="after")
+    def _check(self) -> SurfaceFacet:
+        if (self.body is None) != (self.axis_B is None):
+            raise ValueError("a turning facet takes both body and axis_B")
+        return self
+
+
+class ElectronBeamConfig(ScenarioModel):
+    """An electron beam from this vehicle onto the other charged vehicle.
+
+    Attributes:
+        energy_eV: Beam energy [eV].
+        current_A: Beam current [A].
+        alpha: Fraction of the beam current that reaches the other vehicle.
+    """
+
+    energy_eV: float = Field(gt=0)
+    current_A: float = Field(gt=0)
+    alpha: float = Field(1.0, ge=0, le=1)
+
+
 class VoltEstimateConfig(ScenarioModel):
     """``simpleVoltEstimator``: a measured potential that wanders about the truth.
 
@@ -111,28 +176,61 @@ class ChargingConfig(ScenarioModel):
     ``<vehicle>.electrostatic_torque``, and ``<vehicle>.potential_estimate``
     with ``estimate``.
 
+    ``potential = "dynamic"`` integrates the potentials of the two charged
+    vehicles from their currents (``spacecraftChargingDynamics``) in the
+    ``[plasma.thermal]`` plasma, starting from ``voltage``. Their exposed areas
+    are ``surface_area`` and ``sunlit_area``, or come from ``facets``
+    (``facetedSpacecraftModel``, ``facetedSpacecraftProjectedArea``). Each
+    current streams on ``<vehicle>.photoelectric_current``,
+    ``plasma_electron_current``, ``plasma_ion_current`` and ``beam_current``.
+
     Attributes:
         spheres: Multi-sphere model of the vehicle.
-        voltage: Fixed potential [V].
+        voltage: Fixed potential, or the starting one of a dynamic potential [V].
         potential: ``"fixed"`` holds ``voltage``; ``"equilibrium"`` solves the
-            potential against ``[plasma]``.
+            potential against ``[plasma]``; ``"dynamic"`` integrates it.
         sunlit_area: Sunlit area emitting photoelectrons [m^2]; unset keeps
-            Basilisk's default.
+            Basilisk's default for an equilibrium potential.
+        surface_area: Whole surface area collecting plasma [m^2].
+        facets: The surface as flat facets, in place of the two areas.
+        capacitance_F: Capacitance of a dynamic potential [F].
+        beam: An electron beam onto the other vehicle.
         estimate: A measured potential.
     """
 
     spheres: list[ChargeSphere] = Field(min_length=1)
-    potential: Literal["fixed", "equilibrium"] = "fixed"
+    potential: Literal["fixed", "equilibrium", "dynamic"] = "fixed"
     voltage: float | None = None
     sunlit_area: float | None = Field(None, gt=0)
+    surface_area: float | None = Field(None, gt=0)
+    facets: list[SurfaceFacet] | None = Field(None, min_length=1)
+    capacitance_F: float = Field(1e-9, gt=0)
+    beam: ElectronBeamConfig | None = None
     estimate: VoltEstimateConfig | None = None
 
     @model_validator(mode="after")
     def _check(self) -> ChargingConfig:
-        if (self.potential == "fixed") != (self.voltage is not None):
+        if self.potential == "fixed" and self.voltage is None:
+            raise ValueError("a fixed potential takes a voltage")
+        if self.potential == "equilibrium" and self.voltage is not None:
+            raise ValueError('"equilibrium" solves its own potential; drop voltage')
+        dynamic = self.potential == "dynamic"
+        if self.sunlit_area is not None and self.potential == "fixed":
+            raise ValueError("sunlit_area feeds an equilibrium or dynamic potential")
+        if not dynamic:
+            extra = [
+                name
+                for name in ("surface_area", "facets", "beam")
+                if getattr(self, name) is not None
+            ]
+            if extra:
+                raise ValueError(f"{', '.join(extra)} feed a dynamic potential")
+            return self
+        areas = (self.surface_area, self.sunlit_area)
+        if self.facets is None and None in areas:
             raise ValueError(
-                'a fixed potential takes a voltage; "equilibrium" solves its own'
+                "a dynamic potential takes surface_area and sunlit_area, or facets"
             )
-        if self.sunlit_area is not None and self.potential != "equilibrium":
-            raise ValueError("sunlit_area feeds an equilibrium potential")
+        if self.facets is not None and areas != (None, None):
+            raise ValueError("facets give the areas; drop surface_area and sunlit_area")
         return self

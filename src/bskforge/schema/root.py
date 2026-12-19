@@ -131,6 +131,7 @@ class ScenarioConfig(ScenarioModel):
         self._check_downlinks(names)
         self._check_cameras(names)
         self._check_charging()
+        self._check_ephemeris_nav()
         self._check_coverage(names)
         self._check_integrators()
         self._check_data()
@@ -242,6 +243,19 @@ class ScenarioConfig(ScenarioModel):
                     f"{target!r} is not a [[strip]] name"
                 )
 
+    def _check_ephemeris_nav(self) -> None:
+        """An uploaded ephemeris is an orbit about the central body at the origin."""
+        origin = self.world.spice.zero_base
+        if origin is None or origin.lower() == self.world.central_body.lower():
+            return
+        for sc in self.spacecraft:
+            if sc.fsw is not None and sc.fsw.ephemeris_nav is not None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: ephemeris_nav fits the orbit about "
+                    f"the central body, and [world.spice] zero_base puts {origin!r} "
+                    "at the origin"
+                )
+
     def _check_charging(self) -> None:
         """Charge two vehicles or more; equilibrium needs plasma and a pair."""
         charged = [sc for sc in self.spacecraft if sc.charging is not None]
@@ -265,6 +279,30 @@ class ScenarioConfig(ScenarioModel):
                 "spacecraftChargingEquilibrium solves one pair: an equilibrium "
                 f"potential needs exactly two charged vehicles, saw {len(charged)}"
             )
+        dynamic = [
+            sc
+            for sc in charged
+            if sc.charging is not None and sc.charging.potential == "dynamic"
+        ]
+        if dynamic and (len(dynamic) != 2 or len(charged) != 2):
+            raise ValueError(
+                "spacecraftChargingDynamics integrates one pair: a dynamic potential "
+                "needs exactly two charged vehicles, both dynamic"
+            )
+        beams = [sc.name for sc in dynamic if sc.charging and sc.charging.beam]
+        if len(beams) > 1:
+            raise ValueError(
+                f"spacecraft {beams}: one vehicle of the pair fires a beam"
+            )
+        for sc in dynamic:
+            assert sc.charging is not None
+            hinges = {b.name for b in sc.bodies if b.type == "spinningBodyOneDOF"}
+            for facet in sc.charging.facets or []:
+                if facet.body is not None and facet.body not in hinges:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: facet body {facet.body!r} is not "
+                        "one of its spinningBodyOneDOF bodies"
+                    )
 
     def _check_spice_bodies(self) -> None:
         """Refuse a body nothing places, and element orbits that disagree on origin."""
