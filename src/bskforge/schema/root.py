@@ -22,6 +22,7 @@ from bskforge.schema.comm import (
     vehicle_antenna_tag,
 )
 from bskforge.schema.constraints import ConstraintConfig
+from bskforge.schema.coverage import StripEntry
 from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
@@ -55,6 +56,7 @@ class ScenarioConfig(ScenarioModel):
     plasma: PlasmaSection | None = None
     spacecraft: list[SpacecraftSection] = Field(default_factory=list)
     ground_station: list[GroundStationEntry] = Field(default_factory=list)
+    strip: list[StripEntry] = Field(default_factory=list)
     comm_links: list[CommLinkConfig] = Field(default_factory=list)
     formations: list[FormationConfig] = Field(default_factory=list)
     constraints: list[ConstraintConfig] = Field(default_factory=list)
@@ -124,7 +126,37 @@ class ScenarioConfig(ScenarioModel):
         self._check_downlinks(names)
         self._check_cameras(names)
         self._check_charging()
+        self._check_coverage(names)
         return self
+
+    def _check_coverage(self, names: list[str]) -> None:
+        """Strips and vehicle-access targets name things that exist."""
+        strips = [strip.name for strip in self.strip]
+        _refuse_duplicates("strip names", strips)
+        for sc in self.spacecraft:
+            unknown = [s for s in sc.strips if s not in strips]
+            if unknown:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: strips {unknown} are not [[strip]] names"
+                )
+            _refuse_duplicates(
+                f"spacecraft {sc.name!r} vehicle_access names",
+                [entry.name for entry in sc.vehicle_access],
+            )
+            for entry in sc.vehicle_access:
+                others = [v for v in entry.vehicles if v not in names or v == sc.name]
+                if others:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: vehicle_access {entry.name!r} "
+                        f"lists {others}, which are not other [[spacecraft]] names"
+                    )
+            guid = sc.fsw.guidance if sc.fsw is not None else None
+            target = getattr(guid, "target_strip", None)
+            if target is not None and target not in strips:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: locationPointing target_strip "
+                    f"{target!r} is not a [[strip]] name"
+                )
 
     def _check_charging(self) -> None:
         """Charge two vehicles or more; equilibrium needs plasma and a pair."""

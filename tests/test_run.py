@@ -293,6 +293,18 @@ class TestRun:
                 },
             ),
             (
+                "coverage.toml",
+                {
+                    "imager.state",
+                    "relay.state",
+                    "strip_coast.state",
+                    "strip_coast.imager.access",
+                    "imager.mapping.0",
+                    "imager.mapping.14",
+                    "imager.relay_link.relay",
+                },
+            ),
+            (
                 "charged_pair.toml",
                 {
                     "servicer.state",

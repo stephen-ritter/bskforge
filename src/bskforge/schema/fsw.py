@@ -76,8 +76,8 @@ class LocationPointingGuidance(PassthroughModel):
 
     Exactly one target: ``target_body`` (another gravity body),
     ``target_latlon`` (a point fixed on the central body, requiring
-    SPICE planet orientation) or ``target_position_N`` (a fixed inertial
-    position).
+    SPICE planet orientation), ``target_position_N`` (a fixed inertial
+    position) or ``target_strip`` (the moving point of a ``[[strip]]``).
     """
 
     type: Literal["locationPointing"] = "locationPointing"
@@ -88,6 +88,7 @@ class LocationPointingGuidance(PassthroughModel):
         "on the central body",
     )
     target_position_N: Vec3 | None = None
+    target_strip: str | None = None
     point_axis_B: Vec3 = [1.0, 0.0, 0.0]
     scan_axis_B: Vec3 = [0.0, 1.0, 0.0]
 
@@ -97,11 +98,12 @@ class LocationPointingGuidance(PassthroughModel):
             self.target_body is not None,
             self.target_latlon is not None,
             self.target_position_N is not None,
+            self.target_strip is not None,
         ]
         if sum(targets) != 1:
             raise ValueError(
                 "locationPointing needs exactly one of target_body, "
-                "target_latlon or target_position_N"
+                "target_latlon, target_position_N or target_strip"
             )
         if self.target_latlon is not None and len(self.target_latlon) != 3:
             raise ValueError("target_latlon is [lat_deg, lon_deg, elev_m]")

@@ -135,6 +135,7 @@ class SimContext:
         self.scenario_recorders: list[RecorderSpec] = []
         self.ground_access_msgs: dict[tuple[str, str], Any] = {}
         self.ground_station_mods: dict[str, Any] = {}
+        self.strip_mods: dict[str, Any] = {}
         self.link_budgets: dict[tuple[str, str], Any] = {}
         self._planet_feed_msg: Any = None
         self.viz: Any = None

@@ -275,6 +275,23 @@ See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
 See [`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
 
+## Coverage
+
+- `[[strip]]` is an imaging strip: `stripLocation` sweeps a target point from
+  `start` to `end` along a great circle at `speed` [m/s], beginning `lead_time`
+  seconds early so the vehicle can slew. Vehicles list it in `strips` and get
+  `strip_<name>.<vehicle>.access`; `strip_<name>.state` records the target.
+  `locationPointing` with `target_strip` follows it, with `scan_axis_B` turned
+  across the strip.
+- `[spacecraft.ground_mapping]` reports which ground `points` and `grid` cells
+  an instrument cone sees (`groundMapping`), as `<vehicle>.mapping.<index>`:
+  listed points first, then the grid row by row from its southwest corner.
+- `[[spacecraft.vehicle_access]]` reports line of sight to other vehicles past
+  the central body (`spacecraftLocation`), optionally inside a sensor cone,
+  within a range, and lit, as `<vehicle>.<name>.<other>`.
+
+See [`examples/coverage.toml`](examples/coverage.toml).
+
 ## Charging
 
 `[spacecraft.charging]` gives a vehicle a multi-sphere charge model (`spheres`,
@@ -390,6 +407,7 @@ Every example is executed by the test suite:
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
+| `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
@@ -409,7 +427,8 @@ state, reaction-wheel effectors, CSS / star tracker / IMU / magnetometer /
 GNSS-receiver / pinhole landmark-camera sensors, CSS constellations, magnetic field (dipole,
 WMM), atmosphere (exponential, MSIS with fixed or file space weather,
 tabular), co-rotating wind, penumbra eclipse, solar flux, Earth radiation,
-albedo on sun sensors, GEO plasma, spacecraft charging and electrostatic
+albedo on sun sensors, imaging strips, ground mapping, vehicle-to-vehicle
+access, GEO plasma, spacecraft charging and electrostatic
 forces, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
