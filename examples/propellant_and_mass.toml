@@ -108,7 +108,7 @@ p = 250.0
 [spacecraft.fsw.allocation]
 type = "cmgSteering"
 
-# --- the station and its docked module -----------------------------------------
+# --- the station and its docked module, released at t = 200 s ---------------------
 [[spacecraft]]
 name = "station"
 
@@ -148,3 +148,4 @@ parent = "station"
 child = "module"
 parent_point_B = [2.0, 0.0, 0.0]
 child_point_B = [-1.0, 0.0, 0.0]
+release_at_s = 200.0

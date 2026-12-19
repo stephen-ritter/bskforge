@@ -227,8 +227,9 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   (`constraintDynamicEffector`), holding their separation and relative
   attitude as a docked stack. The joint places the `child`, which declares no
   orbit or initial attitude, and the joined vehicles integrate together with
-  RKF45. Basilisk 2.12.2 cannot release a joint: its status message stops
-  only the logged force.
+  RKF45. A joint lets go at `release_at_s`, or when a `DeviceStatusMsg` with
+  `deviceStatus = 0` reaches the `statusInMsg` of its `<name>_release`
+  module; it stays released.
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
@@ -419,6 +420,15 @@ Workflow for a Basilisk version bump:
    field reference and `bskforge schema` are derived from the schema.
 5. Re-run the definition-of-done checks, then record the validated Basilisk
    version in the release notes.
+
+### Workarounds for the installed Basilisk
+
+Each workaround has a test that fails once a new Basilisk makes it
+unnecessary; the failure message says what to change.
+
+| Workaround | Basilisk behavior | Guard test |
+| --- | --- | --- |
+| `JointRelease` (`build/constraints.py`) releases a joint by dropping its gains to `RELEASED_GAIN` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
 
 ## License
 

@@ -1416,6 +1416,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `sigma_child_parent` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `alpha` | float | `100.0` |  | Stiffness tuning [1/s] |
 | `beta` | float | `1000.0` |  | Damping tuning [1/s] |
+| `release_at_s` | float / `null` | `None` |  | Release time [s] |
 | `abs_tol` | float / `null` | `None` |  | RKF45 absolute tolerance |
 | `rel_tol` | float / `null` | `None` |  | RKF45 relative tolerance |
 
