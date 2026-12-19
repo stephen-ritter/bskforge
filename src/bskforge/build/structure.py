@@ -65,6 +65,7 @@ def _build_hinge(ctx: SimContext, bundle: SpacecraftBundle, cfg: HingeConfig) ->
             cfg.motor,
             panel.hingedRigidBodyOutMsg,
             panel.motorTorqueInMsg,
+            dcm_hb.T @ np.array([0.0, 1.0, 0.0]),
         )
 
 

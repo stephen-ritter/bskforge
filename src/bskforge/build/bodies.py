@@ -20,7 +20,11 @@ from typing import Any
 
 import numpy as np
 from Basilisk.architecture import messaging
-from Basilisk.fswAlgorithms import hingedRigidBodyPIDMotor, prescribedRot2DOF
+from Basilisk.fswAlgorithms import (
+    hingedRigidBodyPIDMotor,
+    prescribedRot2DOF,
+    solarArrayReference,
+)
 from Basilisk.simulation import (
     dualHingedRigidBodyStateEffector,
     hingedBodyLinearProfiler,
@@ -32,6 +36,7 @@ from Basilisk.simulation import (
     prescribedLinearTranslation,
     prescribedMotionStateEffector,
     prescribedRotation1DOF,
+    simpleNav,
     spinningBodyNDOFStateEffector,
     spinningBodyOneDOFStateEffector,
     spinningBodyTwoDOFStateEffector,
@@ -76,9 +81,14 @@ def build_motor(
     cfg: MotorConfig,
     sensed_msg: Any,
     torque_in: Any,
+    drive_axis_B: np.ndarray,
 ) -> None:
     """Drive a hinge or spinning stage to ``cfg``'s target through ``torque_in``."""
-    if cfg.profile is not None:
+    if cfg.track_sun is not None:
+        reference = _sun_tracking(
+            ctx, bundle, tag, cfg.track_sun.normal_B, drive_axis_B, sensed_msg
+        )
+    elif cfg.profile is not None:
         profiler = hingedBodyLinearProfiler.HingedBodyLinearProfiler()
         profiler.ModelTag = f"{tag}_profile"
         profiler.startTime = macros.sec2nano(cfg.profile.start_s)
@@ -148,6 +158,8 @@ def _build_spinning_one(
             cfg.motor,
             body.spinningBodyOutMsg,
             body.motorTorqueInMsg,
+            rbk.MRP2C(np.asarray(axis.sigma_S0P, dtype=float)).T
+            @ np.asarray(axis.axis_S, dtype=float),
         )
 
 
@@ -544,6 +556,38 @@ def _panel(cfg: Panel) -> Any:
     panel.thetaInit = math.radians(cfg.angle_init_deg)
     panel.thetaDotInit = math.radians(cfg.angle_rate_init_dps)
     return panel
+
+
+def _sun_tracking(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    tag: str,
+    normal_B: list[float],
+    drive_axis_B: np.ndarray,
+    sensed_msg: Any,
+) -> Any:
+    """``solarArrayReference`` from a truth ``simpleNav`` that carries the Sun."""
+    nav = simpleNav.SimpleNav()
+    nav.ModelTag = f"{tag}_sunNav"
+    nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+    nav.sunStateInMsg.subscribeTo(ctx.ensure_sun_msg())
+    ctx.add_fsw(nav)
+    ctx.register_tag(nav.ModelTag, nav)
+    reference = solarArrayReference.solarArrayReference()
+    reference.ModelTag = f"{tag}_sunTracking"
+    reference.a1Hat_B = [float(v) for v in drive_axis_B / np.linalg.norm(drive_axis_B)]
+    normal = np.asarray(normal_B, dtype=float)
+    reference.a2Hat_B = [float(v) for v in normal / np.linalg.norm(normal)]
+    reference.attitudeFrame = 1  # the current attitude; no reference is read
+    reference.pointingMode = 0  # most power
+    unused_reference = messaging.AttRefMsg().write(messaging.AttRefMsgPayload())
+    bundle.held.append(unused_reference)
+    reference.attNavInMsg.subscribeTo(nav.attOutMsg)
+    reference.attRefInMsg.subscribeTo(unused_reference)
+    reference.hingedRigidBodyInMsg.subscribeTo(sensed_msg)
+    ctx.add_fsw(reference)
+    ctx.register_tag(reference.ModelTag, reference)
+    return reference.hingedRigidBodyRefOutMsg
 
 
 def _hinge_state(bundle: SpacecraftBundle, theta: float) -> Any:

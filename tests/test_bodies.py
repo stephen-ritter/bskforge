@@ -256,7 +256,7 @@ def test_bodies_and_their_motors_are_tagged_for_module_wiring() -> None:
     [
         (
             {**BODIES[0], "motor": {"kp_Nm_per_rad": 1.0}},
-            "exactly one of angle_deg or profile",
+            "exactly one of angle_deg, profile or track_sun",
         ),
         (
             {

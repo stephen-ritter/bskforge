@@ -560,6 +560,7 @@ A motor that holds a hinge or a one-axis spinning body at a target angle.
 | `max_torque_Nm` | float / `null` | `None` |  | uMax [N m] |
 | `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
 | `profile` | `LinearProfile` / `null` | `None` |  |  |
+| `track_sun` | `SunTracking` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[spacecraft.hinge.motor.profile]`
@@ -571,6 +572,13 @@ A ramp from one angle to another: Basilisk's hingedBodyLinearProfiler.
 | `end_s` | float |  | ✅ | endTime [s] |
 | `start_deg` | float |  | ✅ | startTheta [deg] |
 | `end_deg` | float |  | ✅ | endTheta [deg] |
+
+### `[spacecraft.hinge.motor.track_sun]`
+Turn a solar array about its drive axis to face the Sun.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `normal_B` | array[float] |  | ✅ |  |
 
 ### `[spacecraft.hinge.motor.recorder]`
 Recorder settings for a single message stream.
@@ -652,6 +660,7 @@ A motor that holds a hinge or a one-axis spinning body at a target angle.
 | `max_torque_Nm` | float / `null` | `None` |  | uMax [N m] |
 | `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
 | `profile` | `LinearProfile` / `null` | `None` |  |  |
+| `track_sun` | `SunTracking` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[spacecraft.bodies.motor.profile]`
@@ -663,6 +672,13 @@ A ramp from one angle to another: Basilisk's hingedBodyLinearProfiler.
 | `end_s` | float |  | ✅ | endTime [s] |
 | `start_deg` | float |  | ✅ | startTheta [deg] |
 | `end_deg` | float |  | ✅ | endTheta [deg] |
+
+### `[spacecraft.bodies.motor.track_sun]`
+Turn a solar array about its drive axis to face the Sun.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `normal_B` | array[float] |  | ✅ |  |
 
 ### `[spacecraft.bodies.motor.recorder]`
 Recorder settings for a single message stream.
