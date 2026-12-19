@@ -43,6 +43,15 @@ def build_recorders(ctx: SimContext) -> None:
                 bundle.config.logging.control_torque,
             )
 
+        if "torque_filter" in bundle.fsw:
+            _record(
+                ctx,
+                bundle,
+                f"{name}.filtered_torque",
+                bundle.fsw["torque_filter"].cmdTorqueOutMsg,
+                bundle.config.logging.control_torque,
+            )
+
         if bundle.rw is not None:
             cfg = bundle.config.logging.rw_speeds or bundle.rw.recorder_cfg
             _record(

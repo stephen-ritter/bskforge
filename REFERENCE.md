@@ -1056,10 +1056,10 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
-| `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `simpleNav`, `sunlineSuKF`} | `None` |  |  |
+| `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `okeefeEKF`, `simpleNav`, `sunlineEKF`, `sunlineSEKF`, `sunlineSuKF`, `sunlineUKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
@@ -1067,6 +1067,9 @@ Torque arriving in pulses: type = "torquePulse".
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
+| `reference_rotation` | `type` ∈ {`eulerRotation`, `mrpRotation`} | `None` |  |  |
+| `reference_offset_B` | array[float] / `null` | `None` |  | MRP from the body frame to the frame that tracks the reference (attRefCorrection sigma_BcB) |
+| `torque_filter` | `TorqueFilterConfig` / `null` | `None` |  |  |
 
 ### `[[spacecraft.fsw.modes]]`
 [[spacecraft.fsw.modes]]: a named pointing mode and its guidance.
@@ -1074,7 +1077,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1169,6 +1172,20 @@ Hold the docked attitude toward a joint's parent: type = "dockAlign".
 | `type` | str | `'dockAlign'` |  |  |
 | `constraint` | str |  | ✅ |  |
 
+### `[spacecraft.fsw.modes.guidance]` — `solarArrayPoint`
+Point one axis and keep the arrays sunlit: type = "solarArrayPoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'solarArrayPoint'` |  |  |
+| `heading_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
+| `heading_N` | array[float] / `null` | `None` |  |  |
+| `target_body` | str / `null` | `None` |  |  |
+| `array_axis_B` | array[float] | `[0.0, 1.0, 0.0]` |  |  |
+| `array_normal_B` | array[float] / `null` | `None` |  |  |
+| `priority` | `heading` / `array` | `'heading'` |  |  |
+
 ### `[spacecraft.fsw.deadband]`
 [spacecraft.fsw.deadband]: pointing deadband with hysteresis.
 
@@ -1179,6 +1196,14 @@ Hold the docked attitude toward a joint's parent: type = "dockAlign".
 | `outer_att_deg` | float |  | ✅ | outer attitude bound [deg] |
 | `inner_rate_dps` | float |  | ✅ | inner rate bound [deg/s] |
 | `outer_rate_dps` | float |  | ✅ | outer rate bound [deg/s] |
+
+### `[spacecraft.fsw.torque_filter]`
+Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `cutoff_hz` | float |  | ✅ | cut-off frequency [Hz] |
 
 ### `[spacecraft.environment]`
 [environment]: environment models applied to every vehicle.

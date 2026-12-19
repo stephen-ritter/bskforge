@@ -269,7 +269,7 @@ class CameraConfig(PassthroughModel):
 class CssConstellationConfig(ScenarioModel):
     """Aggregates several CSS sensors into one sunline measurement.
 
-    Feeds the ``cssWlsEst`` / ``sunlineSuKF`` estimators.
+    Feeds the ``cssWlsEst`` and sun-line filter estimators.
 
     Attributes:
         name: Handle referenced by estimators.
