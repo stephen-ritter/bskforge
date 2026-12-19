@@ -346,3 +346,77 @@ def test_a_joint_the_build_cannot_place_is_refused(
     change(doc)
     with pytest.raises(ConfigError, match=message):
         validate_scenario(doc)
+
+
+def gap_between(rec: dict[str, Any]) -> np.ndarray:
+    """Bus-to-module distance at each sample [m]."""
+    return np.linalg.norm(rec["module"].r_BN_N - rec["bus"].r_BN_N, axis=1)
+
+
+def pair(ctx: Any) -> dict[str, Any]:
+    return {
+        "bus": ctx.bundles["bus"].sc.scStateOutMsg,
+        "module": ctx.bundles["module"].sc.scStateOutMsg,
+    }
+
+
+def test_a_joint_lets_go_at_its_release_time() -> None:
+    """Held until 30 s, then the spinning pair separates."""
+    doc = docked(spin=0.05)
+    doc["constraints"][0]["release_at_s"] = 30.0
+    gap = gap_between(fly(doc, 90.0, pair))
+    held, after = gap[:290], gap[-1]
+    assert np.abs(held - held[0]).max() < 1e-4, f"gap before release {held.max()}"
+    assert after > held[0] + 1.0, f"gap 60 s after release {after:g} m"
+
+
+def test_a_status_command_releases_the_joint() -> None:
+    """``deviceStatus = 0`` on the release module lets go; ``1`` keeps it held."""
+    from Basilisk.architecture import messaging
+
+    status = messaging.DeviceStatusMsg().write(
+        messaging.DeviceStatusMsgPayload(deviceStatus=1)
+    )
+    ctx = ScenarioRunner(validate_scenario(docked(spin=0.05))).build().context
+    ctx.modules_by_tag["dock_release"].statusInMsg.subscribeTo(status)
+    rec = {key: msg.recorder() for key, msg in pair(ctx).items()}
+    for recorder in rec.values():
+        ctx.sim.AddModelToTask(DYN_TASK, recorder)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(macros.sec2nano(30.0))
+    ctx.sim.ExecuteSimulation()
+    status.write(messaging.DeviceStatusMsgPayload(deviceStatus=0))
+    ctx.sim.ConfigureStopTime(macros.sec2nano(90.0))
+    ctx.sim.ExecuteSimulation()
+    gap = gap_between(rec)
+    assert np.abs(gap[:290] - gap[0]).max() < 1e-4, (
+        "the joint let go before the command"
+    )
+    assert gap[-1] > gap[0] + 1.0, f"gap 60 s after the command {gap[-1]:g} m"
+
+
+def test_basilisk_still_applies_joint_loads_whatever_its_status_says() -> None:
+    """Basilisk ignores ``effectorStatusInMsg`` in the loads, so release uses gains.
+
+    When this fails, the installed Basilisk honors the status: release through
+    ``effectorStatusInMsg`` in ``JointRelease`` and drop ``RELEASED_GAIN``.
+    """
+    from Basilisk.architecture import messaging
+
+    ctx = ScenarioRunner(validate_scenario(docked(spin=0.05))).build().context
+    off = messaging.DeviceStatusMsg().write(
+        messaging.DeviceStatusMsgPayload(deviceStatus=0)
+    )
+    ctx.modules_by_tag["dock"].effectorStatusInMsg.subscribeTo(off)
+    ctx.bundles["bus"].held.append(off)
+    rec = {key: msg.recorder() for key, msg in pair(ctx).items()}
+    for recorder in rec.values():
+        ctx.sim.AddModelToTask(DYN_TASK, recorder)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(macros.sec2nano(60.0))
+    ctx.sim.ExecuteSimulation()
+    gap = gap_between(rec)
+    assert np.abs(gap - gap[0]).max() < 1e-3, (
+        f"a joint switched off by status drifted to {gap[-1]:g} m: Basilisk honors "
+        "effectorStatusInMsg; release through it instead of RELEASED_GAIN"
+    )

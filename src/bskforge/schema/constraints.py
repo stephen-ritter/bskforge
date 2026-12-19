@@ -38,6 +38,10 @@ class ConstraintConfig(PassthroughModel):
             (MRP).
         alpha: Joint stiffness tuning; the spring gains are ``alpha**2``.
         beta: Joint damping tuning; the damping gains are ``2*beta``.
+        release_at_s: Simulation time the joint lets go; held throughout when
+            unset. A ``DeviceStatusMsg`` with ``deviceStatus = 0`` on the
+            ``<name>_release`` module's ``statusInMsg`` lets go at any time.
+            A released joint stays released.
         abs_tol: Integrator absolute tolerance.
         rel_tol: Integrator relative tolerance.
     """
@@ -51,6 +55,7 @@ class ConstraintConfig(PassthroughModel):
     sigma_child_parent: Vec3 = [0.0, 0.0, 0.0]
     alpha: float = Field(100.0, gt=0, description="Stiffness tuning [1/s]")
     beta: float = Field(1000.0, gt=0, description="Damping tuning [1/s]")
+    release_at_s: float | None = Field(None, gt=0, description="Release time [s]")
     abs_tol: float | None = Field(None, gt=0, description="RKF45 absolute tolerance")
     rel_tol: float | None = Field(None, gt=0, description="RKF45 relative tolerance")
 

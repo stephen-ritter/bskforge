@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.simulation import constraintDynamicEffector, svIntegrators
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
@@ -75,7 +76,54 @@ def _build_joint(ctx: SimContext, joint: ConstraintConfig) -> None:
     ctx.bundles[joint.child].sc.addDynamicEffector(effector)
     ctx.add_dyn(effector)
     ctx.register_tag(joint.name, effector)
-    ctx.bundles[joint.parent].held.append(effector)
+    release = JointRelease(effector, joint.release_at_s)
+    release.ModelTag = f"{joint.name}_release"
+    ctx.add_dyn(release, priority=100)
+    ctx.register_tag(release.ModelTag, release)
+    ctx.bundles[joint.parent].held.extend([effector, release])
+
+
+#: Gain a released joint holds; Basilisk refuses zero gains.
+RELEASED_GAIN = 1e-12
+
+
+class JointRelease(sysModel.SysModel):
+    """Let a joint go at a set time or on a ``deviceStatus = 0`` command.
+
+    Basilisk 2.12.2 applies a joint's loads whatever ``effectorStatusInMsg``
+    says, so release drops the joint's gains to ``RELEASED_GAIN`` instead.
+    """
+
+    def __init__(self, effector: Any, release_at_s: float | None) -> None:
+        """Watch ``effector``; release it at ``release_at_s`` when given."""
+        super().__init__()
+        self.effector = effector
+        self.release_at_ns = None if release_at_s is None else int(release_at_s * 1e9)
+        self.statusInMsg = messaging.DeviceStatusMsgReader()
+        self.released = False
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """A reset leaves a released joint released."""
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Release the joint once its time comes or a command says so."""
+        if self.released:
+            return
+        due = self.release_at_ns is not None and CurrentSimNanos >= self.release_at_ns
+        commanded = (
+            self.statusInMsg.isLinked()
+            and self.statusInMsg.isWritten()
+            and self.statusInMsg().deviceStatus == 0
+        )
+        if due or commanded:
+            for set_gain in (
+                self.effector.setK_d,
+                self.effector.setC_d,
+                self.effector.setK_a,
+                self.effector.setC_a,
+            ):
+                set_gain(RELEASED_GAIN)
+            self.released = True
 
 
 def _groups(joints: list[ConstraintConfig], order: list[str]) -> list[list[str]]:
