@@ -43,6 +43,9 @@ from bskforge.schema.store import StoreSection
 from bskforge.schema.visualization import CameraSection, VisualizationSection
 from bskforge.schema.world import WorldSection
 
+#: Momentum management that commands the thrusters.
+THRUSTER_DUMPS = ("thrMomentumDumping", "thrustRWDesat")
+
 
 class ScenarioConfig(ScenarioModel):
     """Root of a ``bskforge`` scenario document.
@@ -333,13 +336,43 @@ class ScenarioConfig(ScenarioModel):
             kind = fsw.momentum_management.type
             needed = (
                 ("reactionWheels", "thrusters")
-                if kind == "thrMomentumDumping"
+                if kind in THRUSTER_DUMPS
                 else ("reactionWheels", "mtb")
             )
             if not all(sc.has_effector(name) for name in needed):
                 raise ValueError(
                     f"spacecraft {sc.name!r}: {kind} requires "
                     f"{' and '.join(needed)} effectors"
+                )
+            on_wheels = (
+                fsw.allocation is not None and fsw.allocation.type == "rwMotorTorque"
+            )
+            feeds = kind == "mtbMomentumManagement" or getattr(
+                fsw.momentum_management, "feedforward", False
+            )
+            if feeds and not on_wheels:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: {kind} adjusts the wheel torques; "
+                    'declare allocation type "rwMotorTorque"'
+                )
+        if (
+            fsw.allocation is not None
+            and fsw.allocation.type == "thrusterTorque"
+            and fsw.allocation.carry_force
+        ):
+            translation = fsw.translation
+            if (
+                translation is None
+                or translation.type == "spacecraftReconfig"
+                or (
+                    translation.type == "hillFrameRelative"
+                    and translation.authority == "pulses"
+                )
+            ):
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: carry_force maps a translation "
+                    "law's ideal force onto the thrusters; declare one in "
+                    "[spacecraft.fsw.translation]"
                 )
         for guid in fsw.guidances():
             self._check_guidance(sc, fsw, guid, names)
@@ -681,7 +714,7 @@ class ScenarioConfig(ScenarioModel):
                 (fsw.allocation is not None and fsw.allocation.type == "thrusterTorque")
                 or (
                     fsw.momentum_management is not None
-                    and fsw.momentum_management.type == "thrMomentumDumping"
+                    and fsw.momentum_management.type in THRUSTER_DUMPS
                 )
                 or (
                     translation is not None
@@ -757,9 +790,9 @@ class ScenarioConfig(ScenarioModel):
                 "attitude to the wheels"
             )
         dumping = fsw.momentum_management
-        if dumping is not None and dumping.type == "thrMomentumDumping":
+        if dumping is not None and dumping.type in THRUSTER_DUMPS:
             raise ValueError(
-                f"spacecraft {sc.name!r}: thrMomentumDumping owns the pulse "
+                f"spacecraft {sc.name!r}: {dumping.type} owns the pulse "
                 "commands that hillFrameRelative needs"
             )
         unsized = [

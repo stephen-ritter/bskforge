@@ -21,9 +21,11 @@ from typing import Any
 import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import (
+    hingedRigidBodyPIDMotor,
     thrustCMEstimation,
     thrusterPlatformReference,
     thrusterPlatformState,
+    torqueScheduler,
 )
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
@@ -87,8 +89,15 @@ def build_thruster_platform(ctx: SimContext, bundle: SpacecraftBundle) -> None:
     else:
         reference.vehConfigInMsg.subscribeTo(bundle.veh_config_msg)
     _add(ctx, reference)
-    body.spinningBodyRefInMsgs[0].subscribeTo(reference.hingedRigidBodyRef1OutMsg)
-    body.spinningBodyRefInMsgs[1].subscribeTo(reference.hingedRigidBodyRef2OutMsg)
+    references = (
+        reference.hingedRigidBodyRef1OutMsg,
+        reference.hingedRigidBodyRef2OutMsg,
+    )
+    if cfg.motors is not None:
+        _drive_axes(ctx, bundle, cfg, body, references)
+    else:
+        body.spinningBodyRefInMsgs[0].subscribeTo(references[0])
+        body.spinningBodyRefInMsgs[1].subscribeTo(references[1])
 
     if cfg.fire:
         if thruster.cmd_src_msg is not None:
@@ -126,6 +135,46 @@ def _mounted(bundle: SpacecraftBundle, cfg: ThrusterPlatformConfig) -> tuple[int
     names = [device.name for device in devices]
     index = names.index(cfg.thruster)
     return index, list(thruster.factory.thrusterList.values())[index]
+
+
+#: ``torqueScheduler.lockFlag`` for each schedule.
+LOCK_FLAGS = {"both": 0, "first": 1, "second": 2}
+
+
+def _drive_axes(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    cfg: ThrusterPlatformConfig,
+    body: Any,
+    references: tuple[Any, Any],
+) -> None:
+    """A PID motor per axis, combined and locked by ``torqueScheduler``."""
+    motors_cfg = cfg.motors
+    assert motors_cfg is not None
+    name = bundle.config.name
+    motors = []
+    for index, reference in enumerate(references):
+        motor = hingedRigidBodyPIDMotor.hingedRigidBodyPIDMotor()
+        motor.ModelTag = f"{name}_platformMotor{index + 1}"
+        motor.K = motors_cfg.kp
+        motor.P = motors_cfg.kd
+        motor.I = motors_cfg.ki
+        motor.hingedRigidBodyInMsg.subscribeTo(body.spinningBodyOutMsgs[index])
+        motor.hingedRigidBodyRefInMsg.subscribeTo(reference)
+        _add(ctx, motor)
+        motors.append(motor)
+    scheduler = torqueScheduler.torqueScheduler()
+    scheduler.ModelTag = f"{name}_platformScheduler"
+    scheduler.lockFlag = LOCK_FLAGS[motors_cfg.schedule]
+    scheduler.tSwitch = motors_cfg.switch_s
+    scheduler.motorTorque1InMsg.subscribeTo(motors[0].motorTorqueOutMsg)
+    scheduler.motorTorque2InMsg.subscribeTo(motors[1].motorTorqueOutMsg)
+    _add(ctx, scheduler)
+    body.motorTorqueInMsg.subscribeTo(scheduler.motorTorqueOutMsg)
+    body.motorLockInMsg.subscribeTo(scheduler.effectorLockOutMsg)
+    ctx.add_scenario_recorder(
+        f"{name}.platform_motor_torque", scheduler.motorTorqueOutMsg, task=FSW_TASK
+    )
 
 
 def _geometry(module: Any, cfg: ThrusterPlatformConfig) -> None:

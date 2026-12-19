@@ -232,7 +232,25 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   `cm_estimation` (`thrustCMEstimation` on `mrpFeedback`'s integral torque,
   with `ki > 0`). Streams are `<vehicle>.platform_reference_1`/`_2`,
   `platform_heading`, `platform_torque`, `platform_thruster` (the thruster in
-  the body frame) and `cm_estimate`.
+  the body frame) and `cm_estimate`. With `motors` (`kp`, `kd`, `ki`) a
+  `hingedRigidBodyPIDMotor` drives each axis in place of its spring, and
+  `torqueScheduler` picks which axes move: `schedule = "both"`, or `"first"`
+  then the second at `switch_s` (`"second"` the reverse), the waiting axis
+  locked. The combined torque streams on `<vehicle>.platform_motor_torque`.
+- The `thrusterTorque` allocation's `firing = "remainder"`
+  (`thrFiringRemainder`) carries the part of each on-time below
+  `min_fire_time` to the next step. With `carry_force = true`
+  (`forceTorqueThrForceMapping`) the same thrusters also deliver the
+  translation law's force, in the body frame of the attitude estimate, and the
+  ideal force effector takes none of it.
+- `momentum_management = { type = "mtbMomentumManagement" }` sits between the
+  `rwMotorTorque` allocation and the wheels: the torque bars drive each wheel
+  toward `target_speeds_rpm` (0 when unset) at `gain`, and the wheel torques
+  gain the part that cancels the bars' torque on the body.
+  `mtbMomentumManagementSimple` takes `feedforward = true` (`mtbFeedforward`)
+  to take the bars' torque out of the wheels' command. `type = "thrustRWDesat"`
+  fires the thruster that best opposes the wheel momentum once it passes
+  `threshold`, a pulse of at most `max_firing_s` each `firing_period_s`.
 - `[spacecraft.fsw] mass_properties = "live"` feeds the flight software the
   whole vehicle's mass, center of mass and inertia through `simpleMassProps`,
   in place of the hub's configured values. Modules that read the vehicle
@@ -658,7 +676,8 @@ scheduled impulses flown as impulses or on thrusters (`dvGuidance`,
 `smallBodyNavUKF`) and waypoints (`smallBodyWaypointFeedback`), instruments
 gated by pointing (`simpleInstrumentController`,
 `scanningInstrumentController`), thruster
-sets with force-mapping and Schmitt/round firing, first-order thrust and
+sets with force-mapping (`thrForceMapping`, `forceTorqueThrForceMapping`) and
+Schmitt/round/remainder firing, first-order thrust and
 propellant slosh, gimballed thruster platforms aimed through a measured or
 estimated centre of mass (`thrusterPlatformReference`,
 `thrusterPlatformState`, `thrustCMEstimation`), wheel motors on voltage with
@@ -667,8 +686,9 @@ sensors and stepper motors (`hingedRigidBodyMotorSensor`, `stepperMotor`),
 measured potentials (`simpleVoltEstimator`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
-reaction-wheel momentum management (`thrMomentumDumping`,
-`mtbMomentumManagementSimple`) and null-space desaturation,
+reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,
+`mtbMomentumManagementSimple`, `mtbMomentumManagement`, `mtbFeedforward`) and
+null-space desaturation, platform motors scheduled by `torqueScheduler`,
 multi-spacecraft scenarios, RF comm links (spacecraft/ground antennas
 with a full `linkBudget` chain) and formation flying (mass-weighted
 barycenter plus Hill-frame relative states), message recorders with

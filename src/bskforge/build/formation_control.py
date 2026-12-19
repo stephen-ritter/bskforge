@@ -23,9 +23,9 @@ from Basilisk.fswAlgorithms import (
     inertialCartFeedback,
     spacecraftReconfig,
 )
-from Basilisk.simulation import simpleNav
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
+from bskforge.build.forces import apply_inertial_force, attitude_msg
 from bskforge.build.fsw import ensure_trans_msg
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
@@ -98,7 +98,7 @@ def build_electrostatic_tractor(
     law.ModelTag = f"{name}_etSphericalControl"
     law.servicerTransInMsg.subscribeTo(ensure_trans_msg(ctx, bundle))
     law.debrisTransInMsg.subscribeTo(ensure_trans_msg(ctx, debris))
-    law.servicerAttInMsg.subscribeTo(_attitude(ctx, bundle))
+    law.servicerAttInMsg.subscribeTo(attitude_msg(ctx, bundle))
     law.servicerVehicleConfigInMsg.subscribeTo(bundle.veh_config_msg)
     law.debrisVehicleConfigInMsg.subscribeTo(debris.veh_config_msg)
     law.eForceInMsg.subscribeTo(bundle.electrostatic_force)
@@ -156,22 +156,7 @@ def _apply_force(
     ctx.add_fsw(law)
     ctx.register_tag(law.ModelTag, law)
     bundle.fsw["translation"] = law
-    bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(force_msg)
+    apply_inertial_force(ctx, bundle, force_msg)
     ctx.add_scenario_recorder(
         f"{bundle.config.name}.formation_force", force_msg, task=FSW_TASK
     )
-
-
-def _attitude(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
-    """The vehicle's attitude estimate, or a truth ``simpleNav``'s."""
-    if bundle.estimator_msg is not None:
-        return bundle.estimator_msg
-    estimator = bundle.fsw.get("estimator")
-    if estimator is not None and hasattr(estimator, "attOutMsg"):
-        return estimator.attOutMsg
-    nav = simpleNav.SimpleNav()
-    nav.ModelTag = f"{bundle.config.name}_navAtt"
-    nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
-    ctx.add_fsw(nav)
-    ctx.register_tag(nav.ModelTag, nav)
-    return nav.attOutMsg

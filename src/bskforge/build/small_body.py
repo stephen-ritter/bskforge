@@ -31,6 +31,7 @@ from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
+from bskforge.build.forces import apply_body_force
 from bskforge.build.fsw import ephem_for
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
@@ -300,7 +301,7 @@ def build_small_body_waypoints(
     ctx.register_tag(law.ModelTag, law)
     bundle.held.append(schedule)
     bundle.fsw["translation"] = law
-    bundle.ext_ft.cmdForceBodyInMsg.subscribeTo(law.forceOutMsg)
+    apply_body_force(ctx, bundle, law.forceOutMsg)
     ctx.add_scenario_recorder(f"{name}.waypoint_force", law.forceOutMsg, task=FSW_TASK)
 
 

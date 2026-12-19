@@ -1131,7 +1131,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `translation` | `type` ∈ {`dock`, `etSphericalControl`, `hillFrameRelative`, `inertialCartFeedback`, `meanOEFeedback`, `smallBodyWaypoint`, `spacecraftReconfig`} | `None` |  |  |
 | `small_body_nav` | `SmallBodyNavConfig` / `null` | `None` |  |  |
 | `thruster_platform` | `ThrusterPlatformConfig` / `null` | `None` |  |  |
-| `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
+| `momentum_management` | `type` ∈ {`mtbMomentumManagement`, `mtbMomentumManagementSimple`, `thrMomentumDumping`, `thrustRWDesat`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
 | `reference_rotation` | `type` ∈ {`eulerRotation`, `mrpRotation`} | `None` |  |  |
@@ -1369,6 +1369,7 @@ Relative navigation near a small body: [spacecraft.fsw.small_body_nav].
 | `ki` | float | `0.0` |  |  |
 | `fire` | bool | `True` |  |  |
 | `cm_estimation` | `CmEstimationConfig` / `null` | `None` |  |  |
+| `motors` | `PlatformMotors` / `null` | `None` |  |  |
 
 ### `[spacecraft.fsw.thruster_platform.cm_estimation]`
 thrustCMEstimation for a thruster platform.
@@ -1379,6 +1380,17 @@ thrustCMEstimation for a thruster platform.
 | `initial_sigma_m` | float | `0.05` |  |  |
 | `noise_sigma` | float | `1e-05` |  |  |
 | `attitude_tolerance` | float | `1e-06` |  |  |
+
+### `[spacecraft.fsw.thruster_platform.motors]`
+PID motors that drive a thruster platform's axes, through torqueScheduler.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `kp` | float |  | ✅ |  |
+| `kd` | float | `0.0` |  |  |
+| `ki` | float | `0.0` |  |  |
+| `schedule` | `both` / `first` / `second` | `'both'` |  |  |
+| `switch_s` | float | `0.0` |  |  |
 
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].

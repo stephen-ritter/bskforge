@@ -25,6 +25,7 @@ from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import build_dock, joint_named
+from bskforge.build.forces import apply_inertial_force
 from bskforge.build.formation_control import (
     build_electrostatic_tractor,
     build_inertial_cart_feedback,
@@ -287,7 +288,7 @@ def _build_mean_oe_feedback(
     ctx.add_fsw(controller)
     ctx.register_tag(controller.ModelTag, controller)
     bundle.fsw["translation"] = controller
-    bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(controller.forceOutMsg)
+    apply_inertial_force(ctx, bundle, controller.forceOutMsg)
     ctx.add_scenario_recorder(
         f"{name}.formation_force", controller.forceOutMsg, task=FSW_TASK
     )
@@ -365,7 +366,7 @@ def _build_hold(ctx: SimContext, bundle: SpacecraftBundle, cfg: Any) -> None:
         _thruster_set(bundle).effector.cmdsInMsg.subscribeTo(on_times_msg)
     else:
         on_times_msg = None
-        bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(hold.commanded_msg)
+        apply_inertial_force(ctx, bundle, hold.commanded_msg)
 
     ctx.add_scenario_recorder(
         f"{name}.hold_demand", controller.forceOutMsg, task=FSW_TASK

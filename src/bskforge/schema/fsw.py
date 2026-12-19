@@ -921,21 +921,27 @@ class RwMotorTorqueAllocation(PassthroughModel):
 class ThrusterTorqueAllocation(PassthroughModel):
     """Map commanded torque to thruster pulses: ``type = "thrusterTorque"``.
 
-    Uses ``thrForceMapping`` followed by a firing-logic stage.
+    Uses ``thrForceMapping`` followed by a firing-logic stage. With
+    ``carry_force`` the thrusters also deliver the translation law's force
+    through ``forceTorqueThrForceMapping``, in place of the ideal force.
 
     Attributes:
         force_sign: Sign convention between commanded and produced torque.
         ang_err_thresh: Null-space steering angle threshold [rad]; above pi
             disables re-steering.
-        firing: ``"schmitt"`` adds hysteresis; ``"round"`` snaps on-times.
+        firing: ``"schmitt"`` adds hysteresis; ``"round"`` snaps on-times;
+            ``"remainder"`` carries each on-time's unfired fraction to the
+            next step (``thrFiringRemainder``).
         level_on: Schmitt trigger turn-on force fraction (of peak force).
         level_off: Schmitt trigger turn-off force fraction.
+        carry_force: Map the translation law's force onto the thrusters too.
     """
 
     type: Literal["thrusterTorque"] = "thrusterTorque"
     force_sign: Literal[-1, 1] = 1
     ang_err_thresh: float | None = None
-    firing: Literal["schmitt", "round"] = "schmitt"
+    firing: Literal["schmitt", "round", "remainder"] = "schmitt"
+    carry_force: bool = False
     min_fire_time: float = Field(0.002, gt=0, description="Min on-time [s]")
     level_on: float = Field(0.75, gt=0, le=1)
     level_off: float = Field(0.25, ge=0, lt=1)
@@ -1013,14 +1019,57 @@ class MtbMomentumManagementSimpleMM(PassthroughModel):
 
     Attributes:
         kp: Proportional gain on the wheel-momentum error.
+        feedforward: Take the bars' torque out of the wheels' command
+            (``mtbFeedforward``); needs the ``rwMotorTorque`` allocation.
     """
 
     type: Literal["mtbMomentumManagementSimple"] = "mtbMomentumManagementSimple"
     kp: float = Field(0.003, gt=0)
+    feedforward: bool = False
+
+
+class MtbMomentumManagementMM(PassthroughModel):
+    """Hold the wheels at set speeds with MTBs: ``type = "mtbMomentumManagement"``.
+
+    ``mtbMomentumManagement`` sits between the ``rwMotorTorque`` allocation and
+    the wheels: it commands dipoles whose torque moves each wheel toward its
+    target speed, and adds to the wheel torques the part that cancels the bars'
+    torque on the body. Requires ``reactionWheels`` and ``mtb`` effectors plus
+    an ``[environment.magnetic_field]`` model.
+
+    Attributes:
+        gain: Gain on the wheel-speed error (``cGain``) [1/s].
+        target_speeds_rpm: Speed each wheel is driven toward; 0 when unset.
+    """
+
+    type: Literal["mtbMomentumManagement"] = "mtbMomentumManagement"
+    gain: float = Field(0.003, gt=0)
+    target_speeds_rpm: list[float] | None = None
+
+
+class ThrustRWDesat(PassthroughModel):
+    """Unload the wheels with thruster pulses: ``type = "thrustRWDesat"``.
+
+    ``thrustRWDesat`` fires the thruster whose torque best opposes the wheel
+    momentum once it passes ``threshold``, one pulse per ``firing_period_s``.
+
+    Attributes:
+        threshold: Momentum magnitude that starts a dump [N*m*s].
+        firing_period_s: Seconds between pulses.
+        max_firing_s: Longest pulse [s].
+    """
+
+    type: Literal["thrustRWDesat"] = "thrustRWDesat"
+    threshold: float = Field(0.01, gt=0)
+    firing_period_s: float = Field(10.0, gt=0)
+    max_firing_s: float = Field(1.0, gt=0)
 
 
 MomentumManagementConfig = Annotated[
-    ThrMomentumDumping | MtbMomentumManagementSimpleMM,
+    ThrMomentumDumping
+    | MtbMomentumManagementSimpleMM
+    | MtbMomentumManagementMM
+    | ThrustRWDesat,
     Field(discriminator="type"),
 ]
 
@@ -1093,6 +1142,26 @@ class CmEstimationConfig(ScenarioModel):
     attitude_tolerance: float = Field(1.0e-6, gt=0)
 
 
+class PlatformMotors(ScenarioModel):
+    """PID motors that drive a thruster platform's axes, through ``torqueScheduler``.
+
+    Attributes:
+        kp: Angle gain [N*m/rad].
+        kd: Rate gain [N*m*s/rad].
+        ki: Integral gain [N*m/(rad*s)].
+        schedule: ``"both"`` drives both axes at once; ``"first"`` drives the
+            first axis until ``switch_s`` and then the second; ``"second"``
+            the reverse. An axis not driven is locked.
+        switch_s: When a ``"first"`` or ``"second"`` schedule changes axis [s].
+    """
+
+    kp: float = Field(gt=0)
+    kd: float = Field(0.0, ge=0)
+    ki: float = Field(0.0, ge=0)
+    schedule: Literal["both", "first", "second"] = "both"
+    switch_s: float = Field(0.0, ge=0)
+
+
 class ThrusterPlatformConfig(ScenarioModel):
     """``[spacecraft.fsw.thruster_platform]``: aim a gimballed thruster.
 
@@ -1100,7 +1169,8 @@ class ThrusterPlatformConfig(ScenarioModel):
     mounted ``thruster`` points through the centre of mass, offset by ``k``
     times the wheel momentum to dump it; ``thrusterPlatformState`` gives the
     thruster's body-frame direction and location from the axis angles. Each
-    axis tracks its reference with the body's own stiffness and damping.
+    axis tracks its reference with the body's own stiffness and damping, or
+    with ``motors``.
 
     Attributes:
         body: The ``spinningBodyTwoDOF`` carrying the thruster.
@@ -1113,6 +1183,7 @@ class ThrusterPlatformConfig(ScenarioModel):
         ki: Momentum-dumping integral gain.
         fire: Fire the thruster continuously.
         cm_estimation: Estimate the centre of mass in flight.
+        motors: Drive the axes with motors instead of their springs.
     """
 
     body: str
@@ -1127,6 +1198,7 @@ class ThrusterPlatformConfig(ScenarioModel):
     ki: float = Field(0.0, ge=0)
     fire: bool = True
     cm_estimation: CmEstimationConfig | None = None
+    motors: PlatformMotors | None = None
 
 
 class FswSection(PassthroughModel):
