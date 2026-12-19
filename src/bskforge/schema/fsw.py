@@ -470,8 +470,32 @@ class DipoleMappingAllocation(PassthroughModel):
     steering_matrix: list[float] | None = Field(None, description="9 entries")
 
 
+class CmgSteeringAllocation(PassthroughModel):
+    """Steer control moment gyros to the commanded torque: ``type = "cmgSteering"``.
+
+    ``vscmgVelocitySteering`` turns the torque into wheel accelerations and
+    gimbal rates, weighting the wheels up near a gimbal singularity;
+    ``vscmgGimbalRateServo`` turns those into motor torques.
+
+    Attributes:
+        mu: Singularity weighting rate; larger shifts effort to the wheels sooner.
+        wheel_weight: Wheel-acceleration weight away from a singularity.
+        gimbal_weight: Gimbal-rate weight.
+        gimbal_rate_gain: Servo gain on the gimbal-rate error [1/s].
+    """
+
+    type: Literal["cmgSteering"] = "cmgSteering"
+    mu: float = Field(1e-9, ge=0, description="Singularity weighting rate [-]")
+    wheel_weight: float = Field(200.0, gt=0, description="Wheel weight [-]")
+    gimbal_weight: float = Field(1.0, gt=0, description="Gimbal weight [-]")
+    gimbal_rate_gain: float = Field(1.0, gt=0, description="K_gammaDot [1/s]")
+
+
 AllocationConfig = Annotated[
-    RwMotorTorqueAllocation | ThrusterTorqueAllocation | DipoleMappingAllocation,
+    RwMotorTorqueAllocation
+    | ThrusterTorqueAllocation
+    | DipoleMappingAllocation
+    | CmgSteeringAllocation,
     Field(discriminator="type"),
 ]
 
@@ -579,6 +603,10 @@ class FswSection(PassthroughModel):
         translation: Holds a point in another vehicle's Hill frame.
         momentum_management: Wheel momentum dumping through thrusters or MTBs.
         desaturation: Wheel-speed null-space steering.
+        mass_properties: ``"configured"`` gives the flight software the hub's
+            mass and inertia; ``"live"`` gives it the whole vehicle's as they
+            change, through ``simpleMassProps``, so draining fuel, slosh and
+            moving parts reach the modules that read them every step.
     """
 
     guidance: GuidanceConfig | None = None
@@ -596,6 +624,7 @@ class FswSection(PassthroughModel):
     translation: TranslationConfig | None = None
     momentum_management: MomentumManagementConfig | None = None
     desaturation: DesaturationConfig | None = None
+    mass_properties: Literal["configured", "live"] = "configured"
 
     @model_validator(mode="after")
     def _deadband_needs_control(self) -> FswSection:

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from bskforge.build import camera, environment, power, recorders, thermal, viz
 from bskforge.build.bodies import build_bodies
 from bskforge.build.comm import build_comm_links, build_station_links
+from bskforge.build.constraints import build_constraints
 from bskforge.build.context import SimContext
 from bskforge.build.disturbances import build_disturbances
 from bskforge.build.downlink import build_downlinks
@@ -78,6 +79,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     for sc_cfg in config.spacecraft:
         build_vehicle(ctx, sc_cfg)
+    build_constraints(ctx)
 
     environment.build_environment(ctx)
 

@@ -58,6 +58,16 @@ class ThrusterBundle:
 
 
 @dataclass
+class CmgBundle:
+    """Control moment gyro handles needed by later phases."""
+
+    effector: Any
+    cfg_msg: Any  # FSW ``VSCMGArrayConfigMsg``
+    recorder_cfg: Any = None
+    cmd_src_msg: Any = None  # message driving ``effector.cmdsInMsg``
+
+
+@dataclass
 class MtbBundle:
     """Magnetic torque-bar effector handles needed by later phases."""
 
@@ -77,6 +87,7 @@ class SpacecraftBundle:
     rw: RwBundle | None = None
     thruster: ThrusterBundle | None = None
     mtb: MtbBundle | None = None
+    cmg: CmgBundle | None = None
     resolved_env: Any = None
     fsw: dict[str, Any] = field(default_factory=dict)
     sensor_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)

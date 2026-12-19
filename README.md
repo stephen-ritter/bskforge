@@ -204,6 +204,34 @@ bus, each named by its class in `type`:
 
 See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
 
+## Propellant and mass
+
+- `fuel_tank.slosh` adds sloshing propellant to a thruster set's tank: a `spring`
+  mass along one axis (`linearSpringMassDamper`) or a `pendulum` about the tank
+  center (`sphericalPendulum`). Each mass adds to `fuel_mass`; modules are
+  tagged `<vehicle>_slosh<n>`.
+- `dynamics = "firstOrder"` on a thruster set uses `thrusterStateEffector`:
+  thrust rises and decays at each device's `cutoff_frequency` [rad/s].
+- `[spacecraft.fsw] mass_properties = "live"` feeds the flight software the
+  whole vehicle's mass, center of mass and inertia through `simpleMassProps`,
+  in place of the hub's configured values. Modules that read the vehicle
+  configuration every step (`thrForceMapping`, `inertialUKF`) follow the
+  draining propellant; most control laws read it once at reset.
+- A `type = "cmgs"` effector is a set of variable-speed control moment gyros
+  (`vscmgStateEffector`), each a wheel on a gimbal. `allocation = { type =
+  "cmgSteering" }` steers them to the commanded torque through
+  `vscmgVelocitySteering` and `vscmgGimbalRateServo`. Streams are
+  `<vehicle>.cmg_states` (wheel speeds, gimbal angles and rates) and
+  `<vehicle>.cmg_cmds`.
+- `[[constraints]]` joins two spacecraft at a point each
+  (`constraintDynamicEffector`), holding their separation and relative
+  attitude as a docked stack. The joint places the `child`, which declares no
+  orbit or initial attitude, and the joined vehicles integrate together with
+  RKF45. Basilisk 2.12.2 cannot release a joint: its status message stops
+  only the logged force.
+
+See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -302,6 +330,7 @@ Every example is executed by the test suite:
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
+| `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
@@ -324,7 +353,9 @@ guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
 `vehiclePoint`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority), thruster
-sets with force-mapping and Schmitt/round firing, magnetic torque bars,
+sets with force-mapping and Schmitt/round firing, first-order thrust and
+propellant slosh, control moment gyros with steering, joints between
+spacecraft, live FSW mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,
 `mtbMomentumManagementSimple`) and null-space desaturation,
 multi-spacecraft scenarios, RF comm links (spacecraft/ground antennas

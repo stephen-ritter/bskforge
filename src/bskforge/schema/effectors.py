@@ -92,6 +92,64 @@ class ThrusterDevice(PassthroughModel):
         "under pulses authority",
     )
     model: str = "Blank_Thruster"
+    cutoff_frequency: float | None = Field(
+        None,
+        gt=0,
+        description="Thrust rise and decay rate [rad/s]; firstOrder sets only",
+    )
+
+
+class SpringSlosh(ScenarioModel):
+    """Slosh mass on a spring along one axis: ``type = "spring"``.
+
+    Attributes:
+        mass: Sloshing propellant mass, carried in addition to ``fuel_mass``.
+        k: Spring stiffness along ``direction_B``.
+        c: Damping along ``direction_B``.
+        position_B: Equilibrium position in the body frame; the tank center
+            when unset.
+        direction_B: Slosh axis in the body frame.
+        rho_init: Initial displacement along the axis.
+        rho_dot_init: Initial rate along the axis.
+    """
+
+    type: Literal["spring"] = "spring"
+    mass: float = Field(gt=0, description="Slosh mass [kg]")
+    k: float = Field(gt=0, description="Spring stiffness [N/m]")
+    c: float = Field(0.0, ge=0, description="Damping [N*s/m]")
+    position_B: Vec3 | None = None
+    direction_B: Vec3 = [1.0, 0.0, 0.0]
+    rho_init: float = Field(0.0, description="Initial displacement [m]")
+    rho_dot_init: float = Field(0.0, description="Initial rate [m/s]")
+
+    @model_validator(mode="after")
+    def _axis_is_nonzero(self) -> SpringSlosh:
+        if not any(self.direction_B):
+            raise ValueError("spring slosh: direction_B must be non-zero")
+        return self
+
+
+class PendulumSlosh(ScenarioModel):
+    """Slosh mass on a spherical pendulum about the tank center: ``type = "pendulum"``.
+
+    Attributes:
+        mass: Sloshing propellant mass, carried in addition to ``fuel_mass``.
+        length: Distance from the tank center to the pendulum mass.
+        damping: Damping about each pendulum axis.
+        phi_dot_init: Initial rate about the first swing axis.
+        theta_dot_init: Initial rate about the second swing axis.
+    """
+
+    type: Literal["pendulum"] = "pendulum"
+    mass: float = Field(gt=0, description="Slosh mass [kg]")
+    length: float = Field(gt=0, description="Pendulum length [m]")
+    damping: float = Field(0.0, ge=0, description="Damping [N*s/m]")
+    phi_dot_init: float = Field(0.0, description="Initial swing rate [rad/s]")
+    theta_dot_init: float = Field(0.0, description="Initial swing rate [rad/s]")
+
+
+SloshConfig = Annotated[SpringSlosh | PendulumSlosh, Field(discriminator="type")]
+"""Discriminated slosh union for ``[[spacecraft.effectors.fuel_tank.slosh]]``."""
 
 
 class FuelTankConfig(ScenarioModel):
@@ -103,11 +161,13 @@ class FuelTankConfig(ScenarioModel):
         radius_m: Constant-volume tank radius; the load stays centered, so only
             mass (not CoM migration) enters the dynamics.
         position_B: Tank center in the body frame [m].
+        slosh: Sloshing masses that move inside the tank.
     """
 
     fuel_mass: float = Field(gt=0, description="Propellant load [kg]")
     radius_m: float = Field(0.1, gt=0, description="Tank radius [m]")
     position_B: Vec3 = [0.0, 0.0, 0.0]
+    slosh: list[SloshConfig] = Field(default_factory=list)
 
 
 class ThrustersConfig(PassthroughModel):
@@ -116,11 +176,15 @@ class ThrustersConfig(PassthroughModel):
     Attributes:
         thrusters: Individual thruster devices of this set.
         fuel_tank: Optional propellant tank; without one the set never runs dry.
+        dynamics: ``"instant"`` switches thrust on and off with the command;
+            ``"firstOrder"`` makes it rise and decay at each device's
+            ``cutoff_frequency``.
     """
 
     type: Literal["thrusters"] = "thrusters"
     thrusters: list[ThrusterDevice] = Field(default_factory=list)
     fuel_tank: FuelTankConfig | None = None
+    dynamics: Literal["instant", "firstOrder"] = "instant"
 
     @model_validator(mode="after")
     def _require_thrusters(self) -> ThrustersConfig:
@@ -129,6 +193,16 @@ class ThrustersConfig(PassthroughModel):
                 "a thrusters effector needs at least one "
                 "[[spacecraft.effectors.thrusters.thrusters]] entry"
             )
+        if self.dynamics == "instant":
+            named = [
+                d.name or str(i)
+                for i, d in enumerate(self.thrusters)
+                if d.cutoff_frequency
+            ]
+            if named:
+                raise ValueError(
+                    f'thrusters {named}: cutoff_frequency needs dynamics = "firstOrder"'
+                )
         return self
 
 
@@ -163,6 +237,93 @@ class MtbConfig(PassthroughModel):
         if not self.bars:
             raise ValueError(
                 "an mtb effector needs at least one [[spacecraft.effectors.bars]] entry"
+            )
+        return self
+
+
+class CmgDevice(PassthroughModel):
+    """One variable-speed control moment gyro: a spinning wheel on a gimbal.
+
+    Attributes:
+        name: Optional device label.
+        gimbal_axis_B: Gimbal axis in the body frame.
+        spin_axis_B: Wheel spin axis at zero gimbal angle; perpendicular to
+            ``gimbal_axis_B``.
+        position_B: Gimbal frame origin in the body frame.
+        wheel_speed_rpm: Initial wheel speed, and the nominal speed the
+            steering law weighs against.
+        gimbal_angle_deg: Initial gimbal angle.
+        max_wheel_speed_rpm: Wheel speed limit.
+        max_wheel_torque: Wheel motor torque limit; unlimited when unset.
+        max_gimbal_torque: Gimbal motor torque limit; unlimited when unset.
+        wheel_inertia: Wheel inertia about its spin, transverse and gimbal axes.
+        gimbal_inertia: Gimbal frame inertia about its spin, transverse and
+            gimbal axes.
+        wheel_mass: Wheel mass.
+        gimbal_mass: Gimbal mass.
+        params: Extra ``VSCMGConfigMsgPayload`` fields (e.g. ``U_s``, ``U_d``,
+            ``VSCMGModel``).
+    """
+
+    name: str | None = None
+    gimbal_axis_B: Vec3
+    spin_axis_B: Vec3
+    position_B: Vec3 = [0.0, 0.0, 0.0]
+    wheel_speed_rpm: float = Field(2000.0, description="Initial wheel speed [rpm]")
+    gimbal_angle_deg: float = Field(0.0, description="Initial gimbal angle [deg]")
+    max_wheel_speed_rpm: float = Field(
+        6000.0, gt=0, description="Wheel speed limit [rpm]"
+    )
+    max_wheel_torque: float | None = Field(
+        None, gt=0, description="Wheel torque limit [N*m]"
+    )
+    max_gimbal_torque: float | None = Field(
+        None, gt=0, description="Gimbal torque limit [N*m]"
+    )
+    wheel_inertia: Vec3 = Field(
+        [0.1, 0.05, 0.05], description="Wheel inertia, spin/transverse/gimbal [kg*m^2]"
+    )
+    gimbal_inertia: Vec3 = Field(
+        [0.1, 0.2, 0.3], description="Gimbal inertia, spin/transverse/gimbal [kg*m^2]"
+    )
+    wheel_mass: float = Field(6.0, gt=0, description="Wheel mass [kg]")
+    gimbal_mass: float = Field(6.0, gt=0, description="Gimbal mass [kg]")
+
+    @model_validator(mode="after")
+    def _axes_are_perpendicular(self) -> CmgDevice:
+        g, s = self.gimbal_axis_B, self.spin_axis_B
+        ng = sum(c * c for c in g) ** 0.5
+        ns = sum(c * c for c in s) ** 0.5
+        if ng == 0 or ns == 0:
+            raise ValueError("cmg: gimbal_axis_B and spin_axis_B must be non-zero")
+        if abs(sum(a * b for a, b in zip(g, s, strict=True))) > 1e-6 * ng * ns:
+            raise ValueError("cmg: spin_axis_B must be perpendicular to gimbal_axis_B")
+        if abs(self.wheel_speed_rpm) > self.max_wheel_speed_rpm:
+            raise ValueError("cmg: wheel_speed_rpm is above max_wheel_speed_rpm")
+        return self
+
+
+class CmgsConfig(PassthroughModel):
+    """Control moment gyro set: ``type = "cmgs"``.
+
+    Steered by an ``allocation = { type = "cmgSteering" }``, or by commands
+    written to the effector's ``cmdsInMsg``.
+
+    Attributes:
+        devices: Individual gyros of this set.
+        recorder: Recorder for the wheel speeds and gimbal angles.
+    """
+
+    type: Literal["cmgs"] = "cmgs"
+    devices: list[CmgDevice] = Field(default_factory=list)
+    recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _require_devices(self) -> CmgsConfig:
+        if not self.devices:
+            raise ValueError(
+                "a cmgs effector needs at least one "
+                "[[spacecraft.effectors.devices]] entry"
             )
         return self
 
@@ -325,7 +486,7 @@ DisturbanceConfig = Annotated[
 
 
 EffectorConfig = Annotated[
-    ReactionWheelsConfig | ThrustersConfig | MtbConfig,
+    ReactionWheelsConfig | ThrustersConfig | MtbConfig | CmgsConfig,
     Field(discriminator="type"),
 ]
 """Discriminated effector union for ``[[spacecraft.effectors]]``."""

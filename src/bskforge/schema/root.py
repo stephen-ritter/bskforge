@@ -20,6 +20,7 @@ from bskforge.schema.comm import (
     site_antenna_tag,
     vehicle_antenna_tag,
 )
+from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
@@ -53,6 +54,7 @@ class ScenarioConfig(ScenarioModel):
     ground_station: list[GroundStationEntry] = Field(default_factory=list)
     comm_links: list[CommLinkConfig] = Field(default_factory=list)
     formations: list[FormationConfig] = Field(default_factory=list)
+    constraints: list[ConstraintConfig] = Field(default_factory=list)
     logging: LoggingSection = Field(default_factory=LoggingSection)
     visualization: VisualizationSection = Field(default_factory=VisualizationSection)
     camera: list[CameraSection] = Field(default_factory=list)
@@ -111,6 +113,7 @@ class ScenarioConfig(ScenarioModel):
         for sc in self.spacecraft:
             self._check_fsw(sc, names)
         self._check_formations(names)
+        self._check_constraints(names)
         self._check_ground_stations()
         self._check_comm_links(names)
         self._check_monte_carlo(names)
@@ -142,6 +145,7 @@ class ScenarioConfig(ScenarioModel):
                 "rwMotorTorque": "reactionWheels",
                 "thrusterTorque": "thrusters",
                 "dipoleMapping": "mtb",
+                "cmgSteering": "cmgs",
             }[fsw.allocation.type]
             if not sc.has_effector(effector_type):
                 raise ValueError(
@@ -206,6 +210,33 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"formation {form.name!r}: members {missing} are not "
                     "[[spacecraft]] names"
+                )
+
+    def _check_constraints(self, names: list[str]) -> None:
+        _refuse_duplicates("constraint names", [c.name for c in self.constraints])
+        _refuse_duplicates(
+            "constraint children (a vehicle is placed by one joint)",
+            [c.child for c in self.constraints],
+        )
+        by_name = {sc.name: sc for sc in self.spacecraft}
+        for joint in self.constraints:
+            missing = [n for n in (joint.parent, joint.child) if n not in names]
+            if missing:
+                raise ValueError(
+                    f"constraint {joint.name!r}: {missing} are not [[spacecraft]] names"
+                )
+            if names.index(joint.parent) > names.index(joint.child):
+                raise ValueError(
+                    f"constraint {joint.name!r}: list parent {joint.parent!r} before "
+                    f"child {joint.child!r} in [[spacecraft]]; Basilisk solves the "
+                    "parent first"
+                )
+            child = by_name[joint.child]
+            placed = child.attitude is not None and child.attitude.initial is not None
+            if child.orbit is not None or placed:
+                raise ValueError(
+                    f"constraint {joint.name!r}: the joint places {joint.child!r}; "
+                    "remove its orbit and attitude.initial"
                 )
 
     def _check_ground_stations(self) -> None:
