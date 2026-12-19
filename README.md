@@ -167,6 +167,36 @@ observe: nothing caps torque, disables a sensor or stops the simulation when
 the battery is empty. A power section on a world with no `[environment.eclipse]`
 still gets the shared eclipse module, since the array needs shadowing.
 
+## Articulated bodies
+
+`[[spacecraft.bodies]]` attaches Basilisk state effectors that move relative to the
+bus, each named by its class in `type`:
+
+| `type` | Basilisk effector | stages |
+| --- | --- | --- |
+| `spinningBodyOneDOF` | `spinningBodyOneDOFStateEffector` | `axis` |
+| `spinningBodyTwoDOF` | `spinningBodyTwoDOFStateEffector` | `axes` (2) |
+| `spinningBodyNDOF` | `spinningBodyNDOFStateEffector` | `axes` |
+| `linearTranslationOneDOF` | `linearTranslationOneDOFStateEffector` | `axis` |
+| `linearTranslationNDOF` | `linearTranslationNDOFStateEffector` | `axes` |
+| `dualHingedRigidBody` | `dualHingedRigidBodyStateEffector` | `panels` (2) |
+| `nHingedRigidBody` | `nHingedRigidBodyStateEffector` | `panels` |
+| `prescribedMotion` | `prescribedMotionStateEffector` | `rotation`, `translation` |
+
+- A stage with `angle_ref_deg` or `offset_ref_m` has its spring pull toward that
+  reference; `locked = true` holds it at its initial state.
+- `[spacecraft.hinge.motor]` and a one-axis spinning body's `motor` drive the joint
+  to `angle_deg`, or along a `profile` ramp (`hingedBodyLinearProfiler`), through
+  `hingedRigidBodyMotor`; `ki_Nm_per_rad_s` selects `hingedRigidBodyPIDMotor`.
+- A `prescribedMotion` body follows `prescribedRotation1DOF` (or `prescribedRot2DOF`
+  with `type = "rotation2DOF"`) and `prescribedLinearTranslation` profiles.
+- Streams are `<vehicle>.body_<name>`, `body_<name>_<n>` for stage *n* of a chain,
+  `body_<name>_rotation`/`_translation` for a prescribed body, and `_motor` for a
+  motor's torque. Modules are tagged `<vehicle>_<name>` with `_motor`, `_profile`,
+  `_rotation` or `_translation` for the parts that drive them.
+
+See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -264,6 +294,7 @@ Every example is executed by the test suite:
 | `comm_links.toml` | station link + crosslink RF link budgets |
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
+| `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |

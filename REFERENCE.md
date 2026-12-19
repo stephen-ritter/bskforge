@@ -135,6 +135,7 @@ Planet shadow model: [environment.eclipse].
 | `css_constellations` | array[table] |  |  |  |
 | `effectors` | array[`type` ∈ {`mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
 | `hinge` | array[table] |  |  |  |
+| `bodies` | array[`type` ∈ {`dualHingedRigidBody`, `linearTranslationNDOF`, `linearTranslationOneDOF`, `nHingedRigidBody`, `prescribedMotion`, `spinningBodyNDOF`, `spinningBodyOneDOF`, `spinningBodyTwoDOF`}] |  |  |  |
 | `disturbances` | array[`type` ∈ {`drag`, `externalTorque`, `gravityGradient`, `solarRadiationPressure`, `torquePulse`}] |  |  |  |
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
@@ -403,9 +404,309 @@ One hinged appendage: [[spacecraft.hinge]].
 | `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
 | `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
 | `angle_ref_deg` | float | `0.0` |  | thetaRef [deg] |
+| `motor` | `MotorConfig` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
+### `[spacecraft.hinge.motor]`
+A motor that holds a hinge or a one-axis spinning body at a target angle.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `kp_Nm_per_rad` | float |  | ✅ | K [N m/rad] |
+| `kd_Nm_s_per_rad` | float | `0.0` |  | P [N m s/rad] |
+| `ki_Nm_per_rad_s` | float / `null` | `None` |  | I [N m/(rad s)]; set to use hingedRigidBodyPIDMotor |
+| `max_torque_Nm` | float / `null` | `None` |  | uMax [N m] |
+| `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
+| `profile` | `LinearProfile` / `null` | `None` |  |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+
+### `[spacecraft.hinge.motor.profile]`
+A ramp from one angle to another: Basilisk's hingedBodyLinearProfiler.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `start_s` | float |  | ✅ | startTime [s] |
+| `end_s` | float |  | ✅ | endTime [s] |
+| `start_deg` | float |  | ✅ | startTheta [deg] |
+| `end_deg` | float |  | ✅ | endTheta [deg] |
+
+### `[spacecraft.hinge.motor.recorder]`
+Recorder settings for a single message stream.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `True` |  |  |
+| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
+
 ### `[spacecraft.hinge.recorder]`
+Recorder settings for a single message stream.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `True` |  |  |
+| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
+
+### `[[spacecraft.bodies]]` — `spinningBodyOneDOF`
+spinningBodyOneDOFStateEffector: one rotating stage, maybe on a motor.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `axis` | `SpinningAxis` |  | ✅ |  |
+| `motor` | `MotorConfig` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.axis]`
+One rotating stage of a spinning body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | ISPntSc_S about the stage CoM [kg m^2] |
+| `location` | array[float] |  |  | [m] |
+| `com_S` | array[float] |  |  | r_ScS_S [m] |
+| `axis_S` | array[float] |  |  | sHat_S |
+| `sigma_S0P` | array[float] |  |  | MRP |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
+| `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+
+### `[spacecraft.bodies.motor]`
+A motor that holds a hinge or a one-axis spinning body at a target angle.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `kp_Nm_per_rad` | float |  | ✅ | K [N m/rad] |
+| `kd_Nm_s_per_rad` | float | `0.0` |  | P [N m s/rad] |
+| `ki_Nm_per_rad_s` | float / `null` | `None` |  | I [N m/(rad s)]; set to use hingedRigidBodyPIDMotor |
+| `max_torque_Nm` | float / `null` | `None` |  | uMax [N m] |
+| `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
+| `profile` | `LinearProfile` / `null` | `None` |  |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+
+### `[spacecraft.bodies.motor.profile]`
+A ramp from one angle to another: Basilisk's hingedBodyLinearProfiler.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `start_s` | float |  | ✅ | startTime [s] |
+| `end_s` | float |  | ✅ | endTime [s] |
+| `start_deg` | float |  | ✅ | startTheta [deg] |
+| `end_deg` | float |  | ✅ | endTheta [deg] |
+
+### `[spacecraft.bodies.motor.recorder]`
+Recorder settings for a single message stream.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `True` |  |  |
+| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
+
+### `[[spacecraft.bodies]]` — `spinningBodyTwoDOF`
+spinningBodyTwoDOFStateEffector: two stages, the second on the first.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `axes` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.bodies.axes]]`
+One rotating stage of a spinning body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | ISPntSc_S about the stage CoM [kg m^2] |
+| `location` | array[float] |  |  | [m] |
+| `com_S` | array[float] |  |  | r_ScS_S [m] |
+| `axis_S` | array[float] |  |  | sHat_S |
+| `sigma_S0P` | array[float] |  |  | MRP |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
+| `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+
+### `[[spacecraft.bodies]]` — `spinningBodyNDOF`
+spinningBodyNDOFStateEffector: a chain of rotating stages.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `axes` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.bodies.axes]]`
+One rotating stage of a spinning body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | ISPntSc_S about the stage CoM [kg m^2] |
+| `location` | array[float] |  |  | [m] |
+| `com_S` | array[float] |  |  | r_ScS_S [m] |
+| `axis_S` | array[float] |  |  | sHat_S |
+| `sigma_S0P` | array[float] |  |  | MRP |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+| `angle_ref_deg` | float / `null` | `None` |  | reference angle the spring pulls toward [deg] |
+| `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+
+### `[[spacecraft.bodies]]` — `linearTranslationOneDOF`
+linearTranslationOneDOFStateEffector: one body sliding along an axis.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `axis` | `TranslatingAxis` |  | ✅ |  |
+
+### `[spacecraft.bodies.axis]`
+One sliding stage of a translating body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | IPntFc_F about the stage CoM [kg m^2] |
+| `location` | array[float] |  |  | [m] |
+| `com_F` | array[float] |  |  | r_FcF_F [m] |
+| `axis_P` | array[float] |  |  | fHat |
+| `sigma_FP` | array[float] |  |  | MRP |
+| `stiffness_N_per_m` | float | `0.0` |  | k [N/m] |
+| `damping_N_s_per_m` | float | `0.0` |  | c [N s/m] |
+| `offset_init_m` | float | `0.0` |  | rhoInit [m] |
+| `rate_init_m_s` | float | `0.0` |  | rhoDotInit [m/s] |
+| `offset_ref_m` | float / `null` | `None` |  | reference offset the spring pulls toward [m] |
+| `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+
+### `[[spacecraft.bodies]]` — `linearTranslationNDOF`
+linearTranslationNDOFStateEffector: a chain of sliding stages.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `axes` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.bodies.axes]]`
+One sliding stage of a translating body.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | IPntFc_F about the stage CoM [kg m^2] |
+| `location` | array[float] |  |  | [m] |
+| `com_F` | array[float] |  |  | r_FcF_F [m] |
+| `axis_P` | array[float] |  |  | fHat |
+| `sigma_FP` | array[float] |  |  | MRP |
+| `stiffness_N_per_m` | float | `0.0` |  | k [N/m] |
+| `damping_N_s_per_m` | float | `0.0` |  | c [N s/m] |
+| `offset_init_m` | float | `0.0` |  | rhoInit [m] |
+| `rate_init_m_s` | float | `0.0` |  | rhoDotInit [m/s] |
+| `offset_ref_m` | float / `null` | `None` |  | reference offset the spring pulls toward [m] |
+| `locked` | bool | `False` |  | hold the stage fixed (motorLockInMsg) |
+
+### `[[spacecraft.bodies]]` — `dualHingedRigidBody`
+dualHingedRigidBodyStateEffector: a panel on the bus, one on that panel.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `hinge_location_B` | array[float] |  |  | r_H1B_B [m] |
+| `sigma_HB` | array[float] |  |  | MRP |
+| `hinge_spacing_m` | float |  | ✅ | l1: first hinge to second [m] |
+| `second_hinge_offset_deg` | float | `0.0` |  | thetaH2S1 [deg] |
+| `panels` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.bodies.panels]]`
+One panel of a hinged chain: mass, CoM distance from its hinge, spring.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `com_distance_m` | float |  | ✅ | d: hinge to panel CoM [m] |
+| `inertia_kg_m2` | array[float] |  | ✅ | IPntS_S about the panel CoM [kg m^2] |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+
+### `[[spacecraft.bodies]]` — `nHingedRigidBody`
+nHingedRigidBodyStateEffector: panels end to end on parallel hinges.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `hinge_location_B` | array[float] |  |  | r_HB_B [m] |
+| `sigma_HB` | array[float] |  |  | MRP |
+| `panels` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.bodies.panels]]`
+One panel of a hinged chain: mass, CoM distance from its hinge, spring.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `com_distance_m` | float |  | ✅ | d: hinge to panel CoM [m] |
+| `inertia_kg_m2` | array[float] |  | ✅ | IPntS_S about the panel CoM [kg m^2] |
+| `stiffness_Nm_per_rad` | float | `0.0` |  | k [N m/rad] |
+| `damping_Nm_s_per_rad` | float | `0.0` |  | c [N m s/rad] |
+| `angle_init_deg` | float | `0.0` |  | thetaInit [deg] |
+| `angle_rate_init_dps` | float | `0.0` |  | thetaDotInit [deg/s] |
+
+### `[[spacecraft.bodies]]` — `prescribedMotion`
+prescribedMotionStateEffector: a body moved along a set path on its mount.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+| `type` | str |  | ✅ |  |
+| `mass_kg` | float |  | ✅ | mass [kg] |
+| `inertia_kg_m2` | array[float] |  | ✅ | IPntPc_P about the body CoM [kg m^2] |
+| `mount_location_B` | array[float] |  |  | r_MB_B [m] |
+| `sigma_MB` | array[float] |  |  | MRP |
+| `com_P` | array[float] |  |  | r_PcP_P [m] |
+| `rotation` | `RotationProfile` / `Rotation2DOFProfile` / `null` | `None` |  |  |
+| `translation` | `TranslationProfile` / `null` | `None` |  |  |
+
+### `[spacecraft.bodies.translation]`
+prescribedLinearTranslation: a bang-coast-bang slide along one axis.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `axis_M` | array[float] |  |  | transHat_M |
+| `offset_init_m` | float | `0.0` |  | transPosInit [m] |
+| `offset_ref_m` | float |  | ✅ | target offset [m] |
+| `max_accel_m_s2` | float |  | ✅ | transAccelMax [m/s^2] |
+| `coast_bang_s` | float | `0.0` |  | coastOptionBangDuration [s] |
+| `smoothing_s` | float | `0.0` |  | smoothingDuration [s] |
+
+### `[[spacecraft.bodies]].recorder` — used by `spinningBodyOneDOF`, `spinningBodyTwoDOF`, `spinningBodyNDOF`, `linearTranslationOneDOF`, `linearTranslationNDOF`, `dualHingedRigidBody`, `nHingedRigidBody`, `prescribedMotion`
 Recorder settings for a single message stream.
 
 | field | type | default | required | description |

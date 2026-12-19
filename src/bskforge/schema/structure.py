@@ -16,6 +16,7 @@ from __future__ import annotations
 from pydantic import Field, model_validator
 
 from bskforge.schema.base import PassthroughModel
+from bskforge.schema.bodies import MotorConfig
 from bskforge.schema.recorder import RecorderConfig
 
 
@@ -25,10 +26,11 @@ class HingeConfig(PassthroughModel):
     Attributes:
         name: Hinge name; the state stream is ``{vehicle}.hinge_{name}``.
         sigma_HB: MRP of the hinge frame relative to the body.
-        inertia_kg_m2: Diagonal of the hinged body's inertia about the hinge
-            point, in the hinge frame.
+        inertia_kg_m2: Diagonal of the hinged body's inertia about its own
+            center of mass, in the hinge frame.
         stiffness_Nm_per_rad: Torsional stiffness; zero lets the panel swing free.
         angle_ref_deg: Angle the spring pulls the hinge toward.
+        motor: A motor that drives the hinge to a target angle.
     """
 
     name: str
@@ -51,6 +53,7 @@ class HingeConfig(PassthroughModel):
     angle_init_deg: float = Field(0.0, description="thetaInit [deg]")
     angle_rate_init_dps: float = Field(0.0, description="thetaDotInit [deg/s]")
     angle_ref_deg: float = Field(0.0, description="thetaRef [deg]")
+    motor: MotorConfig | None = None
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")

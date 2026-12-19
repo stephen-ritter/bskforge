@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bskforge.build import camera, environment, power, recorders, thermal, viz
+from bskforge.build.bodies import build_bodies
 from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.context import SimContext
 from bskforge.build.disturbances import build_disturbances
@@ -83,6 +84,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     for bundle in ctx.bundles.values():
         build_disturbances(ctx, bundle)
         build_structure(ctx, bundle)
+        build_bodies(ctx, bundle)
         for effector_cfg in bundle.config.effectors:
             builder_for(EFFECTOR_BUILDERS, effector_cfg.type, "effector")(
                 ctx, bundle, effector_cfg

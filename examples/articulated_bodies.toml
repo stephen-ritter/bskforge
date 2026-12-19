@@ -1,0 +1,97 @@
+# Articulated bodies on one bus: a solar array deployed by a hinge motor, a gimbal on a
+# two-axis spinning body, a boom on a spring, and an antenna turned by a prescribed profile.
+
+[simulation]
+name = "articulated bodies"
+duration = 120.0
+
+[simulation.dt]
+dynamics = 0.05
+fsw = 0.5
+
+[world]
+central_body = "earth"
+
+[[spacecraft]]
+name = "sc1"
+
+[spacecraft.hub]
+mass = 500.0
+
+[spacecraft.hub.inertia]
+ixx = 100.0
+iyy = 90.0
+izz = 80.0
+
+[spacecraft.orbit]
+type = "elements"
+
+[spacecraft.orbit.elements]
+a = 7.0e6
+
+# Deploys from 0 to 90 deg between t = 10 s and t = 70 s.
+[[spacecraft.hinge]]
+name = "array"
+mass_kg = 20.0
+hinge_location_B = [0.5, 0.0, 0.0]
+com_distance_m = 1.0
+inertia_kg_m2 = [2.0, 2.0, 2.0]
+
+[spacecraft.hinge.motor]
+kp_Nm_per_rad = 20.0
+kd_Nm_s_per_rad = 40.0
+max_torque_Nm = 5.0
+
+[spacecraft.hinge.motor.profile]
+start_s = 10.0
+end_s = 70.0
+start_deg = 0.0
+end_deg = 90.0
+
+# Azimuth then elevation; the springs pull each stage to its reference angle.
+[[spacecraft.bodies]]
+type = "spinningBodyTwoDOF"
+name = "gimbal"
+
+[[spacecraft.bodies.axes]]
+mass_kg = 5.0
+inertia_kg_m2 = [0.2, 0.2, 0.2]
+location = [0.0, 0.0, 0.6]
+axis_S = [0.0, 0.0, 1.0]
+stiffness_Nm_per_rad = 2.0
+damping_Nm_s_per_rad = 2.0
+angle_ref_deg = 30.0
+
+[[spacecraft.bodies.axes]]
+mass_kg = 2.0
+inertia_kg_m2 = [0.05, 0.05, 0.05]
+location = [0.0, 0.0, 0.1]
+axis_S = [0.0, 1.0, 0.0]
+stiffness_Nm_per_rad = 1.0
+damping_Nm_s_per_rad = 1.0
+angle_ref_deg = 15.0
+
+[[spacecraft.bodies]]
+type = "linearTranslationOneDOF"
+name = "boom"
+
+[spacecraft.bodies.axis]
+mass_kg = 3.0
+inertia_kg_m2 = [0.1, 0.1, 0.1]
+location = [0.0, -0.5, 0.0]
+axis_P = [0.0, -1.0, 0.0]
+stiffness_N_per_m = 20.0
+damping_N_s_per_m = 10.0
+offset_ref_m = 0.5
+
+[[spacecraft.bodies]]
+type = "prescribedMotion"
+name = "antenna"
+mass_kg = 4.0
+inertia_kg_m2 = [0.3, 0.3, 0.3]
+mount_location_B = [0.0, 0.0, -0.6]
+
+[spacecraft.bodies.rotation]
+axis_M = [0.0, 0.0, 1.0]
+angle_ref_deg = 60.0
+max_accel_dps2 = 0.5

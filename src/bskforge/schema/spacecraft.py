@@ -15,6 +15,7 @@ from pydantic import Field, field_validator, model_validator
 
 from bskforge.schema.attitude import AttitudeConfig
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
+from bskforge.schema.bodies import BodyConfig
 from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.effectors import (
     DisturbanceConfig,
@@ -99,6 +100,8 @@ class SpacecraftSection(ScenarioModel):
         css_constellations: CSS groups feeding sunline estimators.
         effectors: Control effector list.
         hinge: Hinged appendages, each a flexible structure element.
+        bodies: Articulated bodies: spinning, translating, hinged chains and
+            prescribed motion.
         disturbances: Environmental disturbance effectors.
         fsw: Flight-software stack.
         environment: Per-vehicle override of the global ``[environment]``.
@@ -119,6 +122,7 @@ class SpacecraftSection(ScenarioModel):
     css_constellations: list[CssConstellationConfig] = Field(default_factory=list)
     effectors: list[EffectorConfig] = Field(default_factory=list)
     hinge: list[HingeConfig] = Field(default_factory=list)
+    bodies: list[BodyConfig] = Field(default_factory=list)
     disturbances: list[DisturbanceConfig] = Field(default_factory=list)
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
@@ -132,7 +136,7 @@ class SpacecraftSection(ScenarioModel):
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:
-        for group in (self.sensors, self.effectors, self.hinge, self.modules):
+        for group in (self.sensors, self.effectors, self.modules):
             names = [
                 getattr(item, "name", None) or getattr(item, "type", "")
                 for item in group
@@ -142,6 +146,12 @@ class SpacecraftSection(ScenarioModel):
                     f"duplicate component names in spacecraft "
                     f"{self.name!r}: {', '.join(dupes)}"
                 )
+        joints = [h.name for h in self.hinge] + [b.name for b in self.bodies]
+        if dupes := duplicates(joints):
+            raise ValueError(
+                f"duplicate component names in spacecraft "
+                f"{self.name!r}: {', '.join(dupes)}"
+            )
         css_names = {s.name for s in self.sensors if s.type == "coarseSunSensor"}
         if duplicates(c.name for c in self.css_constellations):
             raise ValueError(

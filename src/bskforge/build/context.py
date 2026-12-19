@@ -82,6 +82,8 @@ class SpacecraftBundle:
     sensor_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     css_clusters: dict[str, tuple[Any, Any]] = field(default_factory=dict)
     hinge_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
+    body_msgs: dict[str, tuple[Any, Any]] = field(default_factory=dict)
+    held: list[Any] = field(default_factory=list)
     estimator_msg: Any = None
     modes: FswModes | None = None
     recorders: list[RecorderSpec] = field(default_factory=list)

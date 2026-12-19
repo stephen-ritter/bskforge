@@ -270,6 +270,18 @@ class TestRun:
                 },
             ),
             (
+                "articulated_bodies.toml",
+                {
+                    "sc1.state",
+                    "sc1.hinge_array",
+                    "sc1.hinge_array_motor",
+                    "sc1.body_gimbal_1",
+                    "sc1.body_gimbal_2",
+                    "sc1.body_boom",
+                    "sc1.body_antenna_rotation",
+                },
+            ),
+            (
                 "mutual_pointing.toml",
                 {
                     "chief.state",
