@@ -300,6 +300,7 @@ class TestRun:
                 "attitude_fsw.toml",
                 {
                     "relay.state",
+                    "relay.body_wing",
                     "spinner.state",
                     "spinner.control_torque",
                     "spinner.filtered_torque",

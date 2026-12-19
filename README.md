@@ -186,8 +186,10 @@ bus, each named by its class in `type`:
 - A stage with `angle_ref_deg` or `offset_ref_m` has its spring pull toward that
   reference; `locked = true` holds it at its initial state.
 - `[spacecraft.hinge.motor]` and a one-axis spinning body's `motor` drive the joint
-  to `angle_deg`, or along a `profile` ramp (`hingedBodyLinearProfiler`), through
-  `hingedRigidBodyMotor`; `ki_Nm_per_rad_s` selects `hingedRigidBodyPIDMotor`.
+  to `angle_deg`, along a `profile` ramp (`hingedBodyLinearProfiler`), or to face
+  the Sun with `track_sun = { normal_B = [...] }` (`solarArrayReference`, about
+  the joint's own axis), through `hingedRigidBodyMotor`; `ki_Nm_per_rad_s`
+  selects `hingedRigidBodyPIDMotor`.
 - A `prescribedMotion` body follows `prescribedRotation1DOF` (or `prescribedRot2DOF`
   with `type = "rotation2DOF"`) and `prescribedLinearTranslation` profiles.
 - Streams are `<vehicle>.body_<name>`, `body_<name>_<n>` for stage *n* of a chain,
@@ -491,7 +493,7 @@ Every example is executed by the test suite:
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
 | `onboard_data.toml` | an imager filling partitioned storage, drained by a transmitter over a station pass |
 | `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
-| `attitude_fsw.toml` | solar-array pointing, a spinning reference behind a torque filter, and a sun-line EKF |
+| `attitude_fsw.toml` | solar-array pointing with a sun-tracking wing, a spinning reference behind a torque filter, and a sun-line EKF |
 | `orbit_maneuvers.toml` | a Lambert transfer with an arrival burn, a Hill-frame impulse, and mean-element formation keeping |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |

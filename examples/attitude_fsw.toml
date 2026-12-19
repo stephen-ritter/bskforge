@@ -1,5 +1,6 @@
 # Attitude flight software: a vehicle that holds its antenna on a fixed
-# inertial direction while keeping its arrays square to the Sun, a second that spins about its
+# inertial direction while keeping its array drive square to the Sun, the wing
+# turning about that drive to face it, a second that spins about its
 # pointing axis behind a torque filter, and a tumbling third whose sun-line
 # filter tracks the Sun on its coarse sun sensors.
 
@@ -40,6 +41,20 @@ wheels = [
     { direction_B = [0.0, 1.0, 0.0] },
     { direction_B = [0.0, 0.0, 1.0] },
 ]
+
+# the wing turns about body +x; its face is body +y at zero angle
+[[spacecraft.bodies]]
+type = "spinningBodyOneDOF"
+name = "wing"
+[spacecraft.bodies.axis]
+mass_kg = 10.0
+inertia_kg_m2 = [2.0, 2.0, 2.0]
+location = [0.0, 1.0, 0.0]
+axis_S = [1.0, 0.0, 0.0]
+[spacecraft.bodies.motor]
+kp_Nm_per_rad = 2.0
+kd_Nm_s_per_rad = 6.0
+track_sun = { normal_B = [0.0, 1.0, 0.0] }
 
 [spacecraft.fsw.guidance]
 type = "solarArrayPoint"

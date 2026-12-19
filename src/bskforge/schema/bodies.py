@@ -55,12 +55,26 @@ class LinearProfile(ScenarioModel):
         return self
 
 
+class SunTracking(ScenarioModel):
+    """Turn a solar array about its drive axis to face the Sun.
+
+    ``solarArrayReference`` sets the target angle from the vehicle's current
+    attitude and the Sun direction; the drive axis is the joint's own axis.
+
+    Attributes:
+        normal_B: The array's power-generating face at zero angle, body frame.
+    """
+
+    normal_B: Vec3
+
+
 class MotorConfig(ScenarioModel):
     """A motor that holds a hinge or a one-axis spinning body at a target angle.
 
     ``hingedRigidBodyMotor`` runs in the dynamics task; setting ``ki`` uses the
     flight-software ``hingedRigidBodyPIDMotor`` instead, which has no torque
-    limit. The target is ``angle_deg`` or a ramp in ``profile``.
+    limit. The target is ``angle_deg``, a ramp in ``profile``, or the Sun with
+    ``track_sun``.
     """
 
     kp_Nm_per_rad: float = Field(ge=0, description="K [N m/rad]")
@@ -71,12 +85,16 @@ class MotorConfig(ScenarioModel):
     max_torque_Nm: float | None = Field(None, gt=0, description="uMax [N m]")
     angle_deg: float | None = Field(None, description="fixed target angle [deg]")
     profile: LinearProfile | None = None
+    track_sun: SunTracking | None = None
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")
     def _one_target(self) -> MotorConfig:
-        if (self.angle_deg is None) == (self.profile is None):
-            raise ValueError("a motor needs exactly one of angle_deg or profile")
+        targets = [self.angle_deg, self.profile, self.track_sun]
+        if sum(target is not None for target in targets) != 1:
+            raise ValueError(
+                "a motor needs exactly one of angle_deg, profile or track_sun"
+            )
         if self.ki_Nm_per_rad_s is not None and self.max_torque_Nm is not None:
             raise ValueError(
                 "max_torque_Nm needs hingedRigidBodyMotor; drop ki_Nm_per_rad_s"
