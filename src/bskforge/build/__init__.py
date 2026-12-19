@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from bskforge.build import camera, environment, power, recorders, thermal, viz
 from bskforge.build.bodies import build_bodies
+from bskforge.build.charging import build_charging
 from bskforge.build.comm import build_comm_links, build_station_links
 from bskforge.build.constraints import build_constraints
 from bskforge.build.context import SimContext
@@ -82,6 +83,8 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_constraints(ctx)
 
     environment.build_environment(ctx)
+
+    build_charging(ctx)
 
     for bundle in ctx.bundles.values():
         build_disturbances(ctx, bundle)

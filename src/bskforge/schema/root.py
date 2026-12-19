@@ -12,6 +12,7 @@ from __future__ import annotations
 from pydantic import Field, PrivateAttr, model_validator
 
 from bskforge.schema.base import ScenarioModel, duplicates
+from bskforge.schema.charging import PlasmaSection
 from bskforge.schema.comm import (
     ANTENNA_NAME_LIMIT,
     CommLinkConfig,
@@ -51,6 +52,7 @@ class ScenarioConfig(ScenarioModel):
     simulation: SimulationSection = Field(default_factory=SimulationSection)
     world: WorldSection = Field(default_factory=WorldSection)
     environment: EnvironmentSection | None = None
+    plasma: PlasmaSection | None = None
     spacecraft: list[SpacecraftSection] = Field(default_factory=list)
     ground_station: list[GroundStationEntry] = Field(default_factory=list)
     comm_links: list[CommLinkConfig] = Field(default_factory=list)
@@ -121,7 +123,32 @@ class ScenarioConfig(ScenarioModel):
         self._check_stores(names)
         self._check_downlinks(names)
         self._check_cameras(names)
+        self._check_charging()
         return self
+
+    def _check_charging(self) -> None:
+        """Charge two vehicles or more; equilibrium needs plasma and a pair."""
+        charged = [sc for sc in self.spacecraft if sc.charging is not None]
+        solved = [
+            sc.name
+            for sc in charged
+            if sc.charging is not None and sc.charging.potential == "equilibrium"
+        ]
+        if solved and self.plasma is None:
+            raise ValueError(
+                f"spacecraft {solved}: an equilibrium potential is solved against "
+                "the [plasma] section, and there is none"
+            )
+        if len(charged) == 1:
+            raise ValueError(
+                f"spacecraft {charged[0].name!r} is the only charged vehicle; the "
+                "electrostatic force acts between at least two vehicles"
+            )
+        if solved and len(charged) != 2:
+            raise ValueError(
+                "spacecraftChargingEquilibrium solves one pair: an equilibrium "
+                f"potential needs exactly two charged vehicles, saw {len(charged)}"
+            )
 
     def _check_spice_bodies(self) -> None:
         """Refuse a body nothing places, and element orbits that disagree on origin."""

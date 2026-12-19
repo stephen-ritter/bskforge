@@ -16,6 +16,7 @@ from pydantic import Field, field_validator, model_validator
 from bskforge.schema.attitude import AttitudeConfig
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
 from bskforge.schema.bodies import BodyConfig
+from bskforge.schema.charging import ChargingConfig
 from bskforge.schema.comm import StationLinkConfig
 from bskforge.schema.effectors import (
     DisturbanceConfig,
@@ -126,6 +127,7 @@ class SpacecraftSection(ScenarioModel):
     disturbances: list[DisturbanceConfig] = Field(default_factory=list)
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
+    charging: ChargingConfig | None = None
     power: PowerSection | None = None
     thermal: ThermalSection | None = None
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)

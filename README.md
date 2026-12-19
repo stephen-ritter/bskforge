@@ -275,6 +275,21 @@ See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
 See [`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
 
+## Charging
+
+`[spacecraft.charging]` gives a vehicle a multi-sphere charge model (`spheres`,
+each a `radius` and a body-frame `position_B`) and a potential: a fixed
+`voltage`, or `potential = "equilibrium"`. `msmForceTorque` applies the
+electrostatic force and torque between the charged vehicles, of which there are
+two or more. Each records `<vehicle>.potential`, `<vehicle>.electrostatic_force`
+and `<vehicle>.electrostatic_torque`.
+
+`[plasma]` sets the GEO plasma from Denton's mean flux tables (`kp`, `data`,
+`energies`), recorded as `plasma.flux`. An equilibrium potential is solved
+against it by `spacecraftChargingEquilibrium`, which takes exactly two charged
+vehicles; `yields` sets the surfaces' secondary-emission and backscatter curves.
+See [`examples/charged_pair.toml`](examples/charged_pair.toml).
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -375,6 +390,7 @@ Every example is executed by the test suite:
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
 | `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
+| `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
@@ -393,7 +409,8 @@ state, reaction-wheel effectors, CSS / star tracker / IMU / magnetometer /
 GNSS-receiver / pinhole landmark-camera sensors, CSS constellations, magnetic field (dipole,
 WMM), atmosphere (exponential, MSIS with fixed or file space weather,
 tabular), co-rotating wind, penumbra eclipse, solar flux, Earth radiation,
-albedo on sun sensors, gravity-gradient /
+albedo on sun sensors, GEO plasma, spacecraft charging and electrostatic
+forces, gravity-gradient /
 drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF`/`sunlineSuKF` → `attTrackingError` →
 `mrpFeedback`/`mrpPD`/`rateServo` → `rwMotorTorque` FSW stacks, eight
