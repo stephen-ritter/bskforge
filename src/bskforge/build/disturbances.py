@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 from Basilisk.simulation import (
     ExtPulsedTorque,
@@ -18,7 +19,10 @@ from Basilisk.simulation import (
     extForceTorque,
     facetDragDynamicEffector,
     facetSRPDynamicEffector,
+    igbmNoiseStateEffector,
+    meanRevertingNoiseStateEffector,
     radiationPressure,
+    svIntegrators,
 )
 
 from bskforge.build.context import SimContext, SpacecraftBundle
@@ -26,6 +30,7 @@ from bskforge.build.environment import ATMOSPHERE, ECLIPSE, WIND
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.effectors import (
+    DensityNoise,
     DragDisturbance,
     ExternalTorqueDisturbance,
     GravityGradientDisturbance,
@@ -84,6 +89,9 @@ def _build_drag(
         effector = dragDynamicEffector.DragDynamicEffector()
         effector.coreParams.projectedArea = cfg.area
         effector.coreParams.dragCoeff = cfg.drag_coeff
+        if cfg.density_noise is not None:
+            noise = _density_noise(ctx, bundle, cfg.density_noise)
+            effector.densityCorrectionStateName = noise.getStateName()
     effector.ModelTag = f"{bundle.config.name}_drag"
     effector.atmoDensInMsg.subscribeTo(atmo_msg)
     wind_msg = ctx.env_msgs.get((bundle.config.name, WIND))
@@ -93,6 +101,33 @@ def _build_drag(
     bundle.sc.addDynamicEffector(effector)
     ctx.add_dyn(effector)
     ctx.register_tag(effector.ModelTag, effector)
+
+
+def _density_noise(ctx: SimContext, bundle: SpacecraftBundle, cfg: DensityNoise) -> Any:
+    """The noise state on the vehicle, integrated by a stochastic integrator.
+
+    The igbm factor has multiplicative noise, which SOSRA does not take.
+    """
+    name = bundle.config.name
+    if cfg.type == "igbm":
+        noise = igbmNoiseStateEffector.IgbmNoiseStateEffector()
+        noise.setMean(cfg.mean if cfg.mean is not None else 1.0)
+        integrator = svIntegrators.svStochasticIntegratorSRIW1(bundle.sc)
+    else:
+        noise = meanRevertingNoiseStateEffector.MeanRevertingNoiseStateEffector()
+        integrator = svIntegrators.svStochasticIntegratorSOSRA(bundle.sc)
+    noise.ModelTag = f"{name}_densityNoise"
+    noise.setStateName(f"{name}_densityCorrection")
+    noise.setStationaryStd(cfg.std)
+    noise.setTimeConstant(cfg.time_constant)
+    seed = ctx.config.simulation.seed
+    if seed is not None:
+        integrator.setRNGSeed(seed + list(ctx.bundles).index(name))
+    bundle.sc.addStateEffector(noise)
+    bundle.sc.setIntegrator(integrator)
+    bundle.held.extend([noise, integrator])
+    ctx.register_tag(noise.ModelTag, noise)
+    return noise
 
 
 @disturbance_builder("solarRadiationPressure")

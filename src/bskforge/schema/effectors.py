@@ -371,6 +371,31 @@ class SrpFacet(ScenarioModel):
     specular_coeff: float = Field(0.5, ge=0, le=1)
 
 
+class DensityNoise(ScenarioModel):
+    """A random correction to the drag density, in stationary form.
+
+    ``meanReverting`` adds an Ornstein-Uhlenbeck term to the relative
+    correction; ``igbm`` scales the density by a factor that stays positive
+    and reverts to ``mean``.
+
+    Attributes:
+        std: Stationary standard deviation of the relative correction.
+        time_constant: Correlation time [s].
+        mean: Mean of the ``igbm`` density factor.
+    """
+
+    type: Literal["meanReverting", "igbm"] = "meanReverting"
+    std: float = Field(gt=0, description="Stationary standard deviation [-]")
+    time_constant: float = Field(gt=0, description="Correlation time [s]")
+    mean: float | None = Field(None, gt=0, description="igbm factor mean [-]")
+
+    @model_validator(mode="after")
+    def _check(self) -> DensityNoise:
+        if self.mean is not None and self.type != "igbm":
+            raise ValueError("mean sets the igbm density factor")
+        return self
+
+
 class DragDisturbance(PassthroughModel):
     """Atmospheric drag: ``type = "drag"``.
 
@@ -381,6 +406,7 @@ class DragDisturbance(PassthroughModel):
         area: Cannonball projected area.
         drag_coeff: Drag coefficient ``dragCoeff``.
         facets: Facet list when ``model = "faceted"``.
+        density_noise: Random density correction, cannonball drag only.
     """
 
     type: Literal["drag"] = "drag"
@@ -388,11 +414,17 @@ class DragDisturbance(PassthroughModel):
     area: float = Field(20.0, gt=0, description="Projected area [m^2]")
     drag_coeff: float = Field(2.2, gt=0, description="Drag coeff [-]")
     facets: list[DragFacet] = Field(default_factory=list)
+    density_noise: DensityNoise | None = None
 
     @model_validator(mode="after")
     def _check_facets(self) -> DragDisturbance:
         if self.model == "faceted" and not self.facets:
             raise ValueError('drag model "faceted" requires facets')
+        if self.model == "faceted" and self.density_noise is not None:
+            raise ValueError(
+                "density_noise applies to cannonball drag; facetDrag takes no "
+                "density correction"
+            )
         return self
 
 

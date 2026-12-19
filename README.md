@@ -275,6 +275,22 @@ See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
 See [`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
 
+## Integrators and random drag
+
+`[simulation].integrator` picks each vehicle's state integrator: `euler`,
+`rk2`, `rk4` (Basilisk's default), `rkf45` or `rkf78`. Vehicles joined by
+`[[constraints]]` integrate together with RKF45, so the two are not combined.
+
+A cannonball drag disturbance takes `density_noise`, a random correction to the
+density in stationary form (`std`, `time_constant`):
+
+- `meanReverting` adds an Ornstein-Uhlenbeck correction (`meanRevertingNoiseStateEffector`),
+  integrated by SOSRA.
+- `igbm` scales the density by a factor that stays positive and reverts to
+  `mean` (`igbmNoiseStateEffector`), integrated by SRIW1.
+
+`[simulation].seed` repeats a noisy run; each vehicle adds its index to it.
+
 ## Coverage
 
 - `[[strip]]` is an imaging strip: `stripLocation` sweeps a target point from
