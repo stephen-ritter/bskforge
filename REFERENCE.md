@@ -216,6 +216,7 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `charging` | `ChargingConfig` / `null` | `None` |  |  |
+| `hull` | `HullConfig` / `null` | `None` |  |  |
 | `data` | `DataSection` / `null` | `None` |  |  |
 | `maneuvers` | array[`type` ∈ {`impulse`, `lambert`}] |  |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
@@ -1301,6 +1302,21 @@ One sphere of a vehicle's multi-sphere charge model.
 | --- | --- | --- | --- | --- |
 | `radius` | float |  | ✅ | Sphere radius [m] |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.hull]`
+The spheres a vehicle's outer shape fits inside.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `spheres` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.hull.spheres]]`
+One sphere of a hull.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `radius` | float |  | ✅ | [m] |
+| `position_B` | array[float] |  |  |  |
 
 ### `[spacecraft.data]`
 Onboard data: [spacecraft.data].

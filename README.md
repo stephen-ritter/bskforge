@@ -254,6 +254,17 @@ See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
+## Collisions
+
+`[spacecraft.hull]` bounds a vehicle with `spheres` (`radius`, `position_B`).
+Every pair of vehicles that both declare a hull is checked each dynamics step,
+along the straight-line motion since the last step, and recorded as
+`collision.<a>.<b>`: `clearance_m` (negative while the hulls overlap),
+`closing_speed`, `in_contact` and `contacts` begun so far. Basilisk has no
+contact model between spacecraft, so contact is reported and the vehicles pass
+through each other. Docked vehicles touch at their ports, so their hulls stop
+short of them; see the hulls in [`examples/docking.toml`](examples/docking.toml).
+
 ## World and environment
 
 - A `type = "custom"` gravity body takes a `polyhedral` shape (a support-data key
@@ -490,7 +501,7 @@ Every example is executed by the test suite:
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
 | `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
-| `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
+| `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured, with collision hulls |
 | `onboard_data.toml` | an imager filling partitioned storage, drained by a transmitter over a station pass |
 | `coverage.toml` | strip imaging with `target_strip` pointing, ground mapping, and a relay in sight |
 | `attitude_fsw.toml` | solar-array pointing with a sun-tracking wing, a spinning reference behind a torque filter, and a sun-line EKF |
