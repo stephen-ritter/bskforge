@@ -59,8 +59,9 @@ def hold_frames(
     """Add each holding vehicle's station-keeping budget as ``<name>.hold``.
 
     ``demanded_impulse_Ns`` is what the controller requested and
-    ``applied_impulse_Ns`` what the dynamics received; they differ only by
-    thruster pulse quantisation. Under ideal force authority ``pulses_open`` is
+    ``applied_impulse_Ns`` what the dynamics received; they differ by the
+    demand that falls while the deadband rests and by thruster pulse
+    quantisation. Under ideal force authority ``pulses_open`` is
     zero and ``fuel_kg`` is constant.
 
     Args:

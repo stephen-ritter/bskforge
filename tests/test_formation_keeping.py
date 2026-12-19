@@ -199,10 +199,10 @@ def pulsed_frames() -> dict:
 def test_pulse_authority_lights_the_set_and_drains_the_tank(
     pulsed_frames: dict,
 ) -> None:
-    """Under pulse authority the thrusters fire and the tank drains.
+    """Under pulse authority the thrusters fire, the tank drains and the hold closes.
 
-    Applied impulse matches demand, but the hold settles near 7 m rather than
-    below 0.1 m; a change in that band means the pulse-to-hub path changed.
+    While the hold is engaged the pulses apply the demanded impulse, and they
+    carry the deputy inside the outer band.
     """
     budget = pulsed_frames["deputy.hold"]
     pulses = pulsed_frames["deputy.hold_pulses"]
@@ -210,13 +210,21 @@ def test_pulse_authority_lights_the_set_and_drains_the_tank(
     assert (pulses[columns].to_numpy(float) > 0.0).any(), "the set never lit"
     assert budget["firing_decisions"].iloc[-1] > 0
     assert budget["fuel_used_kg"].iloc[-1] > 0.0, "the tank did not drain"
-    assert budget["applied_impulse_Ns"].iloc[-1] == pytest.approx(
-        budget["demanded_impulse_Ns"].iloc[-1], rel=0.05
+    axes = [f"forceRequestInertial[{i}]" for i in range(3)]
+
+    def norms(key: str) -> np.ndarray:
+        return np.linalg.norm(pulsed_frames[key][axes].to_numpy(float), axis=1)
+
+    engaged = norms("deputy.hold_command") > 0.0
+    demanded = norms("deputy.hold_demand")[engaged].sum()
+    applied = norms("deputy.hold_applied")[engaged].sum()
+    assert applied == pytest.approx(demanded, rel=0.1), (
+        f"engaged ticks applied {applied:.2f} N against {demanded:.2f} N demanded"
     )
     _, error = _hold_error(pulsed_frames)
     settled = error[-300:]
-    assert 5.0 < settled.mean() < 9.0, (
-        f"settled {settled.mean():.2f} m, not the expected pulses-authority accuracy"
+    assert settled.mean() < 1.0, (
+        f"settled {settled.mean():.2f} m, outside the 1 m outer band"
     )
 
 

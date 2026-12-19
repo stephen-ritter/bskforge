@@ -140,7 +140,9 @@ def build_thrusters(
     else:
         effector = thrusterDynamicEffector.ThrusterDynamicEffector()
     factory.addToSpacecraft(f"{bundle.config.name}_thrEff", effector, bundle.sc)
-    ctx.add_dyn(effector)
+    # Runs before the spacecraft: a pulse counts from its command's write time,
+    # so a command read after the step's integration loses that step of thrust.
+    ctx.add_dyn(effector, priority=0)
     ctx.register_tag(f"{bundle.config.name}_thrEff", effector)
 
     tank = None
