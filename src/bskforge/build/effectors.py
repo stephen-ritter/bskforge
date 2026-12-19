@@ -5,23 +5,29 @@
 #
 #  See LICENSE for full terms.
 
-"""Effector build phase: reaction wheels, thrusters and magnetic torque bars."""
+"""Effector build phase: wheels, thrusters, torque bars and control moment gyros."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 from Basilisk.architecture import messaging
 from Basilisk.simulation import (
     MtbEffector,
     fuelTank,
+    linearSpringMassDamper,
     reactionWheelStateEffector,
+    sphericalPendulum,
     thrusterDynamicEffector,
+    thrusterStateEffector,
+    vscmgStateEffector,
 )
-from Basilisk.utilities import simIncludeRW, simIncludeThruster
+from Basilisk.utilities import fswSetupVSCMGs, macros, simIncludeRW, simIncludeThruster
 
 from bskforge.build.context import (
+    CmgBundle,
     MtbBundle,
     RwBundle,
     SimContext,
@@ -29,10 +35,15 @@ from bskforge.build.context import (
     ThrusterBundle,
 )
 from bskforge.build.environment import MAGNETIC_FIELD
+from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.effectors import (
+    CmgDevice,
+    CmgsConfig,
+    FuelTankConfig,
     MtbConfig,
     ReactionWheelsConfig,
+    SpringSlosh,
     ThrustersConfig,
     WheelConfig,
 )
@@ -115,6 +126,8 @@ def build_thrusters(
             kwargs["MaxThrust"] = device.max_thrust
         if device.min_on_time is not None:
             kwargs["MinOnTime"] = device.min_on_time
+        if device.cutoff_frequency is not None:
+            kwargs["cutoffFrequency"] = device.cutoff_frequency
         factory.create(
             device.model,
             list(device.position_B),
@@ -122,7 +135,10 @@ def build_thrusters(
             label=(device.name or f"TH{index}")[:5],
             **kwargs,
         )
-    effector = thrusterDynamicEffector.ThrusterDynamicEffector()
+    if cfg.dynamics == "firstOrder":
+        effector = thrusterStateEffector.ThrusterStateEffector()
+    else:
+        effector = thrusterDynamicEffector.ThrusterDynamicEffector()
     factory.addToSpacecraft(f"{bundle.config.name}_thrEff", effector, bundle.sc)
     ctx.add_dyn(effector)
     ctx.register_tag(f"{bundle.config.name}_thrEff", effector)
@@ -143,6 +159,7 @@ def build_thrusters(
         bundle.sc.addStateEffector(tank)
         ctx.add_dyn(tank)
         ctx.register_tag(f"{bundle.config.name}_tank", tank)
+        _add_slosh(ctx, bundle, tank, cfg.fuel_tank)
 
     bundle.thruster = ThrusterBundle(
         effector=effector,
@@ -151,6 +168,123 @@ def build_thrusters(
         tank=tank,
         tank_model=tank_model,
     )
+
+
+def _add_slosh(
+    ctx: SimContext, bundle: SpacecraftBundle, tank: Any, cfg: FuelTankConfig
+) -> None:
+    """Attach the tank's slosh masses, tagged ``<vehicle>_slosh<i>``."""
+    center = [[float(c)] for c in cfg.position_B]
+    for index, slosh in enumerate(cfg.slosh):
+        if isinstance(slosh, SpringSlosh):
+            particle = linearSpringMassDamper.LinearSpringMassDamper()
+            particle.k = slosh.k
+            particle.c = slosh.c
+            position = slosh.position_B or cfg.position_B
+            particle.r_PB_B = [[float(c)] for c in position]
+            axis = np.asarray(slosh.direction_B, dtype=float)
+            particle.pHat_B = [[float(c)] for c in axis / np.linalg.norm(axis)]
+            particle.rhoInit = slosh.rho_init
+            particle.rhoDotInit = slosh.rho_dot_init
+        else:
+            particle = sphericalPendulum.SphericalPendulum()
+            particle.pendulumRadius = slosh.length
+            particle.D = (np.eye(3) * slosh.damping).tolist()
+            particle.d = center
+            particle.pHat_01 = [[1.0], [0.0], [0.0]]
+            particle.pHat_02 = [[0.0], [1.0], [0.0]]
+            particle.pHat_03 = [[0.0], [0.0], [1.0]]
+            particle.phiDotInit = slosh.phi_dot_init
+            particle.thetaDotInit = slosh.theta_dot_init
+        particle.massInit = slosh.mass
+        particle.ModelTag = f"{bundle.config.name}_slosh{index}"
+        tank.pushFuelSloshParticle(particle)
+        bundle.sc.addStateEffector(particle)
+        ctx.register_tag(particle.ModelTag, particle)
+        bundle.held.append(particle)
+
+
+@effector_builder("cmgs")
+def build_cmgs(ctx: SimContext, bundle: SpacecraftBundle, cfg: CmgsConfig) -> None:
+    """Attach a variable-speed control moment gyro set and its FSW array message."""
+    effector = vscmgStateEffector.VSCMGStateEffector()
+    effector.ModelTag = f"{bundle.config.name}_cmgEff"
+    fswSetupVSCMGs.clearSetup()
+    for device in cfg.devices:
+        gg, gs, gt = _cmg_axes(device)
+        effector.AddVSCMG(_cmg_payload(device, gg, gs, gt))
+        fswSetupVSCMGs.create(
+            gs,
+            gt,
+            gg,
+            *device.gimbal_inertia,
+            *device.wheel_inertia,
+            device.wheel_speed_rpm * macros.RPM,
+            np.radians(device.gimbal_angle_deg),
+            0.0,
+        )
+    cfg_msg = fswSetupVSCMGs.writeConfigMessage()
+    fswSetupVSCMGs.clearSetup()
+    # zero motor torques until an allocation or the scenario drives the set
+    idle = messaging.VSCMGArrayTorqueMsg().write(
+        messaging.VSCMGArrayTorqueMsgPayload()  # ty: ignore
+    )
+    effector.cmdsInMsg.subscribeTo(idle)
+    bundle.sc.addStateEffector(effector)
+    ctx.add_dyn(effector)
+    ctx.register_tag(effector.ModelTag, effector)
+    bundle.held.append(idle)
+    bundle.cmg = CmgBundle(
+        effector=effector, cfg_msg=cfg_msg, recorder_cfg=cfg.recorder
+    )
+
+
+def _cmg_axes(device: CmgDevice) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the unit gimbal, spin and transverse axes at zero gimbal angle."""
+    gg = np.asarray(device.gimbal_axis_B, dtype=float)
+    gs = np.asarray(device.spin_axis_B, dtype=float)
+    gg /= np.linalg.norm(gg)
+    gs /= np.linalg.norm(gs)
+    return gg, gs, np.cross(gg, gs)
+
+
+def _cmg_payload(device: CmgDevice, gg: Any, gs: Any, gt: Any) -> Any:
+    """Return the effector's ``VSCMGConfigMsgPayload`` for one gyro."""
+    gyro = messaging.VSCMGConfigMsgPayload()  # ty: ignore
+    gyro.rGB_B = [[float(c)] for c in device.position_B]
+    gyro.gsHat0_B = [[float(c)] for c in gs]
+    gyro.gtHat0_B = [[float(c)] for c in gt]
+    gyro.ggHat_B = [[float(c)] for c in gg]
+    gyro.u_s_max = _limit(device.max_wheel_torque)
+    gyro.u_s_min = -1.0
+    gyro.u_s_f = 0.0
+    gyro.wheelLinearFrictionRatio = -1.0
+    gyro.u_g_max = _limit(device.max_gimbal_torque)
+    gyro.u_g_min = -1.0
+    gyro.u_g_f = 0.0
+    gyro.gimbalLinearFrictionRatio = -1.0
+    gyro.Omega = device.wheel_speed_rpm * macros.RPM
+    gyro.Omega_max = device.max_wheel_speed_rpm * macros.RPM
+    gyro.gamma = float(np.radians(device.gimbal_angle_deg))
+    gyro.gammaDot = 0.0
+    gyro.gammaDot_max = -1.0
+    gyro.IW1, gyro.IW2, gyro.IW3 = device.wheel_inertia
+    gyro.IG1, gyro.IG2, gyro.IG3 = device.gimbal_inertia
+    gyro.U_s = 0.0
+    gyro.U_d = 0.0
+    gyro.l = 0.0
+    gyro.L = 0.0
+    gyro.rGcG_G = [[0.0], [0.0], [0.0]]
+    gyro.massW = device.wheel_mass
+    gyro.massG = device.gimbal_mass
+    gyro.VSCMGModel = 0
+    apply_params(gyro, device.params, f"cmg {device.name or 'device'!r}")
+    return gyro
+
+
+def _limit(value: float | None) -> float:
+    """Return a gyro motor limit; Basilisk reads a negative one as unlimited."""
+    return -1.0 if value is None else value
 
 
 @effector_builder("mtb")

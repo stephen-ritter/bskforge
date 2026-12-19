@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[
 | `[ground_station]` | array[table] |  |
 | `[comm_links]` | array[`type` ∈ {`crosslink`}] |  |
 | `[formations]` | array[table] |  |
+| `[constraints]` | array[table] |  |
 | `[logging]` | `LoggingSection` |  |
 | `[visualization]` | `VisualizationSection` |  |
 | `[camera]` | array[table] |  |
@@ -133,7 +134,7 @@ Planet shadow model: [environment.eclipse].
 | `attitude` | `AttitudeConfig` / `null` | `None` |  |  |
 | `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `starTracker`}] |  |  |  |
 | `css_constellations` | array[table] |  |  |  |
-| `effectors` | array[`type` ∈ {`mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
+| `effectors` | array[`type` ∈ {`cmgs`, `mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
 | `hinge` | array[table] |  |  |  |
 | `bodies` | array[`type` ∈ {`dualHingedRigidBody`, `linearTranslationNDOF`, `linearTranslationOneDOF`, `nHingedRigidBody`, `prescribedMotion`, `spinningBodyNDOF`, `spinningBodyOneDOF`, `spinningBodyTwoDOF`}] |  |  |  |
 | `disturbances` | array[`type` ∈ {`drag`, `externalTorque`, `gravityGradient`, `solarRadiationPressure`, `torquePulse`}] |  |  |  |
@@ -328,14 +329,6 @@ A single reaction wheel device.
 | `jitter_model` | `none` / `constant` / `speedDependent` | `'none'` |  |  |
 | `initial_speed` | float | `0.0` |  | Initial wheel speed [rpm] |
 
-### `[spacecraft.effectors.recorder]`
-Recorder settings for a single message stream.
-
-| field | type | default | required | description |
-| --- | --- | --- | --- | --- |
-| `enabled` | bool | `True` |  |  |
-| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
-
 ### `[[spacecraft.effectors]]` — `thrusters`
 Thruster set: type = "thrusters".
 
@@ -345,6 +338,7 @@ Thruster set: type = "thrusters".
 | `type` | str | `'thrusters'` |  |  |
 | `thrusters` | array[table] |  |  |  |
 | `fuel_tank` | `FuelTankConfig` / `null` | `None` |  |  |
+| `dynamics` | `instant` / `firstOrder` | `'instant'` |  |  |
 
 ### `[[spacecraft.effectors.thrusters]]`
 A single thruster device.
@@ -358,6 +352,7 @@ A single thruster device.
 | `max_thrust` | float / `null` | `None` |  | Peak force [N] |
 | `min_on_time` | float / `null` | `None` |  | Smallest firing [s]; required for a hillFrameRelative hold under pulses authority |
 | `model` | str | `'Blank_Thruster'` |  |  |
+| `cutoff_frequency` | float / `null` | `None` |  | Thrust rise and decay rate [rad/s]; firstOrder sets only |
 
 ### `[spacecraft.effectors.fuel_tank]`
 Optional propellant tank feeding the thruster set.
@@ -367,6 +362,33 @@ Optional propellant tank feeding the thruster set.
 | `fuel_mass` | float |  | ✅ | Propellant load [kg] |
 | `radius_m` | float | `0.1` |  | Tank radius [m] |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `slosh` | array[`type` ∈ {`pendulum`, `spring`}] |  |  |  |
+
+### `[[spacecraft.effectors.fuel_tank.slosh]]` — `spring`
+Slosh mass on a spring along one axis: type = "spring".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'spring'` |  |  |
+| `mass` | float |  | ✅ | Slosh mass [kg] |
+| `k` | float |  | ✅ | Spring stiffness [N/m] |
+| `c` | float | `0.0` |  | Damping [N*s/m] |
+| `position_B` | array[float] / `null` | `None` |  |  |
+| `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+| `rho_init` | float | `0.0` |  | Initial displacement [m] |
+| `rho_dot_init` | float | `0.0` |  | Initial rate [m/s] |
+
+### `[[spacecraft.effectors.fuel_tank.slosh]]` — `pendulum`
+Slosh mass on a spherical pendulum about the tank center: type = "pendulum".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'pendulum'` |  |  |
+| `mass` | float |  | ✅ | Slosh mass [kg] |
+| `length` | float |  | ✅ | Pendulum length [m] |
+| `damping` | float | `0.0` |  | Damping [N*s/m] |
+| `phi_dot_init` | float | `0.0` |  | Initial swing rate [rad/s] |
+| `theta_dot_init` | float | `0.0` |  | Initial swing rate [rad/s] |
 
 ### `[[spacecraft.effectors]]` — `mtb`
 Magnetic torque-bar set: type = "mtb".
@@ -386,6 +408,44 @@ A single magnetic torque bar.
 | `name` | str / `null` | `None` |  |  |
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `max_dipole` | float | `0.12` |  | Peak dipole [A*m^2] |
+
+### `[[spacecraft.effectors]]` — `cmgs`
+Control moment gyro set: type = "cmgs".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'cmgs'` |  |  |
+| `devices` | array[table] |  |  |  |
+| `recorder` | `RecorderConfig` |  |  |  |
+
+### `[[spacecraft.effectors.devices]]`
+One variable-speed control moment gyro: a spinning wheel on a gimbal.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str / `null` | `None` |  |  |
+| `gimbal_axis_B` | array[float] |  | ✅ |  |
+| `spin_axis_B` | array[float] |  | ✅ |  |
+| `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `wheel_speed_rpm` | float | `2000.0` |  | Initial wheel speed [rpm] |
+| `gimbal_angle_deg` | float | `0.0` |  | Initial gimbal angle [deg] |
+| `max_wheel_speed_rpm` | float | `6000.0` |  | Wheel speed limit [rpm] |
+| `max_wheel_torque` | float / `null` | `None` |  | Wheel torque limit [N*m] |
+| `max_gimbal_torque` | float / `null` | `None` |  | Gimbal torque limit [N*m] |
+| `wheel_inertia` | array[float] | `[0.1, 0.05, 0.05]` |  | Wheel inertia, spin/transverse/gimbal [kg*m^2] |
+| `gimbal_inertia` | array[float] | `[0.1, 0.2, 0.3]` |  | Gimbal inertia, spin/transverse/gimbal [kg*m^2] |
+| `wheel_mass` | float | `6.0` |  | Wheel mass [kg] |
+| `gimbal_mass` | float | `6.0` |  | Gimbal mass [kg] |
+
+### `[[spacecraft.effectors]].recorder` — used by `reactionWheels`, `cmgs`
+Recorder settings for a single message stream.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `True` |  |  |
+| `sample_time` | float / `null` | `None` |  | Recording sample period [s] (auto if unset) |
 
 ### `[[spacecraft.hinge]]`
 One hinged appendage: [[spacecraft.hinge]].
@@ -911,10 +971,11 @@ Torque arriving in pulses: type = "torquePulse".
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `simpleNav`, `sunlineSuKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
-| `allocation` | `type` ∈ {`dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
+| `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
 | `translation` | `type` ∈ {`hillFrameRelative`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
+| `mass_properties` | `configured` / `live` | `'configured'` |  |  |
 
 ### `[[spacecraft.fsw.modes]]`
 [[spacecraft.fsw.modes]]: a named pointing mode and its guidance.
@@ -1339,6 +1400,24 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `members` | array[str] |  | ✅ |  |
 | `relative_to` | str / `null` | `None` |  |  |
 | `barycenter` | bool | `True` |  |  |
+
+## `[[constraints]]`
+[[constraints]]: a stiff joint holding two spacecraft together.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `name` | str |  | ✅ |  |
+| `parent` | str |  | ✅ |  |
+| `child` | str |  | ✅ |  |
+| `parent_point_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `child_point_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `offset_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `sigma_child_parent` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `alpha` | float | `100.0` |  | Stiffness tuning [1/s] |
+| `beta` | float | `1000.0` |  | Damping tuning [1/s] |
+| `abs_tol` | float / `null` | `None` |  | RKF45 absolute tolerance |
+| `rel_tol` | float / `null` | `None` |  | RKF45 relative tolerance |
 
 ## `[logging]`
 [logging]: recording defaults and data export.

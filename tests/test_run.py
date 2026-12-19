@@ -282,6 +282,17 @@ class TestRun:
                 },
             ),
             (
+                "propellant_and_mass.toml",
+                {
+                    "tug.state",
+                    "tug.fuel",
+                    "tug.cmg_states",
+                    "tug.cmg_cmds",
+                    "station.state",
+                    "module.state",
+                },
+            ),
+            (
                 "mutual_pointing.toml",
                 {
                     "chief.state",

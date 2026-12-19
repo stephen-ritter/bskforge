@@ -1,0 +1,150 @@
+# Propellant and mass: a tug with sloshing propellant and a thruster whose thrust ramps,
+# steered by control moment gyros, and a station with a module docked to it.
+
+[simulation]
+name = "propellant and mass"
+duration = 300.0
+
+[simulation.dt]
+dynamics = 0.05
+fsw = 0.5
+
+[world]
+central_body = "earth"
+
+# --- the tug ------------------------------------------------------------------
+[[spacecraft]]
+name = "tug"
+
+[spacecraft.hub]
+mass = 400.0
+
+[spacecraft.hub.inertia]
+ixx = 300.0
+iyy = 300.0
+izz = 200.0
+
+[spacecraft.orbit]
+type = "elements"
+
+[spacecraft.orbit.elements]
+a = 7.0e6
+
+[spacecraft.attitude.initial]
+sigma_BN = [0.1, 0.2, -0.3]
+
+# Thrust rises and decays at 2 rad/s instead of switching with the command.
+[[spacecraft.effectors]]
+type = "thrusters"
+dynamics = "firstOrder"
+
+[[spacecraft.effectors.thrusters]]
+name = "main"
+direction_B = [0.0, 0.0, 1.0]
+position_B = [0.0, 0.0, -1.0]
+max_thrust = 22.0
+cutoff_frequency = 2.0
+
+[spacecraft.effectors.thrusters.params]
+steadyIsp = 220.0
+
+[spacecraft.effectors.fuel_tank]
+fuel_mass = 80.0
+radius_m = 0.4
+position_B = [0.0, 0.0, 0.2]
+
+# A lateral spring mode and a pendulum mode of the remaining propellant.
+[[spacecraft.effectors.fuel_tank.slosh]]
+type = "spring"
+mass = 15.0
+k = 40.0
+c = 4.0
+direction_B = [1.0, 0.0, 0.0]
+rho_init = 0.03
+
+[[spacecraft.effectors.fuel_tank.slosh]]
+type = "pendulum"
+mass = 10.0
+length = 0.25
+damping = 0.5
+phi_dot_init = 0.02
+
+# Four gyros in a pyramid, gimbal axes 54.75 deg from +z.
+[[spacecraft.effectors]]
+type = "cmgs"
+
+[[spacecraft.effectors.devices]]
+name = "cmg1"
+gimbal_axis_B = [0.8171, 0.0, 0.5764]
+spin_axis_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.devices]]
+name = "cmg2"
+gimbal_axis_B = [0.0, 0.8171, 0.5764]
+spin_axis_B = [-1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.devices]]
+name = "cmg3"
+gimbal_axis_B = [-0.8171, 0.0, 0.5764]
+spin_axis_B = [0.0, -1.0, 0.0]
+
+[[spacecraft.effectors.devices]]
+name = "cmg4"
+gimbal_axis_B = [0.0, -0.8171, 0.5764]
+spin_axis_B = [1.0, 0.0, 0.0]
+
+# The flight software reads the whole tug's mass, slosh and propellant included.
+[spacecraft.fsw]
+mass_properties = "live"
+
+[spacecraft.fsw.guidance]
+type = "inertial3D"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 15.0
+p = 250.0
+
+[spacecraft.fsw.allocation]
+type = "cmgSteering"
+
+# --- the station and its docked module -----------------------------------------
+[[spacecraft]]
+name = "station"
+
+[spacecraft.hub]
+mass = 2000.0
+
+[spacecraft.hub.inertia]
+ixx = 3000.0
+iyy = 3000.0
+izz = 2000.0
+
+[spacecraft.orbit]
+type = "elements"
+
+[spacecraft.orbit.elements]
+a = 7.0e6
+trueAnomaly = 0.01
+
+[spacecraft.attitude.initial]
+omega_BN_B = [0.0, 0.0, 0.01]
+
+# The joint places the module: it declares no orbit or initial attitude.
+[[spacecraft]]
+name = "module"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 120.0
+iyy = 120.0
+izz = 80.0
+
+[[constraints]]
+name = "dock"
+parent = "station"
+child = "module"
+parent_point_B = [2.0, 0.0, 0.0]
+child_point_B = [-1.0, 0.0, 0.0]

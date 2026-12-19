@@ -42,9 +42,11 @@ from Basilisk.fswAlgorithms import (
     thrMomentumManagement,
     torque2Dipole,
     velocityPoint,
+    vscmgGimbalRateServo,
+    vscmgVelocitySteering,
     waypointReference,
 )
-from Basilisk.simulation import magnetometer, simpleNav
+from Basilisk.simulation import magnetometer, simpleMassProps, simpleNav
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
 from bskforge.build.context import SimContext, SpacecraftBundle
@@ -55,6 +57,7 @@ from bskforge.modes import FswModes, GuidanceMode
 from bskforge.schema.fsw import (
     AllocationConfig,
     CelestialTwoBodyPointGuidance,
+    CmgSteeringAllocation,
     ControlConfig,
     CssWlsEstEstimator,
     DesaturationConfig,
@@ -79,6 +82,8 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
     cfg = bundle.config.fsw
     if cfg is None:
         return
+    if cfg.mass_properties == "live":
+        _build_live_mass_properties(ctx, bundle)
 
     needs_nav = any(
         guid.type in {"sunSafePoint", "locationPointing", "vehiclePoint"}
@@ -107,7 +112,7 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             # without an allocation the commanded torque acts on the hub directly
             bundle.ext_ft.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
         else:
-            _build_allocation(ctx, bundle, cfg.allocation, ctrl)
+            _build_allocation(ctx, bundle, cfg.allocation, ctrl, nav_msg, err_msg)
     if modes:
         assert cfg.default_mode is not None  # the schema requires it with modes
         bundle.modes = FswModes(
@@ -953,13 +958,31 @@ def _build_control(
     raise BuildError(f"unsupported control type {control.type!r}")
 
 
+def _build_live_mass_properties(ctx: SimContext, bundle: SpacecraftBundle) -> None:
+    """Feed the FSW the whole vehicle's mass properties through ``simpleMassProps``.
+
+    The output starts with the configured hub values, so modules that read it
+    at reset see a mass and inertia before the first dynamics step.
+    """
+    props = simpleMassProps.SimpleMassProps()
+    props.ModelTag = f"{bundle.config.name}_massProps"
+    props.scMassPropsInMsg.subscribeTo(bundle.sc.scMassOutMsg)
+    props.vehicleConfigOutMsg.write(bundle.veh_config_msg.read())
+    ctx.add_fsw(props, priority=100)
+    ctx.register_tag(props.ModelTag, props)
+    bundle.fsw["mass_properties"] = props
+    bundle.veh_config_msg = props.vehicleConfigOutMsg
+
+
 def _build_allocation(
     ctx: SimContext,
     bundle: SpacecraftBundle,
     allocation: AllocationConfig,
     ctrl: Any,
+    nav_msg: Any,
+    err_msg: Any,
 ) -> None:
-    """Build torque→device allocation (RW motor torque) if configured."""
+    """Build the torque-to-device allocation."""
     if allocation.type == "rwMotorTorque":
         if bundle.rw is None:
             raise BuildError(
@@ -1015,7 +1038,57 @@ def _build_allocation(
         mtb.cmd_src_msg = chain
         bundle.fsw["allocation"] = bundle.fsw["dipole_mapping"]
         return
+    if allocation.type == "cmgSteering":
+        _build_cmg_steering(ctx, bundle, allocation, ctrl, nav_msg, err_msg)
+        return
     raise BuildError(f"unsupported allocation type {allocation.type!r}")
+
+
+def _build_cmg_steering(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    allocation: CmgSteeringAllocation,
+    ctrl: Any,
+    nav_msg: Any,
+    err_msg: Any,
+) -> None:
+    """Chain velocity steering and the gimbal-rate servo onto the gyro set."""
+    cmg = bundle.cmg
+    if cmg is None:
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: cmgSteering allocation "
+            "requires a cmgs effector"
+        )
+    count = len(cmg.effector.VSCMGData)
+    name = bundle.config.name
+    steering = vscmgVelocitySteering.VscmgVelocitySteering()
+    steering.ModelTag = f"{name}_cmgSteering"
+    steering.setMu(allocation.mu)
+    steering.setW0_s([allocation.wheel_weight] * count)
+    steering.setW_g([allocation.gimbal_weight] * count)
+    steering.vscmgParamsInMsg.subscribeTo(cmg.cfg_msg)
+    steering.vehControlInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
+    steering.attNavInMsg.subscribeTo(nav_msg)
+    steering.attGuideInMsg.subscribeTo(err_msg)
+    steering.speedsInMsg.subscribeTo(cmg.effector.speedOutMsg)
+    apply_params(steering, allocation.params, f"allocation {steering.ModelTag!r}")
+
+    servo = vscmgGimbalRateServo.VscmgGimbalRateServo()
+    servo.ModelTag = f"{name}_cmgServo"
+    servo.setK_gammaDot(allocation.gimbal_rate_gain)
+    servo.vsmcgParamsInMsg.subscribeTo(cmg.cfg_msg)
+    servo.vscmgRefStatesInMsg.subscribeTo(steering.vscmgRefStatesOutMsg)
+    servo.attInMsg.subscribeTo(nav_msg)
+    servo.speedsInMsg.subscribeTo(cmg.effector.speedOutMsg)
+    # the dynamics read the torques before the FSW first writes them
+    servo.cmdsOutMsg.write(messaging.VSCMGArrayTorqueMsgPayload())  # ty: ignore
+    cmg.effector.cmdsInMsg.subscribeTo(servo.cmdsOutMsg)
+    cmg.cmd_src_msg = servo.cmdsOutMsg
+    for module in (steering, servo):
+        ctx.add_fsw(module)
+        ctx.register_tag(module.ModelTag, module)
+    bundle.fsw["allocation"] = steering
+    bundle.fsw["cmg_servo"] = servo
 
 
 def _build_thr_force_mapping(

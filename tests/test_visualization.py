@@ -19,6 +19,7 @@ from bskforge.build.viz import recording_path
 from bskforge.errors import BuildError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
+from bskforge.schema.root import ScenarioConfig
 
 
 def viz_scenario(save_file=None, **viz):
@@ -84,7 +85,7 @@ class TestBuild:
         assert list(tmp_path.rglob("*.bin")) == []
 
 
-def drawn_parts_scenario(save_file: str) -> object:
+def drawn_parts_scenario(save_file: str) -> ScenarioConfig:
     """One spacecraft with a modelled hinge, a modelled two-stage gimbal stage and an
     unmodelled boom, recording to ``save_file``."""
     stage = {"mass_kg": 2.0, "inertia_kg_m2": [0.1, 0.1, 0.1]}

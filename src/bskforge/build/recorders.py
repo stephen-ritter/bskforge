@@ -90,6 +90,23 @@ def build_recorders(ctx: SimContext) -> None:
                 RecorderConfig(),
             )
 
+        if bundle.cmg is not None:
+            _record(
+                ctx,
+                bundle,
+                f"{name}.cmg_states",
+                bundle.cmg.effector.speedOutMsg,
+                bundle.cmg.recorder_cfg,
+            )
+            if bundle.cmg.cmd_src_msg is not None:
+                _record(
+                    ctx,
+                    bundle,
+                    f"{name}.cmg_cmds",
+                    bundle.cmg.cmd_src_msg,
+                    RecorderConfig(),
+                )
+
         if bundle.mtb is not None and bundle.mtb.cmd_src_msg is not None:
             _record(
                 ctx,
