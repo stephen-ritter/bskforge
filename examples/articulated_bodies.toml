@@ -29,19 +29,21 @@ type = "elements"
 [spacecraft.orbit.elements]
 a = 7.0e6
 
-# Deploys from 0 to 90 deg between t = 10 s and t = 70 s.
+# Deploys from 0 to 90 deg between t = 10 s and t = 70 s. Basilisk puts the panel along
+# the hinge frame's -s1 axis, so sigma_HB turns s1 to body -x and the panel lies along +x.
 [[spacecraft.hinge]]
 name = "array"
 mass_kg = 20.0
 hinge_location_B = [0.5, 0.0, 0.0]
+sigma_HB = [0.0, 0.0, 1.0]
 com_distance_m = 1.0
 inertia_kg_m2 = [2.0, 2.0, 2.0]
 
-# A 1.6 m x 0.8 m panel, long along the hinge frame's s1 axis, centred on its center
-# of mass 1 m out from the hinge.
+# A 2 m x 0.8 m panel, long along the hinge frame's s1 axis, centred on its center
+# of mass 1 m from the hinge.
 [spacecraft.hinge.viz]
 model = "CUBE"
-scale = [1.6, 0.8, 0.02]
+scale = [2.0, 0.8, 0.02]
 color = [30, 50, 140, 255]
 
 [spacecraft.hinge.motor]

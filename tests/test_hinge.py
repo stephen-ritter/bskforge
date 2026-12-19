@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from bskforge.build.context import DYN_TASK
 from bskforge.errors import ConfigError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
@@ -160,3 +161,19 @@ class TestPanelDynamics:
             - flexed["sc1.state"][spin].to_numpy()[1]
         ).max()
         assert flexed_drift > 5.0 * rigid_drift
+
+
+def test_the_panel_lies_along_minus_s1_from_its_hinge():
+    """The panel's center of mass is ``com_distance_m`` along ``-s1`` from the hinge."""
+    vehicle = document([panel(angle_init_deg=0.0, hinge_location_B=[0.5, 0.0, 0.0])])
+    built = ScenarioRunner(validate_scenario(vehicle)).build()
+    ctx = built.context
+    # The panel writes its state log only while something subscribes to it.
+    log = ctx.modules_by_tag["sc1_array"].hingedRigidBodyConfigLogOutMsg.recorder()
+    ctx.sim.AddModelToTask(DYN_TASK, log)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(int(0.2e9))
+    ctx.sim.ExecuteSimulation()
+    hub = ctx.bundles["sc1"].sc.scStateOutMsg.read()
+    offset = np.subtract(log.r_BN_N[-1], hub.r_BN_N)
+    assert offset == pytest.approx([0.5 - 1.5, 0.0, 0.0], abs=1e-6), offset

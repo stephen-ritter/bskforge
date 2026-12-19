@@ -8,7 +8,8 @@
 """Flexible structure: ``[[spacecraft.hinge]]``.
 
 Each hinge is a Basilisk hinged rigid body: inertia diagonal in the hinge
-frame, center of mass on the hinge ``s1`` axis, rotation about ``s2``.
+frame, center of mass ``com_distance_m`` along ``-s1`` from the hinge, rotation
+about ``s2``.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ class HingeConfig(PassthroughModel):
     sigma_HB: list[float] = Field(
         default_factory=lambda: [0.0, 0.0, 0.0], description="MRP hinge/body [-]"
     )
-    com_distance_m: float = Field(0.0, ge=0, description="hinge-to-CoM [m] along s1")
+    com_distance_m: float = Field(0.0, ge=0, description="hinge-to-CoM [m] along -s1")
     inertia_kg_m2: list[float] = Field(
         default_factory=lambda: [1.0, 1.0, 1.0],
         description="diagonal of IPntS_S [kg m^2]",

@@ -397,7 +397,7 @@ One hinged appendage: [[spacecraft.hinge]].
 | `mass_kg` | float |  | ✅ | mass of the hinged body [kg] |
 | `hinge_location_B` | array[float] |  |  | r_HB_B [m] |
 | `sigma_HB` | array[float] |  |  | MRP hinge/body [-] |
-| `com_distance_m` | float | `0.0` |  | hinge-to-CoM [m] along s1 |
+| `com_distance_m` | float | `0.0` |  | hinge-to-CoM [m] along -s1 |
 | `inertia_kg_m2` | array[float] |  |  | diagonal of IPntS_S [kg m^2] |
 | `stiffness_Nm_per_rad` | float | `0.0` |  | hinge k [N m/rad] |
 | `damping_Nm_s_per_rad` | float | `0.0` |  | hinge c [N m s/rad] |
