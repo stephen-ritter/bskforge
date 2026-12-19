@@ -50,6 +50,7 @@ from Basilisk.simulation import magnetometer, simpleMassProps, simpleNav
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
 from bskforge.build.context import SimContext, SpacecraftBundle
+from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
 from bskforge.build.registry import apply_params, builder_for
 from bskforge.errors import BuildError
@@ -854,6 +855,7 @@ _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "sunSafePoint": _guide_sun_safe_point,
     "locationPointing": _guide_location_pointing,
     "vehiclePoint": _guide_vehicle_point,
+    "dockAlign": guide_dock_align,
     "celestialTwoBodyPoint": _guide_celestial_two_body_point,
     "waypointReference": _guide_waypoint_reference,
 }

@@ -28,6 +28,7 @@ from bskforge.schema.fsw import (
     FswSection,
     GuidanceConfig,
     HillFrameRelativeTranslation,
+    did_you_mean,
 )
 from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
@@ -166,8 +167,52 @@ class ScenarioConfig(ScenarioModel):
                 )
         for guid in fsw.guidances():
             self._check_guidance(sc, fsw, guid, names)
-        if fsw.translation is not None:
+        if fsw.translation is not None and fsw.translation.type == "dock":
+            self._check_dock(sc, fsw, fsw.translation.constraint)
+        elif fsw.translation is not None:
             self._check_hold(sc, fsw, fsw.translation, names)
+
+    def _docking_joint(
+        self, sc: SpacecraftSection, name: str, kind: str
+    ) -> ConstraintConfig:
+        """Return the joint ``kind`` on ``sc`` docks through; ``sc`` is its child."""
+        joint = next((j for j in self.constraints if j.name == name), None)
+        if joint is None:
+            known = [j.name for j in self.constraints]
+            raise ValueError(
+                f"spacecraft {sc.name!r}: {kind} constraint {name!r} is not a "
+                f"[[constraints]] name{did_you_mean(name, known)}"
+            )
+        if joint.child != sc.name:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: {kind} docks the child of constraint "
+                f"{name!r}, which is {joint.child!r}"
+            )
+        return joint
+
+    def _check_dock(self, sc: SpacecraftSection, fsw: FswSection, name: str) -> None:
+        """Validate a ``dock`` approach against its joint and formation."""
+        joint = self._docking_joint(sc, name, "dock")
+        framed = any(
+            (form.relative_to or form.members[0]) == joint.parent
+            and sc.name in form.members
+            for form in self.formations
+        )
+        if not framed:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock needs a [[formations]] entry with this "
+                f"vehicle as a member, relative to {joint.parent!r}"
+            )
+        if fsw.estimator is None:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock flies against navigation; declare "
+                "[spacecraft.fsw.estimator]"
+            )
+        if joint.capture is None:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock needs constraint {name!r} to have "
+                "[constraints.capture]"
+            )
 
     def _check_guidance(
         self,
@@ -177,6 +222,8 @@ class ScenarioConfig(ScenarioModel):
         names: list[str],
     ) -> None:
         """Check a guidance block's target and ephemeris needs."""
+        if guid.type == "dockAlign":
+            self._docking_joint(sc, guid.constraint, "dockAlign")
         if guid.type == "vehiclePoint":
             if guid.target == sc.name:
                 raise ValueError(
@@ -233,10 +280,15 @@ class ScenarioConfig(ScenarioModel):
                 )
             child = by_name[joint.child]
             placed = child.attitude is not None and child.attitude.initial is not None
-            if child.orbit is not None or placed:
+            if joint.docked and (child.orbit is not None or placed):
                 raise ValueError(
-                    f"constraint {joint.name!r}: the joint places {joint.child!r}; "
-                    "remove its orbit and attitude.initial"
+                    f"constraint {joint.name!r}: the docked joint places "
+                    f"{joint.child!r}; remove its orbit and attitude.initial"
+                )
+            if not joint.docked and child.orbit is None:
+                raise ValueError(
+                    f"constraint {joint.name!r}: the joint starts open, so "
+                    f"{joint.child!r} needs its own orbit"
                 )
 
     def _check_ground_stations(self) -> None:

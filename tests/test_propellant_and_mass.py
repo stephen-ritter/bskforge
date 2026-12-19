@@ -371,14 +371,14 @@ def test_a_joint_lets_go_at_its_release_time() -> None:
 
 
 def test_a_status_command_releases_the_joint() -> None:
-    """``deviceStatus = 0`` on the release module lets go; ``1`` keeps it held."""
+    """``deviceStatus = 0`` on the joint's switch lets go; ``1`` keeps it held."""
     from Basilisk.architecture import messaging
 
     status = messaging.DeviceStatusMsg().write(
         messaging.DeviceStatusMsgPayload(deviceStatus=1)
     )
     ctx = ScenarioRunner(validate_scenario(docked(spin=0.05))).build().context
-    ctx.modules_by_tag["dock_release"].statusInMsg.subscribeTo(status)
+    ctx.modules_by_tag["dock_switch"].statusInMsg.subscribeTo(status)
     rec = {key: msg.recorder() for key, msg in pair(ctx).items()}
     for recorder in rec.values():
         ctx.sim.AddModelToTask(DYN_TASK, recorder)
@@ -398,8 +398,9 @@ def test_a_status_command_releases_the_joint() -> None:
 def test_basilisk_still_applies_joint_loads_whatever_its_status_says() -> None:
     """Basilisk ignores ``effectorStatusInMsg`` in the loads, so release uses gains.
 
-    When this fails, the installed Basilisk honors the status: release through
-    ``effectorStatusInMsg`` in ``JointRelease`` and drop ``RELEASED_GAIN``.
+    When this fails, the installed Basilisk honors the status: open and close
+    the joint through ``effectorStatusInMsg`` in ``JointSwitch`` and drop
+    ``OPEN_GAIN``.
     """
     from Basilisk.architecture import messaging
 
@@ -418,5 +419,145 @@ def test_basilisk_still_applies_joint_loads_whatever_its_status_says() -> None:
     gap = gap_between(rec)
     assert np.abs(gap - gap[0]).max() < 1e-3, (
         f"a joint switched off by status drifted to {gap[-1]:g} m: Basilisk honors "
-        "effectorStatusInMsg; release through it instead of RELEASED_GAIN"
+        "effectorStatusInMsg; switch the joint through it instead of OPEN_GAIN"
     )
+
+
+# --- docking ----------------------------------------------------------------
+def rendezvous(**joint: Any) -> dict:
+    """A chaser 30 m behind a station, flying to dock at the station's +x port."""
+    speed = float(np.sqrt(3.986004418e14 / 7e6))
+    station = {
+        "name": "station",
+        "hub": {
+            "mass": 2000.0,
+            "inertia": {"ixx": 3000.0, "iyy": 3000.0, "izz": 2000.0},
+        },
+        "orbit": {
+            "type": "rv",
+            "rv": {"position": [7e6, 0, 0], "velocity": [0, speed, 0]},
+        },
+    }
+    chaser = {
+        "name": "chaser",
+        "hub": {"mass": 200.0, "inertia": {"ixx": 100.0, "iyy": 100.0, "izz": 80.0}},
+        "orbit": {
+            "type": "rv",
+            "rv": {"position": [7e6 + 5.0, -30.0, 0], "velocity": [0, speed, 0]},
+        },
+        "attitude": {"initial": {"sigma_BN": [0.05, -0.03, 0.02]}},
+        "fsw": {
+            "estimator": {"type": "simpleNav"},
+            "guidance": {"type": "dockAlign", "constraint": "dock"},
+            "control": {"type": "mrpFeedback", "k": 2.0, "p": 40.0},
+            "translation": {
+                "type": "dock",
+                "constraint": "dock",
+                "standoff_m": 10.0,
+                "approach_at_s": 400.0,
+            },
+        },
+    }
+    dock = {
+        "name": "dock",
+        "parent": "station",
+        "child": "chaser",
+        "parent_point_B": [2.0, 0.0, 0.0],
+        "child_point_B": [-1.0, 0.0, 0.0],
+        "docked": False,
+        "capture": {},
+    }
+    dock.update(joint)
+    return {
+        "simulation": {"dt": {"dynamics": 0.1, "fsw": 0.5}},
+        "spacecraft": [station, chaser],
+        "formations": [
+            {"name": "pair", "members": ["station", "chaser"], "relative_to": "station"}
+        ],
+        "constraints": [dock],
+    }
+
+
+def flown_switch(doc: dict, steps: list[tuple[float, int | None]]) -> Any:
+    """Run ``doc`` through ``(time, status)`` steps; return the joint's switch."""
+    from Basilisk.architecture import messaging
+
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    switch = ctx.modules_by_tag["dock_switch"]
+    status = messaging.DeviceStatusMsg()
+    switch.statusInMsg.subscribeTo(status)
+    ctx.bundles["station"].held.append(status)
+    ctx.sim.InitializeSimulation()
+    for seconds, value in steps:
+        if value is not None:
+            status.write(messaging.DeviceStatusMsgPayload(deviceStatus=value))
+        ctx.sim.ConfigureStopTime(macros.sec2nano(seconds))
+        ctx.sim.ExecuteSimulation()
+    return switch
+
+
+def test_a_chaser_flies_to_the_port_and_the_joint_captures_it() -> None:
+    """Standoff by 400 s, closing at 2 cm/s, captured as the ports meet, then held."""
+    switch = flown_switch(rendezvous(), [(1000.0, None)])
+    kinds = [kind for _, kind in switch.events]
+    assert kinds == ["capture"], f"events {switch.events}"
+    captured_at = switch.events[0][0]
+    assert 850.0 < captured_at < 950.0, f"captured at {captured_at:g} s"
+    assert switch.docked
+    assert switch.measures["distance_m"] < 1e-3, switch.measures
+
+
+def test_a_released_chaser_backs_out_and_docks_again_when_re_armed() -> None:
+    """Release at 1000 s backs the chaser out to its standoff; re-arming re-docks it."""
+    switch = flown_switch(
+        rendezvous(), [(1000.0, 1), (1400.0, 0), (1500.0, None), (2200.0, 1)]
+    )
+    kinds = [kind for _, kind in switch.events]
+    assert kinds == ["capture", "release", "capture"], f"events {switch.events}"
+    released, again = switch.events[1][0], switch.events[2][0]
+    assert again - released > 400.0, f"re-docked {again - released:g} s after release"
+
+
+def test_a_disarmed_joint_holds_the_chaser_at_its_standoff() -> None:
+    """With capture disarmed from the start the chaser waits 10 m out."""
+    switch = flown_switch(rendezvous(), [(1000.0, 0)])
+    assert switch.events == [], f"events {switch.events}"
+    assert switch.measures["distance_m"] == pytest.approx(10.0, abs=0.05)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: d["constraints"][0].pop("capture"), "closes only on capture"),
+        (lambda d: d["spacecraft"][1].pop("orbit"), "needs its own orbit"),
+        (lambda d: d.pop("formations"), "needs a \\[\\[formations\\]\\]"),
+        (
+            lambda d: d["spacecraft"][1]["fsw"]["translation"].update(
+                constraint="hatch"
+            ),
+            "not a \\[\\[constraints\\]\\] name",
+        ),
+    ],
+)
+def test_a_docking_the_scenario_cannot_fly_is_refused(
+    change: Callable[[dict], None], message: str
+) -> None:
+    """An open joint needs capture and the chaser's orbit; dock needs its frame."""
+    doc = rendezvous()
+    change(doc)
+    with pytest.raises(ConfigError, match=message):
+        validate_scenario(doc)
+
+
+def test_the_docking_example_records_the_capture_in_its_status_stream() -> None:
+    """``dock.status`` reads 0 on approach and 1 from the capture on."""
+    from pathlib import Path
+
+    from bskforge.loader import load_scenario
+
+    example = Path(__file__).resolve().parent.parent / "examples" / "docking.toml"
+    status = ScenarioRunner(load_scenario(example)).run().frames["dock.status"]
+    docked = status.loc[status["deviceStatus"] > 0, "time"]
+    assert not docked.empty, "the example never docked"
+    assert 850.0 < docked.iloc[0] < 950.0, f"docked at {docked.iloc[0]:g} s"
+    assert status["deviceStatus"].iloc[-1] == 1, "the joint let go"

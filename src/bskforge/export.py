@@ -158,9 +158,28 @@ def _frame(recorder: Any) -> pd.DataFrame:
 
 
 def _recorded_fields(recorder: Any) -> list[str]:
-    """List payload field names backed by recorder storage."""
-    fields = []
+    """List payload field names backed by recorder storage.
+
+    Float fields have ``_<name>_array`` storage; integer fields are only a
+    public attribute holding one integer per sample.
+    """
+    fields = set()
+    samples = recorder.size()
     for name in dir(recorder):
         if name.startswith("_") and name.endswith("_array"):
-            fields.append(name[1 : -len("_array")])
+            fields.add(name[1 : -len("_array")])
+        elif not name.startswith("_") and name not in _RECORDER_ATTRIBUTES:
+            value = getattr(recorder, name, None)
+            if (
+                isinstance(value, np.ndarray)
+                and value.dtype.kind in "biu"
+                and value.shape[:1] == (samples,)
+            ):
+                fields.add(name)
     return sorted(fields)
+
+
+#: Recorder attributes that are not payload fields.
+_RECORDER_ATTRIBUTES = frozenset(
+    {"this", "thisown", "bskLogger", "moduleID", "RNGSeed"}
+)

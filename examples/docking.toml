@@ -1,0 +1,94 @@
+# Docking: a chaser starts 30 m behind a station, flies to a point 10 m off the
+# station's +x port, lines its attitude up with the station's, closes at 2 cm/s from
+# t = 400 s, and the joint captures it as the ports meet (about t = 900 s).
+
+[simulation]
+name = "docking"
+duration = 1200.0
+
+[simulation.dt]
+dynamics = 0.1
+fsw = 0.5
+
+[world]
+central_body = "earth"
+
+[[spacecraft]]
+name = "station"
+
+[spacecraft.hub]
+mass = 2000.0
+
+[spacecraft.hub.inertia]
+ixx = 3000.0
+iyy = 3000.0
+izz = 2000.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.0e6, 0.0, 0.0]
+velocity = [0.0, 7546.05, 0.0]
+
+[[spacecraft]]
+name = "chaser"
+
+[spacecraft.hub]
+mass = 200.0
+
+[spacecraft.hub.inertia]
+ixx = 100.0
+iyy = 100.0
+izz = 80.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.000005e6, -30.0, 0.0]
+velocity = [0.0, 7546.05, 0.0]
+
+[spacecraft.attitude.initial]
+sigma_BN = [0.05, -0.03, 0.02]
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+# The station's attitude, turned by the joint's held relative attitude.
+[spacecraft.fsw.guidance]
+type = "dockAlign"
+constraint = "dock"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+k = 2.0
+p = 40.0
+
+[spacecraft.fsw.translation]
+type = "dock"
+constraint = "dock"
+standoff_m = 10.0
+approach_at_s = 400.0
+closing_speed = 0.02
+
+[[formations]]
+name = "pair"
+members = ["station", "chaser"]
+relative_to = "station"
+
+# Open at the start; closes when the chaser's port is within 5 cm, 2 deg,
+# 5 cm/s and 0.5 deg/s of its place on the station's port.
+[[constraints]]
+name = "dock"
+parent = "station"
+child = "chaser"
+parent_point_B = [2.0, 0.0, 0.0]
+child_point_B = [-1.0, 0.0, 0.0]
+docked = false
+
+[constraints.capture]
+distance_m = 0.05
+angle_deg = 2.0
+speed_mps = 0.05
+rate_degps = 0.5

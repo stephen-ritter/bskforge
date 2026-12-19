@@ -965,14 +965,14 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `simpleNav`, `sunlineSuKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
-| `translation` | `type` ∈ {`hillFrameRelative`} | `None` |  |  |
+| `translation` | `type` ∈ {`dock`, `hillFrameRelative`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
@@ -983,7 +983,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1067,6 +1067,15 @@ File-driven attitude timeline: type = "waypointReference".
 | `attitude_type` | `0` / `1` / `2` | `0` |  |  |
 | `reference_frame` | bool | `False` |  |  |
 | `header_lines` | int | `0` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `dockAlign`
+Hold the docked attitude toward a joint's parent: type = "dockAlign".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'dockAlign'` |  |  |
+| `constraint` | str |  | ✅ |  |
 
 ### `[spacecraft.fsw.deadband]`
 [spacecraft.fsw.deadband]: pointing deadband with hysteresis.
@@ -1416,9 +1425,21 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `sigma_child_parent` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `alpha` | float | `100.0` |  | Stiffness tuning [1/s] |
 | `beta` | float | `1000.0` |  | Damping tuning [1/s] |
+| `docked` | bool | `True` |  |  |
+| `capture` | `CaptureConfig` / `null` | `None` |  |  |
 | `release_at_s` | float / `null` | `None` |  | Release time [s] |
 | `abs_tol` | float / `null` | `None` |  | RKF45 absolute tolerance |
 | `rel_tol` | float / `null` | `None` |  | RKF45 relative tolerance |
+
+### `[constraints.capture]`
+[constraints.capture]: when an open joint closes.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `distance_m` | float | `0.05` |  | Port distance [m] |
+| `angle_deg` | float | `2.0` |  | Relative attitude error [deg] |
+| `speed_mps` | float | `0.05` |  | Port relative speed [m/s] |
+| `rate_degps` | float | `0.5` |  | Relative rate [deg/s] |
 
 ## `[logging]`
 [logging]: recording defaults and data export.

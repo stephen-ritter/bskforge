@@ -17,6 +17,7 @@ import pytest
 from bskforge.errors import ConfigError
 from bskforge.loader import load_scenario, validate_scenario
 from bskforge.runner import ScenarioRunner
+from bskforge.schema.fsw import HillFrameRelativeTranslation
 from tests.vehicles import wheeled_vehicle
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -237,7 +238,8 @@ def test_pulse_authority_is_the_default() -> None:
     document = _pair()
     del document["spacecraft"][1]["fsw"]["translation"]["authority"]
     fsw = validate_scenario(document).spacecraft[1].fsw
-    assert fsw is not None and fsw.translation is not None
+    assert fsw is not None
+    assert isinstance(fsw.translation, HillFrameRelativeTranslation)
     assert fsw.translation.authority == "pulses"
 
 

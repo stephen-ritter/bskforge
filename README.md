@@ -223,13 +223,32 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   `vscmgVelocitySteering` and `vscmgGimbalRateServo`. Streams are
   `<vehicle>.cmg_states` (wheel speeds, gimbal angles and rates) and
   `<vehicle>.cmg_cmds`.
-- `[[constraints]]` joins two spacecraft at a point each
+- `[[constraints]]` joins two spacecraft at a port each
   (`constraintDynamicEffector`), holding their separation and relative
-  attitude as a docked stack. The joint places the `child`, which declares no
-  orbit or initial attitude, and the joined vehicles integrate together with
-  RKF45. A joint lets go at `release_at_s`, or when a `DeviceStatusMsg` with
-  `deviceStatus = 0` reaches the `statusInMsg` of its `<name>_release`
-  module; it stays released.
+  attitude as a docked stack. A joint that starts `docked` places the
+  `child`, which declares no orbit or initial attitude; the joined vehicles
+  integrate together with RKF45.
+- The `<name>_switch` module opens and closes the joint. It lets go at
+  `release_at_s`; a `DeviceStatusMsg` on its `statusInMsg` releases the joint
+  and disarms capture on a change to `0`, and arms capture on a change to `1`.
+  An open, armed joint with a `[constraints.capture]` table closes once the
+  ports are within its distance, angle, speed and rate tolerances. The
+  `<name>.status` stream reads `1` while the joint holds.
+
+## Docking
+
+A `[spacecraft.fsw.translation]` of `type = "dock"` flies a joint's child to
+the parent's port: it holds `standoff_m` out along `approach_axis_B`, closes
+at `closing_speed` from `approach_at_s`, and the joint captures it.
+`hillFrameRelativeControl` follows the moving point in the parent's Hill
+frame with an ideal force (`<vehicle>.dock_force`), so the scenario needs a
+`[[formations]]` entry relative to the parent and an estimator. The approach
+stops while the joint holds; after a release the child backs out to the
+standoff and waits until capture is re-armed. `guidance = { type =
+"dockAlign" }` holds the docked attitude: the parent's, turned by the
+joint's `sigma_child_parent`.
+
+See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
 
@@ -331,7 +350,8 @@ Every example is executed by the test suite:
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
 | `articulated_bodies.toml` | hinge motor deployment, two-axis gimbal, spring boom, prescribed antenna |
-| `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module |
+| `propellant_and_mass.toml` | propellant slosh, ramping thrust, live mass properties, CMG steering, a docked module released mid-run |
+| `docking.toml` | a chaser flies to a station's port, aligns, closes and is captured |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
@@ -356,7 +376,8 @@ guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 (`hillFrameRelative`, under ideal force or pulsed authority), thruster
 sets with force-mapping and Schmitt/round firing, first-order thrust and
 propellant slosh, control moment gyros with steering, joints between
-spacecraft, live FSW mass properties, magnetic torque bars,
+spacecraft with release and capture, docking approach and alignment, live FSW
+mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`,
 `mtbMomentumManagementSimple`) and null-space desaturation,
 multi-spacecraft scenarios, RF comm links (spacecraft/ground antennas
@@ -428,7 +449,7 @@ unnecessary; the failure message says what to change.
 
 | Workaround | Basilisk behavior | Guard test |
 | --- | --- | --- |
-| `JointRelease` (`build/constraints.py`) releases a joint by dropping its gains to `RELEASED_GAIN` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
+| `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
 
 ## License
 

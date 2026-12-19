@@ -184,6 +184,21 @@ class WaypointReferenceGuidance(PassthroughModel):
     header_lines: int = Field(0, ge=0)
 
 
+class DockAlignGuidance(PassthroughModel):
+    """Hold the docked attitude toward a joint's parent: ``type = "dockAlign"``.
+
+    The reference is the parent's attitude turned by the joint's
+    ``sigma_child_parent``, turning at the parent's rate, read from the
+    vehicles' states. The vehicle is the joint's child.
+
+    Attributes:
+        constraint: The ``[[constraints]]`` joint to dock with.
+    """
+
+    type: Literal["dockAlign"] = "dockAlign"
+    constraint: str
+
+
 GuidanceConfig = Annotated[
     Inertial3DGuidance
     | VelocityPointGuidance
@@ -192,7 +207,8 @@ GuidanceConfig = Annotated[
     | LocationPointingGuidance
     | VehiclePointGuidance
     | CelestialTwoBodyPointGuidance
-    | WaypointReferenceGuidance,
+    | WaypointReferenceGuidance
+    | DockAlignGuidance,
     Field(discriminator="type"),
 ]
 
@@ -423,7 +439,47 @@ class HillFrameRelativeTranslation(PassthroughModel):
         return self
 
 
-TranslationConfig = Annotated[HillFrameRelativeTranslation, Field(discriminator="type")]
+class DockTranslation(PassthroughModel):
+    """Fly a joint's child to its port and in: ``type = "dock"``.
+
+    The vehicle holds ``standoff_m`` out from the parent's port along
+    ``approach_axis_B``, then from ``approach_at_s`` closes at
+    ``closing_speed`` until its port reaches the parent's, where the joint's
+    capture closes it. ``hillFrameRelativeControl`` follows the moving point
+    in the parent's Hill frame and applies an ideal force. It stops while the
+    joint holds; after a release it backs out to the standoff and holds while
+    capture is disarmed, and closes again once re-armed. Pair it with
+    ``dockAlign`` guidance.
+
+    Attributes:
+        constraint: The ``[[constraints]]`` joint to dock with; the vehicle
+            is its child.
+        standoff_m: Hold distance out from the parent's port.
+        closing_speed: Approach speed from the standoff to the port.
+        approach_at_s: Time the approach leaves the standoff.
+        approach_axis_B: Direction out of the parent's port, parent body
+            frame; along ``parent_point_B`` when unset.
+        k: Position gain.
+        p: Rate gain; damping ratio is ``p / (2 * sqrt(k))``.
+        max_force: Force ceiling.
+        mu: Central-body gravitational parameter; taken from the world when unset.
+    """
+
+    type: Literal["dock"] = "dock"
+    constraint: str
+    standoff_m: float = Field(10.0, ge=0, description="Standoff distance [m]")
+    closing_speed: float = Field(0.02, gt=0, description="Approach speed [m/s]")
+    approach_at_s: float = Field(0.0, ge=0, description="Approach start [s]")
+    approach_axis_B: Vec3 | None = None
+    k: float = Field(4.0e-3, gt=0, description="position gain [1/s^2]")
+    p: float = Field(0.13, gt=0, description="rate gain [1/s]")
+    max_force: float | None = Field(None, gt=0, description="force ceiling [N]")
+    mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
+
+
+TranslationConfig = Annotated[
+    HillFrameRelativeTranslation | DockTranslation, Field(discriminator="type")
+]
 
 
 # --- Allocation ------------------------------------------------------------
