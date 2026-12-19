@@ -327,6 +327,13 @@ class ScenarioConfig(ScenarioModel):
             self._check_guidance(sc, fsw, guid, names)
         if fsw.translation is not None and fsw.translation.type == "dock":
             self._check_dock(sc, fsw, fsw.translation.constraint)
+        elif fsw.translation is not None and fsw.translation.type == "meanOEFeedback":
+            target = fsw.translation.target
+            if target == sc.name or target not in names:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: meanOEFeedback target {target!r} "
+                    "is not another [[spacecraft]] name"
+                )
         elif fsw.translation is not None:
             self._check_hold(sc, fsw, fsw.translation, names)
 

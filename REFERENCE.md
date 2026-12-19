@@ -217,6 +217,7 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `charging` | `ChargingConfig` / `null` | `None` |  |  |
 | `data` | `DataSection` / `null` | `None` |  |  |
+| `maneuvers` | array[`type` ∈ {`impulse`, `lambert`}] |  |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
 | `thermal` | `ThermalSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
@@ -1063,7 +1064,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
-| `translation` | `type` ∈ {`dock`, `hillFrameRelative`} | `None` |  |  |
+| `translation` | `type` ∈ {`dock`, `hillFrameRelative`, `meanOEFeedback`} | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
@@ -1342,6 +1343,39 @@ A span of the run [s].
 | --- | --- | --- | --- | --- |
 | `start` | float |  | ✅ |  |
 | `stop` | float |  | ✅ |  |
+
+### `[[spacecraft.maneuvers]]` — `lambert`
+A transfer to a point by a set time: type = "lambert".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'lambert'` |  |  |
+| `name` | str |  | ✅ |  |
+| `at` | float |  | ✅ | first burn time [s] |
+| `arrive` | float |  | ✅ | arrival time [s] |
+| `target_N` | array[float] |  | ✅ |  |
+| `revolutions` | int | `0` |  |  |
+| `solver` | `izzo` / `gooding` | `'izzo'` |  |  |
+| `max_miss_m` | float | `1000.0` |  |  |
+| `min_radius_m` | float / `null` | `None` |  |  |
+| `position_sigma_m` | float | `1.0` |  |  |
+| `velocity_sigma` | float | `0.01` |  |  |
+| `dv_sigma` | float | `0.01` |  |  |
+| `dv_tolerance` | float | `1.0` |  |  |
+| `arrival_velocity_N` | array[float] / `null` | `None` |  |  |
+
+### `[[spacecraft.maneuvers]]` — `impulse`
+A set velocity change at a set time: type = "impulse".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'impulse'` |  |  |
+| `name` | str |  | ✅ |  |
+| `at` | float |  | ✅ | burn time [s] |
+| `dv` | array[float] |  | ✅ |  |
+| `frame` | `inertial` / `hill` / `body` | `'inertial'` |  |  |
 
 ### `[spacecraft.power]`
 [spacecraft.power]: the electrical system of one vehicle.

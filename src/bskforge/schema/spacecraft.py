@@ -27,6 +27,7 @@ from bskforge.schema.effectors import (
 )
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.fsw import FswSection
+from bskforge.schema.maneuvers import ManeuverConfig
 from bskforge.schema.modules import ModuleConfig
 from bskforge.schema.orbit import OrbitConfig
 from bskforge.schema.power import PowerSection
@@ -114,6 +115,7 @@ class SpacecraftSection(ScenarioModel):
         strips: ``[[strip]]`` names to compute access for.
         ground_mapping: Ground points an instrument sees.
         data: Onboard storage, instruments and transmitters.
+        maneuvers: Lambert transfers and impulses applied to the hub.
         vehicle_access: Line of sight to other vehicles.
         link: RF links to ground stations, one per station.
         power: Electrical system; absent builds no power modules.
@@ -135,6 +137,7 @@ class SpacecraftSection(ScenarioModel):
     environment: EnvironmentSection | None = None
     charging: ChargingConfig | None = None
     data: DataSection | None = None
+    maneuvers: list[ManeuverConfig] = Field(default_factory=list)
     power: PowerSection | None = None
     thermal: ThermalSection | None = None
     logging: SpacecraftLogging = Field(default_factory=SpacecraftLogging)
@@ -148,6 +151,11 @@ class SpacecraftSection(ScenarioModel):
 
     @model_validator(mode="after")
     def _unique_names(self) -> SpacecraftSection:
+        if dupes := duplicates(m.name for m in self.maneuvers):
+            raise ValueError(
+                f"duplicate maneuver names in spacecraft {self.name!r}: "
+                f"{', '.join(dupes)}"
+            )
         for group in (self.sensors, self.effectors, self.modules):
             names = [
                 getattr(item, "name", None) or getattr(item, "type", "")

@@ -29,6 +29,7 @@ from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
 from bskforge.build.fsw import build_fsw
 from bskforge.build.ground import build_ground_stations
+from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
 from bskforge.build.registry import builder_for
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
@@ -110,6 +111,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
 
     build_formations(ctx)
     build_translations(ctx)
+    build_maneuvers(ctx)
     build_comm_links(ctx)
     build_ground_stations(ctx)
     build_ground_mapping(ctx)
