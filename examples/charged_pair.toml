@@ -1,0 +1,63 @@
+# Charged pair: a servicer 20 m ahead of a debris object in GEO. The GEO plasma
+# charges the debris to its equilibrium potential while the servicer holds -500 V,
+# and the electrostatic force between them acts on both.
+
+[simulation]
+name = "charged_pair"
+duration = 3600.0
+
+[simulation.dt]
+dynamics = 1.0
+fsw = 1.0
+
+[world]
+central_body = "earth"
+
+[world.sun]
+position = [1.496e11, 0.0, 0.0]
+
+[plasma]
+kp = "2+"
+
+[[spacecraft]]
+name = "servicer"
+
+[spacecraft.hub]
+mass = 500.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [42164000.0, 0.0, 0.0]
+velocity = [0.0, 3074.66, 0.0]
+
+[spacecraft.charging]
+voltage = -500.0
+
+[[spacecraft.charging.spheres]]
+radius = 1.0
+
+[[spacecraft]]
+name = "debris"
+
+[spacecraft.hub]
+mass = 2000.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [42164000.0, -20.0, 0.0]
+velocity = [0.0, 3074.66, 0.0]
+
+[spacecraft.charging]
+potential = "equilibrium"
+
+[[spacecraft.charging.spheres]]
+radius = 1.5
+position_B = [0.0, 0.0, 0.5]
+
+[[spacecraft.charging.spheres]]
+radius = 1.0
+position_B = [0.0, 0.0, -1.5]

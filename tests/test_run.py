@@ -293,6 +293,18 @@ class TestRun:
                 },
             ),
             (
+                "charged_pair.toml",
+                {
+                    "servicer.state",
+                    "debris.state",
+                    "plasma.flux",
+                    "servicer.potential",
+                    "debris.potential",
+                    "servicer.electrostatic_force",
+                    "debris.electrostatic_torque",
+                },
+            ),
+            (
                 "asteroid_proximity.toml",
                 {"probe.state", "probe.solar_flux"},
             ),

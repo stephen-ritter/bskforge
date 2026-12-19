@@ -395,7 +395,9 @@ def _attach_earth_radiation(
     module.ModelTag = f"{name}_earthRadiation"
     module.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     module.sunPositionInMsg.subscribeTo(ctx.ensure_sun_msg())
-    module.planetInMsg.subscribeTo(_earth_state_msg(ctx))
+    module.planetInMsg.subscribeTo(
+        earth_state_msg(ctx, "[environment.earth_radiation]")
+    )
     if cfg.albedo is not None:
         module.albedoAvg = cfg.albedo
     if cfg.ir_flux is not None:
@@ -405,7 +407,7 @@ def _attach_earth_radiation(
     ctx.add_scenario_recorder(f"{name}.earth_radiation", module.earthRadiationOutMsg)
 
 
-def _earth_state_msg(ctx: SimContext) -> Any:
+def earth_state_msg(ctx: SimContext, needed_by: str) -> Any:
     """Earth's state: SPICE's, or the central body's when Earth is central."""
     msg = ctx.planet_state_msgs.get("earth")
     if msg is not None:
@@ -413,8 +415,8 @@ def _earth_state_msg(ctx: SimContext) -> Any:
     if ctx.config.world.central_body.lower() == "earth":
         return ctx.central_state_msg()
     raise BuildError(
-        "[environment.earth_radiation] needs Earth: make it the central body or "
-        "list it in [world.gravities] with [world.spice]"
+        f"{needed_by} needs Earth: make it the central body or list it in "
+        "[world.gravities] with [world.spice]"
     )
 
 

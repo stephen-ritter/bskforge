@@ -2,13 +2,14 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
 | `[simulation]` | `SimulationSection` |  |
 | `[world]` | `WorldSection` |  |
 | `[environment]` | `EnvironmentSection` / `null` |  |
+| `[plasma]` | `PlasmaSection` / `null` |  |
 | `[spacecraft]` | array[table] |  |
 | `[ground_station]` | array[table] |  |
 | `[comm_links]` | array[`type` ∈ {`crosslink`}] |  |
@@ -174,6 +175,26 @@ Planet albedo seen by the coarse sun sensors: [environment.albedo].
 | `average` | float / `null` | `None` |  |  |
 | `map` | str / `null` | `None` |  |  |
 
+## `[plasma]`
+GEO plasma: [plasma].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `kp` | str | `'2+'` |  |  |
+| `data` | `all` / `low` / `mid` / `high` | `'all'` |  |  |
+| `energies` | int | `30` |  |  |
+| `yields` | `PlasmaYields` / `null` | `None` |  |  |
+
+### `[plasma.yields]`
+Emission yields of the vehicles' surfaces, one per plasma energy bin.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `see_electron` | array[float] |  | ✅ |  |
+| `see_ion` | array[float] |  | ✅ |  |
+| `backscattered` | array[float] |  | ✅ |  |
+
 ## `[[spacecraft]]`
 [[spacecraft]]: one complete space vehicle.
 
@@ -191,6 +212,7 @@ Planet albedo seen by the coarse sun sensors: [environment.albedo].
 | `disturbances` | array[`type` ∈ {`drag`, `externalTorque`, `gravityGradient`, `solarRadiationPressure`, `torquePulse`}] |  |  |  |
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
+| `charging` | `ChargingConfig` / `null` | `None` |  |  |
 | `power` | `PowerSection` / `null` | `None` |  |  |
 | `thermal` | `ThermalSection` / `null` | `None` |  |  |
 | `logging` | `SpacecraftLogging` |  |  |  |
@@ -1200,6 +1222,24 @@ Planet albedo seen by the coarse sun sensors: [environment.albedo].
 | `type` | `average` / `map` | `'average'` |  |  |
 | `average` | float / `null` | `None` |  |  |
 | `map` | str / `null` | `None` |  |  |
+
+### `[spacecraft.charging]`
+Electric charge of a vehicle: [spacecraft.charging].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `spheres` | array[table] |  | ✅ |  |
+| `potential` | `fixed` / `equilibrium` | `'fixed'` |  |  |
+| `voltage` | float / `null` | `None` |  |  |
+| `sunlit_area` | float / `null` | `None` |  |  |
+
+### `[[spacecraft.charging.spheres]]`
+One sphere of a vehicle's multi-sphere charge model.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `radius` | float |  | ✅ | Sphere radius [m] |
+| `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 
 ### `[spacecraft.power]`
 [spacecraft.power]: the electrical system of one vehicle.
