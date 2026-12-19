@@ -48,6 +48,40 @@ class Switched(PassthroughModel):
     power_w: float | None = Field(None, gt=0, description="draw while on [W]")
 
 
+class PointingGate(PassthroughModel):
+    """Runs a simple instrument only while it points at ``target``.
+
+    ``scan`` (``scanningInstrumentController``) keeps it on while the station
+    has access and the attitude error is within ``max_error_deg``. ``capture``
+    (``simpleInstrumentController``) turns it on for one FSW step, the first
+    time those hold for ``hold_s`` and, with ``at``, within ``tolerance_s`` of
+    it. The instrument's ``on`` and ``windows`` enable the gate.
+
+    Attributes:
+        target: One of the vehicle's ``ground_stations``.
+        max_error_deg: Largest attitude error, as a principal angle [deg].
+        max_rate_deg_s: Largest rate error [deg/s]; unchecked when omitted.
+        mode: ``scan`` or ``capture``.
+        hold_s: Seconds the conditions hold before a capture.
+        at: Capture time [s]; any time when omitted.
+        tolerance_s: Seconds either side of ``at`` a capture may happen.
+    """
+
+    target: str
+    max_error_deg: float = Field(1.0, gt=0, lt=360)
+    max_rate_deg_s: float | None = Field(None, gt=0)
+    mode: Literal["scan", "capture"] = "scan"
+    hold_s: float = Field(0.0, ge=0)
+    at: float | None = Field(None, ge=0)
+    tolerance_s: float = Field(10.0, gt=0)
+
+    @model_validator(mode="after")
+    def _capture_only(self) -> PointingGate:
+        if self.mode == "scan" and (self.hold_s or self.at is not None):
+            raise ValueError('hold_s and at apply to mode = "capture" only')
+        return self
+
+
 class InstrumentConfig(Switched):
     """One instrument: ``[[spacecraft.data.instrument]]``.
 
@@ -58,11 +92,13 @@ class InstrumentConfig(Switched):
     Attributes:
         data_name: Name of the data it writes, a partition when the storage
             has partitions; defaults to the instrument's name.
+        pointing: Runs a simple instrument only while it points at a station.
     """
 
     type: Literal["simple", "mapping"] = "simple"
     rate_bps: float = Field(gt=0, description="data rate [bit/s]")
     data_name: str | None = None
+    pointing: PointingGate | None = None
 
 
 class TransmitterConfig(Switched):
@@ -108,6 +144,11 @@ class DataSection(PassthroughModel):
     @model_validator(mode="after")
     def _check(self) -> DataSection:
         for inst in self.instrument:
+            if inst.type == "mapping" and inst.pointing is not None:
+                raise ValueError(
+                    f"instrument {inst.name!r}: pointing gates a simple instrument; "
+                    "a mapping instrument follows its points' access"
+                )
             if inst.type == "mapping" and (inst.windows or not inst.on):
                 raise ValueError(
                     f"instrument {inst.name!r}: mappingInstrument has no off state, "

@@ -139,6 +139,21 @@ class ScenarioConfig(ScenarioModel):
             data = sc.data
             if data is None:
                 continue
+            for inst in data.instrument:
+                gate = inst.pointing
+                if gate is None:
+                    continue
+                if gate.target not in sc.ground_stations:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: instrument {inst.name!r} points "
+                        f"at {gate.target!r}, which is not in its ground_stations"
+                    )
+                if sc.fsw is None or (sc.fsw.guidance is None and not sc.fsw.modes):
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: instrument {inst.name!r} points "
+                        "through the vehicle's attitude error; declare "
+                        "[spacecraft.fsw.guidance] or modes"
+                    )
             for tx in data.transmitter:
                 missing = [s for s in tx.stations if s not in sc.ground_stations]
                 if missing:

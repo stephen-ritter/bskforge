@@ -167,6 +167,11 @@ class FswModes:
         for param, value in checked.items():
             _WRITERS[param](mode, value, self._target_msgs)
 
+    def add_error_input(self, reader: Any) -> None:
+        """Make ``reader`` follow the active tracking error from here on."""
+        reader.subscribeTo(self.guidance_msg)
+        self._error_inputs.append(reader)
+
     @property
     def guidance_msg(self) -> Any:
         """The ``AttGuidMsg`` the controller reads in the active mode."""

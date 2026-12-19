@@ -8,7 +8,9 @@
 """Data build phase: ``[spacecraft.data]`` storage, instruments and transmitters.
 
 Each device and its power load read one ``DeviceSwitch``; a schedule sets it
-from ``windows``, and a caller can set it through ``DataBundle.switches``.
+from ``windows``, and a caller can set it through ``DataBundle.switches``. A
+pointing gate sits between them: the switch enables the gate's controller and
+the device and its load follow the gate.
 Runs after ground stations and mapping, whose access it reads, and before power,
 which takes the loads from ``bundle.power_nodes``.
 """
@@ -18,7 +20,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 from Basilisk.architecture import messaging, sysModel
+from Basilisk.fswAlgorithms import (
+    scanningInstrumentController,
+    simpleInstrumentController,
+)
 from Basilisk.simulation import (
     mappingInstrument,
     partitionedStorageUnit,
@@ -36,6 +43,8 @@ from bskforge.errors import BuildError
 from bskforge.schema.data import DataSection, InstrumentConfig, Switched
 
 _NODE_PRIORITY = 45
+_GATE_PRIORITY = 46
+_SCHEDULE_PRIORITY = 47
 _STORAGE_PRIORITY = 44
 
 
@@ -64,11 +73,16 @@ def _build_vehicle(
     data = DataBundle(storage=storage)
     for inst in section.instrument:
         switch = _switch(ctx, bundle, inst)
-        for msg in _instrument(ctx, bundle, inst, switch):
+        device = switch
+        if inst.pointing is not None:
+            device = _pointing_gate(ctx, bundle, inst, switch)
+        _power_load(ctx, bundle, inst, device)
+        for msg in _instrument(ctx, bundle, inst, device):
             storage.addDataNodeToModel(msg)
         data.switches[inst.name] = switch
     for tx_cfg in section.transmitter:
         switch = _switch(ctx, bundle, tx_cfg)
+        _power_load(ctx, bundle, tx_cfg, switch)
         if tx_cfg.stations:
             tx = spaceToGroundTransmitter.SpaceToGroundTransmitter()
             for station in tx_cfg.stations:
@@ -173,14 +187,21 @@ class DeviceSwitch:
 
 
 def _switch(ctx: SimContext, bundle: SpacecraftBundle, cfg: Switched) -> DeviceSwitch:
-    """The device's switch, its schedule, and its power load."""
+    """The device's switch and its schedule."""
     switch = DeviceSwitch(_on_at(cfg, 0.0))
     bundle.held.append(switch)
     if cfg.windows:
         schedule = _Schedule(cfg, switch)
         schedule.ModelTag = f"{bundle.config.name}_{cfg.name}_schedule"
-        ctx.add_dyn(schedule, priority=_NODE_PRIORITY + 1)
+        ctx.add_dyn(schedule, priority=_SCHEDULE_PRIORITY)
         bundle.held.append(schedule)
+    return switch
+
+
+def _power_load(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: Switched, switch: DeviceSwitch
+) -> None:
+    """A power sink drawing ``power_w`` while ``switch`` is on."""
     if cfg.power_w is not None:
         sink = simplePowerSink.SimplePowerSink()
         sink.ModelTag = f"{bundle.config.name}_{cfg.name}_power"
@@ -189,13 +210,82 @@ def _switch(ctx: SimContext, bundle: SpacecraftBundle, cfg: Switched) -> DeviceS
         ctx.add_dyn(sink, priority=_NODE_PRIORITY)
         ctx.register_tag(sink.ModelTag, sink)
         bundle.power_nodes.append(sink)
-    return switch
+
+
+def _pointing_gate(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: InstrumentConfig, enable: Any
+) -> DeviceSwitch:
+    """The instrument controller ``cfg.pointing`` names; return its gated switch."""
+    gate_cfg = cfg.pointing
+    assert gate_cfg is not None
+    name = bundle.config.name
+    tag = f"{name}_{cfg.name}_controller"
+    if gate_cfg.mode == "scan":
+        controller = scanningInstrumentController.scanningInstrumentController()
+        controller.accessInMsg.subscribeTo(
+            ctx.ground_access_msgs[(gate_cfg.target, name)]
+        )
+    else:
+        controller = simpleInstrumentController.simpleInstrumentController()
+        controller.locationAccessInMsg.subscribeTo(
+            ctx.ground_access_msgs[(gate_cfg.target, name)]
+        )
+        if gate_cfg.hold_s:
+            fsw_dt = ctx.config.simulation.dt.fsw
+            controller.useDurationImaging = 1
+            controller.acquisitionTime = macros.sec2nano(gate_cfg.hold_s)
+            controller.allowedTime = macros.sec2nano(gate_cfg.hold_s + fsw_dt)
+        if gate_cfg.at is not None:
+            controller.imagingTime = macros.sec2nano(gate_cfg.at)
+            tolerance = macros.sec2nano(gate_cfg.tolerance_s)
+            controller.timeToleranceLower = tolerance
+            controller.timeToleranceUpper = tolerance
+    controller.ModelTag = tag
+    controller.attErrTolerance = float(np.tan(np.radians(gate_cfg.max_error_deg) / 4))
+    if gate_cfg.max_rate_deg_s is not None:
+        controller.useRateTolerance = 1
+        controller.rateErrTolerance = float(np.radians(gate_cfg.max_rate_deg_s))
+    controller.deviceStatusInMsg.subscribeTo(enable.status)
+    if bundle.modes is not None:
+        bundle.modes.add_error_input(controller.attGuidInMsg)
+    else:
+        error = bundle.fsw.get("error_msg")
+        if error is None:
+            raise BuildError(
+                f"spacecraft {name!r}: instrument {cfg.name!r} points through the "
+                "vehicle's attitude error; declare [spacecraft.fsw.guidance]"
+            )
+        controller.attGuidInMsg.subscribeTo(error)
+    apply_params(controller, gate_cfg.params, f"instrument controller {tag!r}")
+    ctx.add_fsw(controller)
+    ctx.register_tag(tag, controller)
+    gated = DeviceSwitch(False)
+    follow = _Follow(controller.deviceCmdOutMsg, gated)
+    follow.ModelTag = f"{name}_{cfg.name}_gate"
+    ctx.add_dyn(follow, priority=_GATE_PRIORITY)
+    bundle.held.extend([gated, follow])
+    ctx.add_scenario_recorder(f"{name}.{cfg.name}.gate", gated.command)
+    return gated
 
 
 def _on_at(cfg: Switched, t: float) -> bool:
     if not cfg.windows:
         return cfg.on
     return any(w.start <= t < w.stop for w in cfg.windows)
+
+
+class _Follow(sysModel.SysModel):
+    """Set a switch from a controller's last ``DeviceCmdMsg``."""
+
+    def __init__(self, command: Any, switch: DeviceSwitch) -> None:
+        super().__init__()
+        self.command = messaging.DeviceCmdMsgReader()
+        self.command.subscribeTo(command)
+        self.switch = switch
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        on = self.command.isWritten() and bool(self.command().deviceCmd)
+        self.switch.set(on, CurrentSimNanos, self.moduleID)
 
 
 class _Schedule(sysModel.SysModel):
