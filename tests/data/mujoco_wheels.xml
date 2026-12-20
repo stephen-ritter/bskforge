@@ -1,0 +1,25 @@
+<mujoco model="wheels">
+  <option><flag contact="disable"/></option>
+  <worldbody>
+    <body name="bus">
+      <freejoint/>
+      <inertial pos="0 0 0" mass="750" diaginertia="900 800 600"/>
+      <body name="rw1">
+        <joint name="rw1_spin" type="hinge" axis="1 0 0"/>
+        <inertial pos="0 0 0" mass="5" diaginertia="0.159 0.0795 0.0795"/>
+      </body>
+      <body name="rw2">
+        <joint name="rw2_spin" type="hinge" axis="0 1 0"/>
+        <inertial pos="0 0 0" mass="5" diaginertia="0.0795 0.159 0.0795"/>
+      </body>
+      <body name="rw3">
+        <joint name="rw3_spin" type="hinge" axis="0 0 1"/>
+        <inertial pos="0 0 0" mass="5" diaginertia="0.0795 0.0795 0.159"/>
+      </body>
+    </body>
+    <body name="deputy" pos="0 0 0">
+      <freejoint/>
+      <inertial pos="0 0 0" mass="100" diaginertia="10 10 10"/>
+    </body>
+  </worldbody>
+</mujoco>

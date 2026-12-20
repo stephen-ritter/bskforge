@@ -33,6 +33,7 @@ from bskforge.build.ground import build_ground_stations
 from bskforge.build.headings import build_headings
 from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
+from bskforge.build.mujoco import build_mujoco
 from bskforge.build.opnav import build_opnav
 from bskforge.build.outputs import build_merged_states, build_outputs
 from bskforge.build.platform import build_thruster_platform
@@ -134,6 +135,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_downlinks(ctx)
     power.build_power(ctx)
     thermal.build_thermal(ctx)
+    build_mujoco(ctx)
     build_modules(ctx)
     recorders.build_recorders(ctx)
     viz.build_viz(ctx)

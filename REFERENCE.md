@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[strip]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]`, `[merged_states]` (`[[spacecraft]]`, `[[ground_station]]`, `[[strip]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]`, `[[modules]]` and `[[merged_states]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[strip]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]`, `[merged_states]`, `[mujoco]` (`[[spacecraft]]`, `[[ground_station]]`, `[[strip]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]`, `[[modules]]`, `[[merged_states]]` and `[[mujoco]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spac
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
 | `[modules]` | array[table] |  |
 | `[merged_states]` | array[table] |  |
+| `[mujoco]` | array[table] |  |
 
 Top-level keys:
 
@@ -2370,3 +2371,200 @@ One vehicle's attitude on another's orbit: [[merged_states]].
 | `name` | str |  | ✅ |  |
 | `attitude` | str |  | ✅ |  |
 | `translation` | str |  | ✅ |  |
+
+## `[[mujoco]]`
+One MuJoCo scene: [[mujoco]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `model` | str |  | ✅ |  |
+| `integrator` | `rk4` / `rkf45` / `sosra` / `sriw1` | `'rk4'` |  |  |
+| `tolerance` | float | `1e-08` |  |  |
+| `bodies` | array[table] |  |  |  |
+| `joints` | array[table] |  |  |  |
+| `actuators` | array[table] |  |  |  |
+| `joint_profiles` | array[table] |  |  |  |
+| `drag` | array[table] |  |  |  |
+| `equalities` | array[table] |  |  |  |
+| `dampers` | array[table] |  |  |  |
+| `sites` | array[str] |  |  |  |
+| `reaction_forces` | bool | `False` |  |  |
+| `mass_matrix` | bool | `False` |  |  |
+| `attitude_control` | `MujocoAttitudeControl` / `null` | `None` |  |  |
+| `orbit_control` | array[table] |  |  |  |
+
+### `[[mujoco.bodies]]`
+Initial state of a free body: [[mujoco.bodies]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `orbit` | `type` ∈ {`elements`, `rv`} |  | ✅ |  |
+| `sigma_BN` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `omega_BN_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[mujoco.bodies.orbit]` — `elements`
+Orbit given by classical elements: type = "elements".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'elements'` |  |  |
+| `elements` | `ClassicalElements` |  |  |  |
+
+### `[mujoco.bodies.orbit.elements]`
+Classical Keplerian orbit elements; angles in degrees.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `a` | float | `7000000.0` |  | Semi-major axis [m] |
+| `e` | float | `0.0` |  | Eccentricity [-] |
+| `i` | float | `0.0` |  | Inclination [deg] |
+| `raan` | float | `0.0` |  | RAAN [deg] |
+| `omega` | float | `0.0` |  | Argument of perigee [deg] |
+| `trueAnomaly` | float | `0.0` |  | True anomaly [deg] |
+
+### `[mujoco.bodies.orbit]` — `rv`
+Orbit given by position/velocity: type = "rv".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'rv'` |  |  |
+| `rv` | `RVState` |  |  |  |
+
+### `[mujoco.bodies.orbit.rv]`
+Direct inertial position/velocity initial state.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `position` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `velocity` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[[mujoco.joints]]`
+Initial state of a hinge or slide joint: [[mujoco.joints]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `name` | str |  | ✅ |  |
+| `position` | float | `0.0` |  |  |
+| `velocity` | float | `0.0` |  |  |
+| `stream` | bool | `True` |  |  |
+
+### `[[mujoco.actuators]]`
+Input to an actuator of the model over time: [[mujoco.actuators]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `points` | array[array[table]] |  | ✅ |  |
+| `min` | float / `null` | `None` |  |  |
+| `max` | float / `null` | `None` |  |  |
+
+### `[[mujoco.joint_profiles]]`
+Drive a joint along an angle profile: [[mujoco.joint_profiles]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `joint` | str |  | ✅ |  |
+| `points` | array[array[table]] |  | ✅ |  |
+| `control` | `pid` / `prescribed` | `'pid'` |  |  |
+| `kp` | float | `1.0` |  |  |
+| `kd` | float | `1.0` |  |  |
+| `ki` | float | `0.0` |  |  |
+
+### `[[mujoco.drag]]`
+Cannonball drag on a body: [[mujoco.drag]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `drag_coeff` | float | `2.2` |  |  |
+| `area` | float |  | ✅ |  |
+| `density_noise` | `additive` / `igbm` / `null` | `None` |  |  |
+| `density_sigma` | float | `0.15` |  |  |
+| `density_time_constant_s` | float | `108.0` |  |  |
+| `drag_coeff_sigma` | float / `null` | `None` |  |  |
+| `drag_coeff_time_constant_s` | float | `108.0` |  |  |
+
+### `[[mujoco.equalities]]`
+A model equality switched on and off: [[mujoco.equalities]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `active` | bool | `False` |  |  |
+| `switches` | array[array[table]] |  |  |  |
+
+### `[[mujoco.dampers]]`
+Damp a two-hinge gimbal with twoHingeDamper: [[mujoco.dampers]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `phi_body` | str |  | ✅ |  |
+| `phi_joint` | str |  | ✅ |  |
+| `theta_body` | str |  | ✅ |  |
+| `theta_joint` | str |  | ✅ |  |
+| `damping` | float |  | ✅ |  |
+
+### `[mujoco.attitude_control]`
+Hold a body's attitude with its wheels: [mujoco.attitude_control].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `inertia` | array[float] |  | ✅ |  |
+| `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `k` | float | `3.5` |  |  |
+| `p` | float | `30.0` |  |  |
+| `ki` | float | `-1.0` |  |  |
+| `wheels` | array[table] |  | ✅ |  |
+
+### `[[mujoco.attitude_control.wheels]]`
+A reaction wheel of the model: a body spun by a hinge joint.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `joint` | str |  | ✅ |  |
+| `axis_B` | array[float] |  | ✅ |  |
+| `js` | float |  | ✅ |  |
+| `max_torque` | float |  | ✅ |  |
+
+### `[[mujoco.orbit_control]]`
+Steer a body's orbit elements with a force: [[mujoco.orbit_control]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `target` | `ClassicalElements` / `null` | `None` |  |  |
+| `relative_to` | str / `null` | `None` |  |  |
+| `offsets` | `ElementOffsets` |  |  |  |
+| `mean_anomaly_offset` | bool | `True` |  |  |
+| `kp` | array[float] |  | ✅ |  |
+| `ki` | array[float] |  |  |  |
+
+### `[mujoco.orbit_control.target]`
+Classical Keplerian orbit elements; angles in degrees.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `a` | float | `7000000.0` |  | Semi-major axis [m] |
+| `e` | float | `0.0` |  | Eccentricity [-] |
+| `i` | float | `0.0` |  | Inclination [deg] |
+| `raan` | float | `0.0` |  | RAAN [deg] |
+| `omega` | float | `0.0` |  | Argument of perigee [deg] |
+| `trueAnomaly` | float | `0.0` |  | True anomaly [deg] |
+
+### `[mujoco.orbit_control.offsets]`
+Differences in classical elements; angles in degrees.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `a` | float | `0.0` |  |  |
+| `e` | float | `0.0` |  |  |
+| `i` | float | `0.0` |  |  |
+| `raan` | float | `0.0` |  |  |
+| `omega` | float | `0.0` |  |  |
+| `anomaly` | float | `0.0` |  |  |
