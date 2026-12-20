@@ -149,6 +149,7 @@ class SimContext:
         self._planet_feed_msg: Any = None
         self.viz: Any = None
         self.cameras: dict[int, Any] = {}
+        self.mujoco_scenes: dict[str, Any] = {}
         # ``write()`` keeps the payload's field pointers, so every payload
         # written to a static message is held here for the context's lifetime.
         self._static_payloads: list[Any] = []

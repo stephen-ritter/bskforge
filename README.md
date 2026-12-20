@@ -674,6 +674,12 @@ runs in the scene's dynamics task.
 - `sites` stream site states as `<scene>.<site>`; the scene's centre of mass
   streams as `<scene>.com` (`MJSystemCoM`), and `reaction_forces` and
   `mass_matrix` add `<scene>.reaction_forces` and `<scene>.mass_matrix`.
+- With `[visualization]` on, every body is sent to the renderer by its own name
+  through `vizSupport`: free bodies as vehicles, jointed bodies as children of
+  their parent, each drawn from its box, sphere, cylinder, capsule and ellipsoid
+  geoms (mesh geoms are not drawn). Body names cannot repeat a spacecraft's or a
+  drawn part's. `[[camera]] parent = "<scene>.<body>"` mounts a camera on a
+  body; such a camera renders and streams, and stores no frames.
 
 ## Modules by class
 

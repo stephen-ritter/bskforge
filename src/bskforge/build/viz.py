@@ -19,6 +19,7 @@ from Basilisk.utilities import vizSupport
 
 from bskforge.build.context import DYN_TASK, SimContext
 from bskforge.errors import BuildError
+from bskforge.schema.base import duplicates
 
 
 def recording_path(requested: str) -> Path:
@@ -93,7 +94,7 @@ def build_viz(ctx: SimContext) -> None:
     # children; the per-entry lists name nothing for a part.
     entries: list[Any] = []
     wheels: list[Any] = []
-    keys: list[str] = []
+    keys: list[str | None] = []
     for bundle in bundles:
         entries.append(bundle.sc)
         wheels.append(bundle.rw.effector if bundle.rw is not None else None)
@@ -102,6 +103,21 @@ def build_viz(ctx: SimContext) -> None:
             entries.append((name, state_msg))
             wheels.append(None)
             keys.append("")
+    # Each MuJoCo body is drawn as its own entry, named by the body alone.
+    names = [bundle.config.name for bundle in bundles]
+    names += [name for bundle in bundles for name, _, _ in bundle.viz_parts]
+    for scene in ctx.mujoco_scenes.values():
+        scene._vizGravBodies = ctx.grav_factory.gravBodies
+        entries.append(scene)
+        wheels.append(None)
+        keys.append(None)
+        names += list(scene.getBodyNames())
+    repeated = duplicates(names)
+    if repeated:
+        raise BuildError(
+            "the renderer draws each vehicle, part and MuJoCo body by its name; "
+            f"{', '.join(repeated)} is used more than once"
+        )
     ctx.viz = vizSupport.enableUnityVisualization(
         ctx.sim,
         DYN_TASK,

@@ -2263,7 +2263,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
-| `parent` | str |  | ✅ |  |
+| `parent` | str |  | ✅ | Spacecraft name, or scene.body for a body of a [[mujoco]] scene |
 | `camera_id` | int | `1` |  |  |
 | `render_rate` | float | `2.0` |  | Seconds per rendered frame |
 | `sigma_CB` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
