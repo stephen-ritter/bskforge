@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from Basilisk.architecture import messaging
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import (
     hingedRigidBodyPIDMotor,
     prescribedRot2DOF,
@@ -29,6 +29,7 @@ from Basilisk.simulation import (
     dualHingedRigidBodyStateEffector,
     hingedBodyLinearProfiler,
     hingedRigidBodyMotor,
+    hingedRigidBodyMotorSensor,
     hingedRigidBodyStateEffector,
     linearTranslationNDOFStateEffector,
     linearTranslationOneDOFStateEffector,
@@ -40,6 +41,7 @@ from Basilisk.simulation import (
     spinningBodyNDOFStateEffector,
     spinningBodyOneDOFStateEffector,
     spinningBodyTwoDOFStateEffector,
+    stepperMotor,
 )
 from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros
@@ -61,6 +63,7 @@ from bskforge.schema.bodies import (
     SpinningBodyNDOFConfig,
     SpinningBodyOneDOFConfig,
     SpinningBodyTwoDOFConfig,
+    StepperProfile,
 )
 from bskforge.schema.recorder import RecorderConfig
 from bskforge.schema.spacecraft import SpacecraftSection
@@ -84,6 +87,8 @@ def build_motor(
     drive_axis_B: np.ndarray,
 ) -> None:
     """Drive a hinge or spinning stage to ``cfg``'s target through ``torque_in``."""
+    if cfg.sensor is not None:
+        sensed_msg = _motor_sensor(ctx, bundle, tag, stream, cfg, sensed_msg)
     if cfg.track_sun is not None:
         reference = _sun_tracking(
             ctx, bundle, tag, cfg.track_sun.normal_B, drive_axis_B, sensed_msg
@@ -360,6 +365,8 @@ def _build_prescribed(
         )
         _profiler(ctx, f"{tag}_rotation", profiler)
         body.prescribedRotationInMsg.subscribeTo(profiler.prescribedRotationOutMsg)
+    elif isinstance(rotation, StepperProfile):
+        _build_stepper(ctx, bundle, body, tag, stream, cfg, rotation)
     elif rotation is not None:
         axis = _unit(rotation.axis_M)
         profiler = prescribedRotation1DOF.PrescribedRotation1DOF()
@@ -413,6 +420,126 @@ def _build_prescribed(
             body.prescribedTranslationOutMsg,
             cfg.recorder,
         )
+
+
+def _build_stepper(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    body: Any,
+    tag: str,
+    stream: str,
+    cfg: PrescribedMotionConfig,
+    rotation: StepperProfile,
+) -> None:
+    """Turn the body in whole ``stepperMotor`` steps toward each command."""
+    axis = _unit(rotation.axis_M)
+    init = math.radians(rotation.angle_init_deg)
+    step = math.radians(rotation.step_angle_deg)
+    motor = stepperMotor.StepperMotor()
+    motor.setThetaInit(init)
+    motor.setStepAngle(step)
+    motor.setStepTime(rotation.step_time_s)
+    commands = _StepCommands(motor.stepperMotorOutMsg, rotation, init, step)
+    commands.ModelTag = f"{tag}_stepCommands"
+    motor.motorStepCommandInMsg.subscribeTo(commands.cmdOutMsg)
+    turn = _StepperRotation(motor.stepperMotorOutMsg, np.asarray(axis))
+    turn.ModelTag = f"{tag}_stepRotation"
+    for module in (commands, motor, turn):
+        ctx.add_dyn(module, priority=STEPPER_PRIORITY)
+    ctx.register_tag(f"{tag}_rotation", motor)
+    bundle.held.extend([commands, turn])
+    body.setSigma_PM(list(rbk.PRV2MRP(init * np.asarray(axis))))
+    body.prescribedRotationInMsg.subscribeTo(turn.rotationOutMsg)
+    bundle.body_msgs[f"{stream}_stepper"] = (motor.stepperMotorOutMsg, cfg.recorder)
+
+
+#: Ahead of the spacecraft, so each step's angle reaches the body that step.
+STEPPER_PRIORITY = 20
+
+
+class _StepCommands(sysModel.SysModel):
+    """Command the steps from where the motor will stop to each target angle."""
+
+    def __init__(
+        self, motor_msg: Any, rotation: StepperProfile, init: float, step: float
+    ) -> None:
+        super().__init__()
+        self.motor = messaging.StepperMotorMsgReader()
+        self.motor.subscribeTo(motor_msg)
+        self.commands = [
+            (macros.sec2nano(c.at), math.radians(c.angle_deg))
+            for c in rotation.commands
+        ]
+        self.init = init
+        self.step = step
+        self.cmdOutMsg = messaging.MotorStepCommandMsg()
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        due = [c for c in self.commands if c[0] <= CurrentSimNanos]
+        if not due:
+            return
+        self.commands = self.commands[len(due) :]
+        target = due[-1][1]
+        start = self.init
+        if self.motor.isWritten():
+            state = self.motor()
+            steps_done = (state.theta - self.init) / self.step
+            if state.thetaDot > 0.0:
+                steps_done = math.ceil(steps_done - 1e-9)
+            elif state.thetaDot < 0.0:
+                steps_done = math.floor(steps_done + 1e-9)
+            start = self.init + round(steps_done) * self.step
+        payload = messaging.MotorStepCommandMsgPayload()
+        payload.stepsCommanded = round((target - start) / self.step)
+        self.cmdOutMsg.write(payload, CurrentSimNanos, self.moduleID)
+
+
+class _StepperRotation(sysModel.SysModel):
+    """Re-publish a stepper motor's angle as a ``PrescribedRotationMsg``."""
+
+    def __init__(self, motor_msg: Any, axis: np.ndarray) -> None:
+        super().__init__()
+        self.motor = messaging.StepperMotorMsgReader()
+        self.motor.subscribeTo(motor_msg)
+        self.axis = axis
+        self.rotationOutMsg = messaging.PrescribedRotationMsg()
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        state = self.motor()
+        payload = messaging.PrescribedRotationMsgPayload()  # ty: ignore
+        payload.sigma_PM = list(rbk.PRV2MRP(state.theta * self.axis))
+        payload.omega_PM_P = list(state.thetaDot * self.axis)
+        payload.omegaPrime_PM_P = list(state.thetaDDot * self.axis)
+        self.rotationOutMsg.write(payload, CurrentSimNanos, self.moduleID)
+
+
+def _motor_sensor(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    tag: str,
+    stream: str,
+    cfg: MotorConfig,
+    true_msg: Any,
+) -> Any:
+    """The joint state as ``hingedRigidBodyMotorSensor`` measures it."""
+    sensor_cfg = cfg.sensor
+    assert sensor_cfg is not None
+    sensor = hingedRigidBodyMotorSensor.HingedRigidBodyMotorSensor()
+    sensor.ModelTag = f"{tag}_sensor"
+    sensor.thetaNoiseStd = math.radians(sensor_cfg.angle_noise_deg)
+    sensor.thetaDotNoiseStd = math.radians(sensor_cfg.rate_noise_dps)
+    sensor.thetaBias = math.radians(sensor_cfg.angle_bias_deg)
+    sensor.thetaDotBias = math.radians(sensor_cfg.rate_bias_dps)
+    sensor.thetaLSB = math.radians(sensor_cfg.angle_lsb_deg)
+    sensor.thetaDotLSB = math.radians(sensor_cfg.rate_lsb_dps)
+    sensor.hingedRigidBodyMotorSensorInMsg.subscribeTo(true_msg)
+    ctx.add_dyn(sensor)
+    ctx.register_tag(sensor.ModelTag, sensor)
+    bundle.body_msgs[f"{stream}_sensed"] = (
+        sensor.hingedRigidBodyMotorSensorOutMsg,
+        cfg.recorder,
+    )
+    return sensor.hingedRigidBodyMotorSensorOutMsg
 
 
 BODY_CLASSES: dict[str, Any] = {

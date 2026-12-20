@@ -309,12 +309,12 @@ def _build_inertial_ukf(
     ukf.massPropsInMsg.subscribeTo(bundle.veh_config_msg)
     if bundle.rw is not None:
         ukf.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
-        ukf.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+        ukf.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
     dummies: list[Any] = [messaging.AccDataMsg()]  # gyro buffer: connected, silent
     dummies[0].write(messaging.AccDataMsgPayload())
     if bundle.rw is not None:
         ukf.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
-        ukf.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+        ukf.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
     else:
         # the module requires every port connected; zero messages disable them
         dummies += [messaging.RWArrayConfigMsg(), messaging.RWSpeedMsg()]
@@ -1200,7 +1200,7 @@ def _build_control(
         ctrl.vehConfigInMsg.subscribeTo(bundle.veh_config_msg)
         if bundle.rw is not None:
             ctrl.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
-            ctrl.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+            ctrl.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
         apply_params(ctrl, control.params, f"control {ctrl.ModelTag!r}")
         ctx.add_fsw(ctrl)
         ctx.register_tag(ctrl.ModelTag, ctrl)
@@ -1241,7 +1241,7 @@ def _build_control(
         ctrl.rateSteeringInMsg.subscribeTo(steering.rateCmdOutMsg)
         if bundle.rw is not None:
             ctrl.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
-            ctrl.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+            ctrl.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
         apply_params(ctrl, control.params, f"control {ctrl.ModelTag!r}")
         ctx.add_fsw(ctrl)
         ctx.register_tag(ctrl.ModelTag, ctrl)
@@ -1292,7 +1292,7 @@ def _build_allocation(
         alloc.controlAxes_B = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
         alloc.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
         alloc.vehControlInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
-        bundle.rw.effector.rwMotorCmdInMsg.subscribeTo(alloc.rwMotorTorqueOutMsg)
+        bundle.rw.torque_in.subscribeTo(alloc.rwMotorTorqueOutMsg)
         apply_params(alloc, allocation.params, f"allocation {alloc.ModelTag!r}")
         ctx.add_fsw(alloc)
         ctx.register_tag(alloc.ModelTag, alloc)
@@ -1566,7 +1566,7 @@ def _build_momentum_management(
         desat = thrMomentumManagement.thrMomentumManagement()
         desat.ModelTag = f"{bundle.config.name}_thrMomentumManagement"
         desat.hs_min = management.hs_min
-        desat.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+        desat.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
         desat.rwConfigDataInMsg.subscribeTo(bundle.rw.cfg_msg)
         rearm = _DumpRearm(desat, management.rearm_period)
         rearm.ModelTag = f"{bundle.config.name}_thrDumpRearm"
@@ -1608,7 +1608,7 @@ def _build_momentum_management(
         mtb_mms.ModelTag = f"{bundle.config.name}_mtbMomentumMgmt"
         mtb_mms.Kp = management.kp
         mtb_mms.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
-        mtb_mms.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+        mtb_mms.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
         apply_params(mtb_mms, management.params, f"momentum mgmt {mtb_mms.ModelTag!r}")
         ctx.add_fsw(mtb_mms)
         ctx.register_tag(mtb_mms.ModelTag, mtb_mms)
@@ -1654,11 +1654,11 @@ def _build_desaturation(
     if desaturation.tau is not None:
         null_space.tau = desaturation.tau
     null_space.rwMotorTorqueInMsg.subscribeTo(allocation.rwMotorTorqueOutMsg)
-    null_space.rwSpeedsInMsg.subscribeTo(bundle.rw.effector.rwSpeedOutMsg)
+    null_space.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
     null_space.rwConfigInMsg.subscribeTo(constellation_msg)
     null_space.rwDesiredSpeedsInMsg.subscribeTo(bias_msg)
     apply_params(null_space, desaturation.params, f"desat {null_space.ModelTag!r}")
-    bundle.rw.effector.rwMotorCmdInMsg.subscribeTo(null_space.rwMotorTorqueOutMsg)
+    bundle.rw.torque_in.subscribeTo(null_space.rwMotorTorqueOutMsg)
     ctx.add_fsw(null_space)
     ctx.register_tag(null_space.ModelTag, null_space)
     bundle.fsw["desaturation"] = null_space

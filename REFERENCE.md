@@ -396,6 +396,8 @@ Reaction-wheel set: type = "reactionWheels".
 | `type` | str | `'reactionWheels'` |  |  |
 | `wheels` | array[table] |  |  |  |
 | `inertia` | float | `0.01` |  | Spin inertia Js [kg*m^2] |
+| `voltage` | `WheelVoltageConfig` / `null` | `None` |  |  |
+| `encoder` | `WheelEncoderConfig` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.effectors.wheels]]`
@@ -410,6 +412,24 @@ A single reaction wheel device.
 | `max_torque` | float / `null` | `None` |  | Motor torque limit [Nm] |
 | `jitter_model` | `none` / `constant` / `speedDependent` | `'none'` |  |  |
 | `initial_speed` | float | `0.0` |  | Initial wheel speed [rpm] |
+
+### `[spacecraft.effectors.voltage]`
+Wheel motors driven through a voltage.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `max_v` | float |  | ✅ |  |
+| `min_v` | float | `0.0` |  |  |
+| `speed_gain` | float | `0.0` |  |  |
+| `scale_factors` | array[float] / `null` | `None` |  |  |
+| `biases_Nm` | array[float] / `null` | `None` |  |  |
+
+### `[spacecraft.effectors.encoder]`
+encoder: wheel speeds counted in clicks over each step.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `clicks_per_rotation` | int |  | ✅ |  |
 
 ### `[[spacecraft.effectors]]` — `thrusters`
 Thruster set: type = "thrusters".
@@ -563,6 +583,7 @@ A motor that holds a hinge or a one-axis spinning body at a target angle.
 | `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
 | `profile` | `LinearProfile` / `null` | `None` |  |  |
 | `track_sun` | `SunTracking` / `null` | `None` |  |  |
+| `sensor` | `MotorSensorConfig` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[spacecraft.hinge.motor.profile]`
@@ -581,6 +602,18 @@ Turn a solar array about its drive axis to face the Sun.
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `normal_B` | array[float] |  | ✅ |  |
+
+### `[spacecraft.hinge.motor.sensor]`
+hingedRigidBodyMotorSensor: what the motor measures of its joint.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `angle_noise_deg` | float | `0.0` |  |  |
+| `rate_noise_dps` | float | `0.0` |  |  |
+| `angle_bias_deg` | float | `0.0` |  |  |
+| `rate_bias_dps` | float | `0.0` |  |  |
+| `angle_lsb_deg` | float | `0.0` |  |  |
+| `rate_lsb_dps` | float | `0.0` |  |  |
 
 ### `[spacecraft.hinge.motor.recorder]`
 Recorder settings for a single message stream.
@@ -663,6 +696,7 @@ A motor that holds a hinge or a one-axis spinning body at a target angle.
 | `angle_deg` | float / `null` | `None` |  | fixed target angle [deg] |
 | `profile` | `LinearProfile` / `null` | `None` |  |  |
 | `track_sun` | `SunTracking` / `null` | `None` |  |  |
+| `sensor` | `MotorSensorConfig` / `null` | `None` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[spacecraft.bodies.motor.profile]`
@@ -681,6 +715,18 @@ Turn a solar array about its drive axis to face the Sun.
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `normal_B` | array[float] |  | ✅ |  |
+
+### `[spacecraft.bodies.motor.sensor]`
+hingedRigidBodyMotorSensor: what the motor measures of its joint.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `angle_noise_deg` | float | `0.0` |  |  |
+| `rate_noise_dps` | float | `0.0` |  |  |
+| `angle_bias_deg` | float | `0.0` |  |  |
+| `rate_bias_dps` | float | `0.0` |  |  |
+| `angle_lsb_deg` | float | `0.0` |  |  |
+| `rate_lsb_dps` | float | `0.0` |  |  |
 
 ### `[spacecraft.bodies.motor.recorder]`
 Recorder settings for a single message stream.
@@ -946,7 +992,7 @@ prescribedMotionStateEffector: a body moved along a set path on its mount.
 | `mount_location_B` | array[float] |  |  | r_MB_B [m] |
 | `sigma_MB` | array[float] |  |  | MRP |
 | `com_P` | array[float] |  |  | r_PcP_P [m] |
-| `rotation` | `RotationProfile` / `Rotation2DOFProfile` / `null` | `None` |  |  |
+| `rotation` | `RotationProfile` / `Rotation2DOFProfile` / `StepperProfile` / `null` | `None` |  |  |
 | `translation` | `TranslationProfile` / `null` | `None` |  |  |
 | `viz` | `PartViz` / `null` | `None` |  |  |
 
@@ -1413,6 +1459,7 @@ Electric charge of a vehicle: [spacecraft.charging].
 | `potential` | `fixed` / `equilibrium` | `'fixed'` |  |  |
 | `voltage` | float / `null` | `None` |  |  |
 | `sunlit_area` | float / `null` | `None` |  |  |
+| `estimate` | `VoltEstimateConfig` / `null` | `None` |  |  |
 
 ### `[[spacecraft.charging.spheres]]`
 One sphere of a vehicle's multi-sphere charge model.
@@ -1421,6 +1468,14 @@ One sphere of a vehicle's multi-sphere charge model.
 | --- | --- | --- | --- | --- |
 | `radius` | float |  | ✅ | Sphere radius [m] |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.charging.estimate]`
+simpleVoltEstimator: a measured potential that wanders about the truth.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `sigma_v` | float |  | ✅ |  |
+| `bound_v` | float |  | ✅ |  |
 
 ### `[spacecraft.hull]`
 The spheres a vehicle's outer shape fits inside.

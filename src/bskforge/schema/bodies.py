@@ -68,13 +68,33 @@ class SunTracking(ScenarioModel):
     normal_B: Vec3
 
 
+class MotorSensorConfig(ScenarioModel):
+    """``hingedRigidBodyMotorSensor``: what the motor measures of its joint.
+
+    Attributes:
+        angle_noise_deg: One-sigma angle noise [deg].
+        rate_noise_dps: One-sigma rate noise [deg/s].
+        angle_bias_deg: Angle bias [deg].
+        rate_bias_dps: Rate bias [deg/s].
+        angle_lsb_deg: Angle resolution [deg]; 0 is continuous.
+        rate_lsb_dps: Rate resolution [deg/s]; 0 is continuous.
+    """
+
+    angle_noise_deg: float = Field(0.0, ge=0)
+    rate_noise_dps: float = Field(0.0, ge=0)
+    angle_bias_deg: float = 0.0
+    rate_bias_dps: float = 0.0
+    angle_lsb_deg: float = Field(0.0, ge=0)
+    rate_lsb_dps: float = Field(0.0, ge=0)
+
+
 class MotorConfig(ScenarioModel):
     """A motor that holds a hinge or a one-axis spinning body at a target angle.
 
     ``hingedRigidBodyMotor`` runs in the dynamics task; setting ``ki`` uses the
     flight-software ``hingedRigidBodyPIDMotor`` instead, which has no torque
     limit. The target is ``angle_deg``, a ramp in ``profile``, or the Sun with
-    ``track_sun``.
+    ``track_sun``. With ``sensor`` the motor acts on the measured joint state.
     """
 
     kp_Nm_per_rad: float = Field(ge=0, description="K [N m/rad]")
@@ -86,6 +106,7 @@ class MotorConfig(ScenarioModel):
     angle_deg: float | None = Field(None, description="fixed target angle [deg]")
     profile: LinearProfile | None = None
     track_sun: SunTracking | None = None
+    sensor: MotorSensorConfig | None = None
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")
@@ -264,6 +285,37 @@ class Rotation2DOFProfile(ScenarioModel):
     max_accel_dps2: float = Field(gt=0, description="phiDDotMax [deg/s^2]")
 
 
+class StepCommand(ScenarioModel):
+    """A stepper motor's target angle from ``at`` on."""
+
+    at: float = Field(ge=0, description="time [s]")
+    angle_deg: float = Field(description="target angle [deg]")
+
+
+class StepperProfile(ScenarioModel):
+    """``stepperMotor``: whole steps about one axis toward each commanded angle.
+
+    Each step is a bang-bang turn of ``step_angle_deg`` taking ``step_time_s``;
+    a new command waits for the step under way to finish.
+    """
+
+    type: Literal["stepper"]
+    axis_M: Vec3 = Field(
+        default_factory=lambda: [0.0, 0.0, 1.0], description="rotation axis"
+    )
+    angle_init_deg: float = Field(0.0, description="thetaInit [deg]")
+    step_angle_deg: float = Field(gt=0, description="stepAngle [deg]")
+    step_time_s: float = Field(gt=0, description="stepTime [s]")
+    commands: list[StepCommand] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> StepperProfile:
+        times = [command.at for command in self.commands]
+        if times != sorted(times):
+            raise ValueError("stepper commands run in increasing time")
+        return self
+
+
 class TranslationProfile(ScenarioModel):
     """``prescribedLinearTranslation``: a bang-coast-bang slide along one axis."""
 
@@ -294,7 +346,7 @@ class PrescribedMotionConfig(_Body):
     com_P: Vec3 = Field(
         default_factory=lambda: [0.0, 0.0, 0.0], description="r_PcP_P [m]"
     )
-    rotation: RotationProfile | Rotation2DOFProfile | None = None
+    rotation: RotationProfile | Rotation2DOFProfile | StepperProfile | None = None
     translation: TranslationProfile | None = None
     viz: PartViz | None = None
 

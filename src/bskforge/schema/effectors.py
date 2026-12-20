@@ -40,18 +40,57 @@ class WheelConfig(PassthroughModel):
     initial_speed: float = Field(0.0, description="Initial wheel speed [rpm]")
 
 
+class WheelVoltageConfig(ScenarioModel):
+    """Wheel motors driven through a voltage.
+
+    ``rwMotorVoltage`` turns each commanded torque into a voltage, scaled so
+    a wheel's ``max_torque`` asks for ``max_v``; ``motorVoltageInterface``
+    turns the voltage back into torque through ``gain`` times the wheel's
+    scale factor plus its bias.
+
+    Attributes:
+        max_v: Largest voltage [V].
+        min_v: Voltage added to any non-zero command, modelling a motor dead
+            band [V].
+        speed_gain: Gain of the loop that compares each wheel's measured spin
+            acceleration with its command; 0 runs open loop.
+        scale_factors: Per-wheel torque scale errors; 1 when unset.
+        biases_Nm: Per-wheel torque biases [N*m]; 0 when unset.
+    """
+
+    max_v: float = Field(gt=0)
+    min_v: float = Field(0.0, ge=0)
+    speed_gain: float = Field(0.0, ge=0)
+    scale_factors: list[float] | None = None
+    biases_Nm: list[float] | None = None
+
+
+class WheelEncoderConfig(ScenarioModel):
+    """``encoder``: wheel speeds counted in clicks over each step.
+
+    Attributes:
+        clicks_per_rotation: Encoder resolution.
+    """
+
+    clicks_per_rotation: int = Field(gt=0)
+
+
 class ReactionWheelsConfig(PassthroughModel):
     """Reaction-wheel set: ``type = "reactionWheels"``.
 
     Attributes:
         wheels: Individual wheel devices of this set.
         inertia: Spin-axis moment of inertia, shared by all wheels.
+        voltage: Drive the motors through a voltage.
+        encoder: Give the flight software encoder-measured wheel speeds.
         recorder: Recorder for the aggregate wheel-speed message.
     """
 
     type: Literal["reactionWheels"] = "reactionWheels"
     wheels: list[WheelConfig] = Field(default_factory=list)
     inertia: float = Field(0.01, gt=0, description="Spin inertia Js [kg*m^2]")
+    voltage: WheelVoltageConfig | None = None
+    encoder: WheelEncoderConfig | None = None
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")
@@ -61,6 +100,23 @@ class ReactionWheelsConfig(PassthroughModel):
                 "a reactionWheels effector needs at least one "
                 "[[spacecraft.effectors.wheels]] entry"
             )
+        volts = self.voltage
+        if volts is None:
+            return self
+        if any(wheel.max_torque is None for wheel in self.wheels):
+            raise ValueError(
+                "voltage scales each wheel's command by its max_torque; set "
+                "max_torque on every wheel"
+            )
+        if volts.min_v >= volts.max_v:
+            raise ValueError("voltage min_v is below max_v")
+        for field in ("scale_factors", "biases_Nm"):
+            values = getattr(volts, field)
+            if values is not None and len(values) != len(self.wheels):
+                raise ValueError(
+                    f"voltage {field} has {len(values)} entries for "
+                    f"{len(self.wheels)} wheels"
+                )
         return self
 
 
