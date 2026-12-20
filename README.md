@@ -620,8 +620,9 @@ runs in the scene's dynamics task.
 - `bodies` set free bodies on an `orbit` with `sigma_BN` and `omega_BN_B`;
   `joints` set hinge and slide joints, streamed as `<scene>.<joint>`.
 - `actuators` feed the model's actuators an input over time, interpolated
-  between `points` and limited to `min` and `max`
-  (`saturationSingleActuator`), streamed as `<scene>.<actuator>`.
+  between `points`, limited to `min` and `max` (`saturationSingleActuator`)
+  and passed through an optional second-order `lag` (`SingleActuatorLTI`),
+  streamed as `<scene>.<actuator>`.
 - `joint_profiles` drive a joint along `points`: `control = "pid"` adds a
   motor on the joint driven by `JointPIDController`; `"prescribed"` holds
   the joint to the profile as a constraint.
@@ -644,9 +645,32 @@ runs in the scene's dynamics task.
 - `orbit_control` drives a body's elements to a `target`, or to those of
   `relative_to` plus `offsets` (`orbElemOffset`), with
   `OrbitalElementControl` and a force at the body's centre of mass
-  (`CmdForceInertialToForceAtSite`). Its Gauss equations are singular for a
-  circular orbit. Streams `<scene>.<body>_elements` and
-  `<scene>.<body>_control_force`.
+  (`CmdForceInertialToForceAtSite`), through an optional `lag`
+  (`ForceAtSiteLTI`). Its Gauss equations are singular for a circular orbit.
+  Streams `<scene>.<body>_elements`, `<scene>.<body>_control_force` and
+  `<scene>.<body>_applied_force`.
+- `joint_array` moves every hinge of the model to timed `moves`: a
+  `reference` profile (`jointArrayRefProfiler`: `"linear"`, `"cubic"`,
+  `"quintic"`, `"low_pass"`, or `"step"` for none) feeds
+  `hingedJointArrayMotor`, which sets motor torques from the mass matrix
+  with the hub free to translate and held in rotation, and `hub_torques` let `jointMotionCompensator` cancel the reaction
+  on each hub. Every kinematic tree must be a free body with hinges only, and
+  `joints` lists every hinge in model order. Streams
+  `<scene>.joint_reference` and `<scene>.<joint>_torque`.
+- `thruster_arms` holds a hub at a point that follows `relative_to` plus
+  `offset_N`, with one thruster on each jointed arm. Every `period_s`,
+  `mrpFeedback` and `inertialCartFeedback` ask for a torque and force,
+  `jointThrAllocation` picks joint angles and thrusts and `thrFiringRound`
+  rounds the thrusts to on-times. The arms then move under
+  `hingedJointArrayMotor` while `jointMotionCompensator` holds the hub, and
+  when they settle the thrusters fire (`thrOnTimeToForce`) while
+  `thrJointCompensation` holds the joints. The hub then coasts. Each arm gives
+  its hinges' kinematics, its body masses and its thruster as
+  `jointThrAllocation`'s `THRArmConfigMsgPayload` takes them. The allocation
+  solves with SciPy: install `bskforge[arms]`. Streams `<scene>.arms_vehicle`,
+  `<scene>.arms_attitude_error`, `<scene>.arms_force_command`,
+  `<scene>.arms_joint_targets`, `<scene>.arms_on_times`, `<scene>.arms_mode`
+  and `<scene>.<actuator>` for every joint, thruster and hub torque.
 - `sites` stream site states as `<scene>.<site>`; the scene's centre of mass
   streams as `<scene>.com` (`MJSystemCoM`), and `reaction_forces` and
   `mass_matrix` add `<scene>.reaction_forces` and `<scene>.mass_matrix`.
@@ -816,7 +840,8 @@ surfaces with electron beams (`spacecraftChargingDynamics`,
 synthetic or rendered frames (`houghCircles`, `limbFinding`, `centerRadiusCNN`,
 `pixelLineConverter`, `horizonOpNav`, `faultDetection`, `relativeODuKF`,
 `opNavPoint`), multi-body MuJoCo scenes (`MJScene`, `NBodyGravity`,
-`cannonballDrag`, joint control, welds, wheel attitude and orbit-element
+`cannonballDrag`, joint control, welds, actuator lags, hinge arrays,
+thrusters on jointed arms, wheel attitude and orbit-element
 control), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,

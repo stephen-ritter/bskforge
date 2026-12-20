@@ -51,9 +51,11 @@ from Basilisk.utilities import macros
 
 from bskforge.build.context import FSW_TASK, SimContext
 from bskforge.build.environment import atmosphere_msg
+from bskforge.build.mujoco_arms import build_joint_array, build_thruster_arms
+from bskforge.build.mujoco_model import joint_handle, lookup
 from bskforge.build.spacecraft import orbit_state
 from bskforge.errors import BuildError
-from bskforge.schema.mujoco import MujocoJointProfile, MujocoScene
+from bskforge.schema.mujoco import ActuatorLag, MujocoJointProfile, MujocoScene
 
 #: The initial state follows the scene in the dynamics task, so it resets after it.
 INITIAL_STATE_PRIORITY = -100
@@ -65,6 +67,7 @@ SPICE_PRIORITY = 75
 UNBOUNDED = 1e300
 PROFILE_PRIORITY = 50
 CONTROL_PRIORITY = 25
+LAG_PRIORITY = 20
 
 
 def build_mujoco(ctx: SimContext) -> None:
@@ -107,7 +110,13 @@ def _build_scene(ctx: SimContext, cfg: MujocoScene) -> None:
             limit.actuatorInMsg.subscribeTo(out)
             keep(limit, CONTROL_PRIORITY)
             out = limit.actuatorOutMsg
-        _lookup(
+        if actuator.lag is not None:
+            lag = _lag(MJLinearTimeInvariantSystem.SingleActuatorLTI(), actuator.lag)
+            lag.ModelTag = f"{cfg.name}_{actuator.name}_lag"
+            lag.inMsg.subscribeTo(out)
+            keep(lag, LAG_PRIORITY)
+            out = lag.outMsg
+        lookup(
             cfg, "actuator", actuator.name, scene.getSingleActuator
         ).actuatorInMsg.subscribeTo(out)
         ctx.add_scenario_recorder(f"{cfg.name}.{actuator.name}", out)
@@ -120,16 +129,16 @@ def _build_scene(ctx: SimContext, cfg: MujocoScene) -> None:
         model.ModelTag = f"{cfg.name}_damper_{damper.phi_joint}"
         model.dampingCoeff = damper.damping
         model.applyTo(
-            _joint(cfg, scene, damper.phi_body, damper.phi_joint),
-            _joint(cfg, scene, damper.theta_body, damper.theta_joint),
+            joint_handle(cfg, scene, damper.phi_body, damper.phi_joint),
+            joint_handle(cfg, scene, damper.theta_body, damper.theta_joint),
         )
         keep(model)
     for joint in cfg.joints:
         if joint.stream:
-            handle = _joint(cfg, scene, joint.body, joint.name)
+            handle = joint_handle(cfg, scene, joint.body, joint.name)
             ctx.add_scenario_recorder(f"{cfg.name}.{joint.name}", handle.stateOutMsg)
     for site in cfg.sites:
-        handle = _lookup(cfg, "site", site, scene.getSite)
+        handle = lookup(cfg, "site", site, scene.getSite)
         ctx.add_scenario_recorder(f"{cfg.name}.{site}", handle.stateOutMsg)
     com = MJSystemCoM.MJSystemCoM()
     com.ModelTag = f"{cfg.name}_com"
@@ -137,27 +146,24 @@ def _build_scene(ctx: SimContext, cfg: MujocoScene) -> None:
     ctx.add_dyn(com, priority=-2)
     ctx.hold(com)
     ctx.add_scenario_recorder(f"{cfg.name}.com", com.comStatesOutMsg)
+    system = _SystemModels(ctx, cfg, scene)
     if cfg.mass_matrix:
-        matrix = MJSystemMassMatrix.MJSystemMassMatrix()
-        matrix.ModelTag = f"{cfg.name}_mass_matrix"
-        matrix.scene = scene
-        ctx.add_dyn(matrix, priority=-2)
-        ctx.hold(matrix)
-        ctx.add_scenario_recorder(f"{cfg.name}.mass_matrix", matrix.massMatrixOutMsg)
-    if cfg.reaction_forces:
-        reactions = MJJointReactionForces.MJJointReactionForces()
-        reactions.ModelTag = f"{cfg.name}_reactions"
-        reactions.scene = scene
-        ctx.add_dyn(reactions, priority=-2)
-        ctx.hold(reactions)
         ctx.add_scenario_recorder(
-            f"{cfg.name}.reaction_forces", reactions.reactionForcesOutMsg
+            f"{cfg.name}.mass_matrix", system.mass_matrix().massMatrixOutMsg
+        )
+    if cfg.reaction_forces:
+        ctx.add_scenario_recorder(
+            f"{cfg.name}.reaction_forces", system.reactions().reactionForcesOutMsg
         )
 
     if cfg.attitude_control is not None:
         _attitude_control(ctx, cfg, scene)
     for control in cfg.orbit_control:
         _orbit_control(ctx, cfg, scene, control, keep)
+    if cfg.joint_array is not None:
+        build_joint_array(ctx, cfg, scene, system)
+    if cfg.thruster_arms is not None:
+        build_thruster_arms(ctx, cfg, scene, system)
 
     initial = _InitialState(ctx, cfg, scene)
     initial.ModelTag = f"{cfg.name}_initial_state"
@@ -168,6 +174,46 @@ def _build_scene(ctx: SimContext, cfg: MujocoScene) -> None:
         switches.ModelTag = f"{cfg.name}_equalities"
         ctx.add_dyn(switches, priority=SWITCH_PRIORITY)
         ctx.hold(switches)
+
+
+class _SystemModels:
+    """The scene's mass matrix and joint reaction forces, each built once."""
+
+    def __init__(self, ctx: SimContext, cfg: MujocoScene, scene: Any) -> None:
+        self.ctx, self.cfg, self.scene = ctx, cfg, scene
+        self.built: dict[str, Any] = {}
+
+    def _model(self, name: str, factory: Any) -> Any:
+        if name not in self.built:
+            model = factory()
+            model.ModelTag = f"{self.cfg.name}_{name}"
+            model.scene = self.scene
+            self.ctx.add_dyn(model, priority=-2)
+            self.ctx.hold(model)
+            self.built[name] = model
+        return self.built[name]
+
+    def mass_matrix(self) -> Any:
+        """``MJSystemMassMatrix`` of the scene."""
+        return self._model("mass_matrix", MJSystemMassMatrix.MJSystemMassMatrix)
+
+    def reactions(self) -> Any:
+        """``MJJointReactionForces`` of the scene."""
+        return self._model("reactions", MJJointReactionForces.MJJointReactionForces)
+
+
+def _lag(model: Any, lag: ActuatorLag, channels: int = 1) -> Any:
+    """Configure an LTI model as the second-order ``lag`` on each channel."""
+    if channels == 1:
+        model.configureSecondOrder(lag.natural_frequency, lag.damping, lag.gain)
+    else:
+        model.configureSecondOrder(
+            *(
+                np.full(channels, v)
+                for v in (lag.natural_frequency, lag.damping, lag.gain)
+            )
+        )
+    return model
 
 
 def _model_path(ctx: SimContext, model: str) -> Path:
@@ -202,20 +248,6 @@ def _gravity(ctx: SimContext, cfg: MujocoScene, scene: Any, keep: Any) -> None:
     ctx.hold(ctx.grav_factory.addBodiesTo(scene))
 
 
-def _lookup(cfg: MujocoScene, kind: str, name: str, getter: Any) -> Any:
-    try:
-        return getter(name)
-    except Exception as exc:
-        raise BuildError(
-            f"mujoco {cfg.name!r}: the model has no {kind} {name!r}"
-        ) from exc
-
-
-def _joint(cfg: MujocoScene, scene: Any, body: str, joint: str) -> Any:
-    handle = _lookup(cfg, "body", body, scene.getBody)
-    return _lookup(cfg, f"joint on body {body!r} named", joint, handle.getScalarJoint)
-
-
 def _interpolator(points: list[tuple[float, float]], single: bool) -> Any:
     """A first-order interpolator through ``points``, held past the ends."""
     kind = (
@@ -234,7 +266,7 @@ def _interpolator(points: list[tuple[float, float]], single: bool) -> Any:
 def _drive_joint(
     cfg: MujocoScene, scene: Any, profile: MujocoJointProfile, keep: Any
 ) -> None:
-    joint = _joint(cfg, scene, profile.body, profile.joint)
+    joint = joint_handle(cfg, scene, profile.body, profile.joint)
     position = keep(_interpolator(profile.points, single=False), PROFILE_PRIORITY)
     if profile.control == "prescribed":
         joint.constrainedStateInMsg.subscribeTo(position.interpolatedOutMsg)
@@ -263,7 +295,7 @@ def _drive_joint(
 
 
 def _drag(ctx: SimContext, cfg: MujocoScene, scene: Any, drag: Any, keep: Any) -> None:
-    body = _lookup(cfg, "body", drag.body, scene.getBody)
+    body = lookup(cfg, "body", drag.body, scene.getBody)
     assert ctx.config.environment is not None
     assert ctx.config.environment.atmosphere is not None
     centre = body.getCenterOfMass()
@@ -316,8 +348,8 @@ def _attitude_control(ctx: SimContext, cfg: MujocoScene, scene: Any) -> None:
     control = cfg.attitude_control
     assert control is not None
     tag = f"{cfg.name}_{control.body}"
-    body = _lookup(cfg, "body", control.body, scene.getBody)
-    joints = [_joint(cfg, scene, w.body, w.joint) for w in control.wheels]
+    body = lookup(cfg, "body", control.body, scene.getBody)
+    joints = [joint_handle(cfg, scene, w.body, w.joint) for w in control.wheels]
     motors = [
         scene.addJointSingleActuator(f"{w.joint}_motor", joint)
         for w, joint in zip(control.wheels, joints, strict=True)
@@ -397,7 +429,7 @@ def _orbit_control(
     Each model reads the one before it, so all run at one priority in build order.
     """
     tag = f"{cfg.name}_{control.body}"
-    centre = _lookup(cfg, "body", control.body, scene.getBody).getCenterOfMass()
+    centre = lookup(cfg, "body", control.body, scene.getBody).getCenterOfMass()
 
     def elements_of(site: Any, name: str) -> Any:
         convert = orbElemConvert.OrbElemConvert()
@@ -417,7 +449,7 @@ def _orbit_control(
             target.trueAnomaly,
         )
     else:
-        main = _lookup(cfg, "body", control.relative_to, scene.getBody)
+        main = lookup(cfg, "body", control.relative_to, scene.getBody)
         offsets = control.offsets
         shift = orbElemOffset.OrbElemOffset()
         shift.ModelTag = f"{tag}_target"
@@ -448,8 +480,16 @@ def _orbit_control(
     to_site.siteFrameStateInMsg.subscribeTo(centre.stateOutMsg)
     to_site.cmdForceInertialInMsg.subscribeTo(feedback.forceOutMsg)
     keep(to_site)
+    force = to_site.forceOutMsg
+    if control.lag is not None:
+        lag = _lag(MJLinearTimeInvariantSystem.ForceAtSiteLTI(), control.lag, 3)
+        lag.ModelTag = f"{tag}_force_lag"
+        lag.inMsg.subscribeTo(force)
+        keep(lag)
+        force = lag.outMsg
     actuator = scene.addForceActuator(f"{control.body}_orbit_control", centre)
-    actuator.forceInMsg.subscribeTo(to_site.forceOutMsg)
+    actuator.forceInMsg.subscribeTo(force)
+    ctx.add_scenario_recorder(f"{cfg.name}.{control.body}_applied_force", force)
     ctx.add_scenario_recorder(
         f"{cfg.name}.{control.body}_control_force", feedback.forceOutMsg
     )
@@ -476,7 +516,7 @@ class _InitialState(sysModel.SysModel):
         super().__init__()
         self.bodies = [
             (
-                _lookup(cfg, "body", b.name, scene.getBody),
+                lookup(cfg, "body", b.name, scene.getBody),
                 *orbit_state(b.orbit, ctx.central_mu),
                 list(b.sigma_BN),
                 list(b.omega_BN_B),
@@ -490,7 +530,7 @@ class _InitialState(sysModel.SysModel):
                     "is jointed to another"
                 )
         self.joints = [
-            (_joint(cfg, scene, j.body, j.name), j.position, j.velocity)
+            (joint_handle(cfg, scene, j.body, j.name), j.position, j.velocity)
             for j in cfg.joints
         ]
 
@@ -518,7 +558,7 @@ class _EqualitySwitches(sysModel.SysModel):
         super().__init__()
         self.plan = [
             (
-                _lookup(cfg, "equality", e.name, scene.getEquality),
+                lookup(cfg, "equality", e.name, scene.getEquality),
                 e.active,
                 sorted((macros.sec2nano(t), on) for t, on in e.switches),
             )

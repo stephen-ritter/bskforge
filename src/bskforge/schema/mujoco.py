@@ -24,6 +24,22 @@ from bskforge.schema.orbit import ClassicalElements, OrbitConfig
 Point = tuple[float, float]
 
 
+class ActuatorLag(ScenarioModel):
+    """Second-order lag between a command and its actuator.
+
+    ``k·wn² / (s² + 2·zeta·wn·s + wn²)`` on Basilisk's LTI system models.
+
+    Attributes:
+        natural_frequency: Natural frequency ``wn`` [rad/s].
+        damping: Damping ratio ``zeta``.
+        gain: Static gain ``k``.
+    """
+
+    natural_frequency: float = Field(gt=0)
+    damping: float = Field(1.0, ge=0)
+    gain: float = 1.0
+
+
 class MujocoBodyState(ScenarioModel):
     """Initial state of a free body: ``[[mujoco.bodies]]``.
 
@@ -66,12 +82,14 @@ class MujocoActuatorInput(ScenarioModel):
         points: Seconds and input, interpolated between and held past the ends.
         min: Lowest input passed on (``saturationSingleActuator``).
         max: Highest input passed on.
+        lag: Lag after the limits (``SingleActuatorLTI``).
     """
 
     name: str
     points: list[Point] = Field(min_length=1)
     min: float | None = None
     max: float | None = None
+    lag: ActuatorLag | None = None
 
     @model_validator(mode="after")
     def _check(self) -> MujocoActuatorInput:
@@ -239,7 +257,8 @@ class MujocoOrbitControl(ScenarioModel):
     ``OrbitalElementControl`` drives the body's elements (``orbElemConvert`` on
     its centre of mass) to ``target``, or with ``relative_to`` to that body's
     elements plus ``offsets`` (``orbElemOffset``). Streams
-    ``<scene>.<body>_elements`` and ``<scene>.<body>_control_force``.
+    ``<scene>.<body>_elements``, ``<scene>.<body>_control_force`` (inertial) and
+    ``<scene>.<body>_applied_force`` (at the body, after any lag).
 
     Attributes:
         body: Body the force acts on.
@@ -249,6 +268,7 @@ class MujocoOrbitControl(ScenarioModel):
         mean_anomaly_offset: Offset the mean anomaly, not the true anomaly.
         kp: Proportional gains on a, e, i, raan, omega, anomaly.
         ki: Integral gains in the same order.
+        lag: Lag on each axis of the force (``ForceAtSiteLTI``).
     """
 
     body: str
@@ -260,6 +280,7 @@ class MujocoOrbitControl(ScenarioModel):
     ki: list[float] = Field(
         default_factory=lambda: [0.0] * 6, min_length=6, max_length=6
     )
+    lag: ActuatorLag | None = None
 
     @model_validator(mode="after")
     def _check(self) -> MujocoOrbitControl:
@@ -268,6 +289,267 @@ class MujocoOrbitControl(ScenarioModel):
                 f"orbit control of {self.body!r}: give a target or relative_to"
             )
         return self
+
+
+JointProfileKind = Literal["step", "linear", "cubic", "quintic", "low_pass"]
+
+
+class JointReference(ScenarioModel):
+    """How joint targets become a reference (``jointArrayRefProfiler``).
+
+    ``"step"`` passes targets straight through. ``"linear"``, ``"cubic"`` and
+    ``"quintic"`` reach each target over ``duration_s``, the last two at rest;
+    ``"low_pass"`` filters the targets at ``cutoff_rad_s``.
+
+    Attributes:
+        profile: Shape of the reference.
+        duration_s: Time to reach a target [s].
+        cutoff_rad_s: Cutoff of the low-pass filter [rad/s].
+        shortest_path: Turn each joint the shorter way round.
+    """
+
+    profile: JointProfileKind = "quintic"
+    duration_s: float = Field(10.0, gt=0)
+    cutoff_rad_s: float = Field(1.0, gt=0)
+    shortest_path: bool = False
+
+
+class ArrayJoint(ScenarioModel):
+    """A hinge driven by ``hingedJointArrayMotor``.
+
+    Attributes:
+        body: Body the hinge moves.
+        joint: Hinge name in the model.
+        actuator: Model actuator on the hinge; without one, a motor is added.
+        max_torque: Motor torque limit [N·m].
+    """
+
+    body: str
+    joint: str
+    actuator: str | None = None
+    max_torque: float = Field(gt=0)
+
+
+class JointMove(ScenarioModel):
+    """Joint targets from a time on.
+
+    Attributes:
+        at: Seconds from the start.
+        angles: One angle per joint of the array [rad].
+    """
+
+    at: float = Field(ge=0)
+    angles: list[float] = Field(min_length=1)
+
+
+class HubTorques(ScenarioModel):
+    """Torque actuators on a free body that carries hinges.
+
+    Attributes:
+        body: The free body.
+        actuators: Model actuators about its x, y and z axes.
+    """
+
+    body: str
+    actuators: list[str] = Field(min_length=3, max_length=3)
+
+
+class MujocoJointArray(ScenarioModel):
+    """Move every hinge of the model together: ``[mujoco.joint_array]``.
+
+    ``hingedJointArrayMotor`` sets motor torques from the mass matrix, with the
+    hub free to translate and held in rotation. Each kinematic tree is a free
+    body with hinges only, and ``joints`` lists every hinge of the model in model
+    order. With ``hub_torques``, ``jointMotionCompensator`` cancels the
+    reaction on each hub. Streams ``<scene>.joint_reference`` and
+    ``<scene>.<joint>_torque`` per joint.
+
+    Attributes:
+        joints: Every hinge of the model, in model order.
+        moves: Targets over time; before the first, the initial joint positions.
+        reference: How targets become a reference.
+        stiffness: Proportional gain on angle error [1/s^2].
+        damping: Gain on rate error [1/s].
+        hub_torques: Hub torque actuators per free body.
+        hub_max_torque: Torque limit of each hub torque actuator [N·m].
+    """
+
+    joints: list[ArrayJoint] = Field(min_length=1)
+    moves: list[JointMove] = Field(default_factory=list)
+    reference: JointReference = Field(default_factory=JointReference)
+    stiffness: float = Field(1.0, gt=0)
+    damping: float = Field(2.0, gt=0)
+    hub_torques: list[HubTorques] = Field(default_factory=list)
+    hub_max_torque: float | None = Field(None, gt=0)
+
+    @model_validator(mode="after")
+    def _check(self) -> MujocoJointArray:
+        for move in self.moves:
+            if len(move.angles) != len(self.joints):
+                raise ValueError(
+                    f"joint move at {move.at} s gives {len(move.angles)} angles "
+                    f"for {len(self.joints)} joints"
+                )
+        times = [m.at for m in self.moves]
+        if times != sorted(times):
+            raise ValueError("joint move times must rise")
+        repeated = duplicates(h.body for h in self.hub_torques)
+        if repeated:
+            raise ValueError(f"hub_torques repeat {repeated}")
+        return self
+
+
+Mat3 = tuple[Vec3, Vec3, Vec3]
+IDENTITY: Mat3 = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
+
+
+class ArmJoint(ArrayJoint):
+    """A hinge of a thruster arm and where it sits on its parent.
+
+    The parent frame is the previous hinge's frame, or the hub's body frame for
+    an arm's first hinge.
+
+    Attributes:
+        position_P: Parent hinge to this hinge, in the parent frame [m].
+        axis_P: Spin axis, in the parent frame.
+        dcm_C0P: ``[C0P]`` by rows: parent-frame components to this hinge's
+            frame at zero angle.
+    """
+
+    position_P: Vec3 = [0.0, 0.0, 0.0]
+    axis_P: Vec3
+    dcm_C0P: Mat3 = IDENTITY
+
+
+class ArmMass(ScenarioModel):
+    """A body of a thruster arm.
+
+    Attributes:
+        joint: Index in the arm of the nearest hinge above the body.
+        mass: Body mass [kg].
+        com_P: Hinge to the body's centre of mass, in the hinge frame [m].
+    """
+
+    joint: int = Field(ge=0)
+    mass: float = Field(gt=0)
+    com_P: Vec3
+
+
+class ArmThruster(ScenarioModel):
+    """The thruster at the end of an arm.
+
+    Attributes:
+        actuator: Model actuator that applies the thrust.
+        force: Thrust when firing [N].
+        joint: Index in the arm of the nearest hinge above the thruster; the
+            last hinge when not given.
+        position_P: Hinge to the thruster, in the hinge frame [m].
+        direction_P: Direction of the force, in the hinge frame.
+    """
+
+    actuator: str
+    force: float = Field(gt=0)
+    joint: int | None = Field(None, ge=0)
+    position_P: Vec3
+    direction_P: Vec3
+
+
+class ThrusterArm(ScenarioModel):
+    """One serial arm carrying one thruster."""
+
+    joints: list[ArmJoint] = Field(min_length=1)
+    masses: list[ArmMass] = Field(min_length=1)
+    thruster: ArmThruster
+
+    @model_validator(mode="after")
+    def _check(self) -> ThrusterArm:
+        count = len(self.joints)
+        for index in [m.joint for m in self.masses] + [self.thruster.joint or 0]:
+            if index >= count:
+                raise ValueError(f"arm joint index {index} is past its {count} joints")
+        return self
+
+
+class MujocoThrusterArms(ScenarioModel):
+    """Hold a hub at a point with thrusters on jointed arms.
+
+    ``[mujoco.thruster_arms]``: every ``period_s``, ``mrpFeedback`` and
+    ``inertialCartFeedback`` ask for a torque and force,
+    ``jointThrAllocation`` picks joint angles and thrusts for them and
+    ``thrFiringRound`` rounds the thrusts to on-times. The arms then move
+    (``hingedJointArrayMotor``, with ``jointMotionCompensator`` holding the hub),
+    and when they settle the thrusters fire (``thrOnTimeToForce``, with
+    ``thrJointCompensation`` holding the joints). The hub then coasts until the
+    next period. The point is ``relative_to``'s centre of mass plus
+    ``offset_N``, with its gravity fed forward.
+
+    Streams ``<scene>.arms_vehicle``, ``<scene>.arms_attitude_error``,
+    ``<scene>.arms_force_command``, ``<scene>.arms_joint_targets``,
+    ``<scene>.arms_on_times``, ``<scene>.arms_mode`` (0 coasting, 1 moving,
+    2 firing) and ``<scene>.<actuator>`` for every joint, thruster and hub
+    torque. Needs SciPy (``bskforge[arms]``).
+
+    Attributes:
+        hub: The hub body.
+        hub_mass: Hub mass [kg].
+        hub_com_B: Hub origin to its centre of mass, in the hub frame [m].
+        inertia: Principal inertia of the vehicle about its centre of mass
+            [kg·m^2].
+        relative_to: Free body whose centre of mass the point follows.
+        offset_N: Point relative to that body, in the inertial frame [m].
+        sigma_R0N: Attitude to hold, as MRP.
+        period_s: Time between allocations [s].
+        k_position: Position gain [N/m].
+        p_position: Velocity gain [N·s/m].
+        k_attitude: Attitude gain [N·m].
+        p_attitude: Rate gain [N·m·s].
+        ki_attitude: Integral gain; negative turns the integral off.
+        stiffness: Joint motor gain on angle error [1/s^2].
+        damping: Joint motor gain on rate error [1/s].
+        control_weight: Weight on matching the asked-for force and torque.
+        thrust_weight: Weight on thrust.
+        motion_weight: Weight on joint motion away from the current angles.
+        min_fire_time_s: Shortest firing; shorter ones are dropped.
+        settle_angle: Joint angle error under which the arms have arrived [rad].
+        settle_rate: Joint rate under which the arms have arrived [rad/s].
+        reference: How joint targets become a reference.
+        hub_torques: Hub torque actuators about x, y and z.
+        hub_max_torque: Torque limit of each hub torque actuator [N·m].
+        arms: The arms, packed in model order.
+    """
+
+    hub: str
+    hub_mass: float = Field(gt=0)
+    hub_com_B: Vec3 = [0.0, 0.0, 0.0]
+    inertia: Vec3
+    relative_to: str
+    offset_N: Vec3 = [0.0, 0.0, 0.0]
+    sigma_R0N: Vec3 = [0.0, 0.0, 0.0]
+    period_s: float = Field(10.0, gt=0)
+    k_position: float = Field(gt=0)
+    p_position: float = Field(gt=0)
+    k_attitude: float = Field(gt=0)
+    p_attitude: float = Field(gt=0)
+    ki_attitude: float = -1.0
+    stiffness: float = Field(gt=0)
+    damping: float = Field(gt=0)
+    control_weight: float = Field(1.0, gt=0)
+    thrust_weight: float = Field(1e-6, ge=0)
+    motion_weight: float | None = Field(None, ge=0)
+    min_fire_time_s: float | None = Field(None, gt=0)
+    settle_angle: float = Field(1e-3, gt=0)
+    settle_rate: float = Field(1e-3, gt=0)
+    reference: JointReference = Field(
+        default_factory=lambda: JointReference(profile="step")
+    )
+    hub_torques: list[str] = Field(min_length=3, max_length=3)
+    hub_max_torque: float | None = Field(None, gt=0)
+    arms: list[ThrusterArm] = Field(min_length=1)
+
+    @property
+    def joints(self) -> list[ArmJoint]:
+        """Every hinge of every arm, in arm order."""
+        return [joint for arm in self.arms for joint in arm.joints]
 
 
 class MujocoScene(ScenarioModel):
@@ -297,6 +579,8 @@ class MujocoScene(ScenarioModel):
         mass_matrix: Stream the system mass matrix as ``<name>.mass_matrix``.
         attitude_control: Wheel attitude control of one body.
         orbit_control: Orbit-element control of bodies.
+        joint_array: Every hinge moved together to targets.
+        thruster_arms: Station keeping with thrusters on jointed arms.
     """
 
     name: str
@@ -315,6 +599,8 @@ class MujocoScene(ScenarioModel):
     mass_matrix: bool = False
     attitude_control: MujocoAttitudeControl | None = None
     orbit_control: list[MujocoOrbitControl] = Field(default_factory=list)
+    joint_array: MujocoJointArray | None = None
+    thruster_arms: MujocoThrusterArms | None = None
 
     @model_validator(mode="after")
     def _check(self) -> MujocoScene:
@@ -355,6 +641,30 @@ class MujocoScene(ScenarioModel):
                 f"{prefix}: equalities and prescribed joints are stiff "
                 'constraints; use integrator = "rkf45"'
             )
+        driven = self.joint_array or self.thruster_arms
+        if self.joint_array is not None and self.thruster_arms is not None:
+            raise ValueError(
+                f"{prefix}: joint_array and thruster_arms both drive every hinge; "
+                "give one"
+            )
+        if self.thruster_arms is not None and self.attitude_control is not None:
+            raise ValueError(
+                f"{prefix}: thruster_arms and attitude_control both hold the hub's "
+                "attitude; give one"
+            )
+        if driven is not None:
+            hinges = [(j.body, j.joint) for j in driven.joints]
+            repeated = duplicates(hinges)
+            if repeated:
+                raise ValueError(f"{prefix}: joints repeat {repeated}")
+            profiled = sorted(
+                set(hinges) & {(p.body, p.joint) for p in self.joint_profiles}
+            )
+            if profiled:
+                raise ValueError(
+                    f"{prefix}: joints {profiled} are in joint_profiles and are "
+                    "driven by the joint array too"
+                )
         for profile in self.joint_profiles:
             times = [t for t, _ in profile.points]
             if times != sorted(times):
