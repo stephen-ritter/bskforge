@@ -1044,6 +1044,7 @@ def _build_tracking_error(
         err.attNavInMsg.subscribeTo(nav_msg)
     if ref_msg is not None:
         err.attRefInMsg.subscribeTo(ref_msg)
+        bundle.fsw["reference"] = ref_msg
     ctx.add_fsw(err)
     ctx.register_tag(err.ModelTag, err)
     bundle.fsw["tracking_error"] = err

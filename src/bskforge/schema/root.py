@@ -27,6 +27,7 @@ from bskforge.schema.downlink import DownlinkConfig
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
 from bskforge.schema.fsw import (
+    GUIDANCE_ERROR_TYPES,
     FswSection,
     GuidanceConfig,
     HillFrameRelativeTranslation,
@@ -129,6 +130,7 @@ class ScenarioConfig(ScenarioModel):
         self._check_coverage(names)
         self._check_integrators()
         self._check_data()
+        self._check_thruster_burns()
         return self
 
     def _check_data(self) -> None:
@@ -577,6 +579,58 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"camera {cam.camera_id}: stored frames need a recorder; "
                     f"add a [[store]] row with parent = {cam.parent!r}"
+                )
+
+    def _check_thruster_burns(self) -> None:
+        """A thruster burn needs thrusters, one guidance and a controller."""
+        for sc in self.spacecraft:
+            burns = [m for m in sc.maneuvers if m.execution == "thrusters"]
+            if not burns:
+                continue
+            sets = [e for e in sc.effectors if e.type == "thrusters"]
+            if not sets:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: maneuver {burns[0].name!r} flies on "
+                    "thrusters; declare a thrusters effector"
+                )
+            known = [d.name or str(i) for i, d in enumerate(sets[0].thrusters)]
+            for burn in burns:
+                unknown = sorted(set(burn.thrusters) - set(known))
+                if unknown:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: maneuver {burn.name!r} names "
+                        f"thrusters {unknown}; the set has {known}"
+                    )
+            fsw = sc.fsw
+            if (
+                fsw is None
+                or fsw.control is None
+                or fsw.guidance is None
+                or fsw.guidance.type in GUIDANCE_ERROR_TYPES
+            ):
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: a thruster burn turns the vehicle "
+                    "through one reference guidance and a controller; declare "
+                    "[spacecraft.fsw.guidance] (not sunSafePoint or modes) and "
+                    "[spacecraft.fsw.control]"
+                )
+            translation = fsw.translation
+            driven = (
+                (fsw.allocation is not None and fsw.allocation.type == "thrusterTorque")
+                or (
+                    fsw.momentum_management is not None
+                    and fsw.momentum_management.type == "thrMomentumDumping"
+                )
+                or (
+                    translation is not None
+                    and translation.type == "hillFrameRelative"
+                    and translation.authority == "pulses"
+                )
+            )
+            if driven:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: a thruster burn needs a thruster set "
+                    "that nothing else commands"
                 )
 
     def _check_hold(

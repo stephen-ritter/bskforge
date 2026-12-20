@@ -384,6 +384,12 @@ an impulse at its time and recorded as `<vehicle>.<name>.burn`:
   recorded as `<vehicle>.<name>_arrival.burn`.
 - `type = "impulse"` applies `dv` at `at`, in the `inertial` frame, the `hill`
   frame (radial, along-track, orbit normal) or the `body` frame.
+- `execution = "thrusters"` flies a maneuver's burns on the vehicle's thruster
+  set instead of as impulses: `dvGuidance` turns the named `thrusters` (all
+  when empty) along the burn from `slew_s` before it, through the vehicle's
+  guidance and controller, and they fire from the burn time until
+  `dvExecuteGuidance` sees the velocity change delivered
+  (`<vehicle>.<name>.execution`). The set must be one nothing else commands.
 
 `[spacecraft.fsw.translation]` with `type = "meanOEFeedback"` holds a
 mean-element difference (`target_difference`, classic or equinoctial) from

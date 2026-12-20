@@ -316,6 +316,7 @@ class TestRun:
                     "probe.drop.validation",
                     "probe.drop_arrival.burn",
                     "tug.raise.burn",
+                    "tug.raise.execution",
                     "deputy.formation_force",
                 },
             ),

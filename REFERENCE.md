@@ -1382,6 +1382,9 @@ A transfer to a point by a set time: type = "lambert".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
+| `execution` | `impulsive` / `thrusters` | `'impulsive'` |  |  |
+| `thrusters` | array[str] |  |  |  |
+| `slew_s` | float | `120.0` |  |  |
 | `type` | str | `'lambert'` |  |  |
 | `name` | str |  | ✅ |  |
 | `at` | float |  | ✅ | first burn time [s] |
@@ -1403,6 +1406,9 @@ A set velocity change at a set time: type = "impulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
+| `execution` | `impulsive` / `thrusters` | `'impulsive'` |  |  |
+| `thrusters` | array[str] |  |  |  |
+| `slew_s` | float | `120.0` |  |  |
 | `type` | str | `'impulse'` |  |  |
 | `name` | str |  | ✅ |  |
 | `at` | float |  | ✅ | burn time [s] |
