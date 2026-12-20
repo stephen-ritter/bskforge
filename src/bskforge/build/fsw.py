@@ -41,6 +41,7 @@ from Basilisk.fswAlgorithms import (
     mtbMomentumManagementSimple,
     okeefeEKF,
     oneAxisSolarArrayPoint,
+    opNavPoint,
     prvSteering,
     rasterManager,
     rateServoFullNonlinear,
@@ -75,6 +76,11 @@ from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
 from bskforge.build.ephemeris_nav import build_ephemeris_nav
+from bskforge.build.opnav import (
+    camera_config_msg,
+    opnav_measurement_msg,
+    opnav_nav_msg,
+)
 from bskforge.build.registry import apply_params, builder_for
 from bskforge.build.slew import build_constrained_slew
 from bskforge.errors import BuildError
@@ -99,6 +105,7 @@ from bskforge.schema.fsw import (
     MomentumManagementConfig,
     MrpRotationReference,
     MtbMomentumManagementMM,
+    OpNavPointGuidance,
     PointingDeadbandConfig,
     RasterLeg,
     SolarArrayPointGuidance,
@@ -588,6 +595,9 @@ def ensure_trans_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     if cached is not None:
         return cached
     fsw = bundle.config.fsw
+    if fsw is not None and fsw.opnav is not None and fsw.opnav.filter is not None:
+        bundle.fsw["trans_msg"] = opnav_nav_msg(bundle)
+        return bundle.fsw["trans_msg"]
     if fsw is not None and fsw.ephemeris_nav is not None:
         bundle.fsw["trans_msg"] = build_ephemeris_nav(ctx, bundle, fsw.ephemeris_nav)
         return bundle.fsw["trans_msg"]
@@ -697,6 +707,23 @@ def _central_ephem(ctx: SimContext) -> Any | None:
         if body is ctx.central_body:
             return ctx.planet_state_msgs.get(str(name).lower())
     return None
+
+
+def body_position_msg(ctx: SimContext, name: str) -> Any:
+    """A body's ``SpicePlanetStateMsg``; an unplaced central body is at the origin."""
+    lowered = name.lower()
+    msg = ctx.planet_state_msgs.get(lowered)
+    if msg is not None:
+        return msg
+    if lowered == ctx.config.world.central_body.lower():
+        origin = ctx.__dict__.get("_central_origin_msg")
+        if origin is None:
+            payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+            payload.PlanetName = lowered
+            origin = messaging.SpicePlanetStateMsg().write(payload)
+            ctx.__dict__["_central_origin_msg"] = origin
+        return origin
+    return body_state_msg(ctx, name, f"body {name!r}")
 
 
 def body_state_msg(ctx: SimContext, name: str, purpose: str) -> Any:
@@ -842,6 +869,28 @@ def _guide_inertial3d_spin(
     ref.sigma_RN = list(guid.sigma_R0N)
     ref.omega_RR0_R0 = [float(np.radians(w)) for w in guid.rate_deg_s]
     return ref, ref.attRefOutMsg, "ref"
+
+
+def _guide_opnav_point(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: OpNavPointGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    opnav = bundle.config.fsw.opnav if bundle.config.fsw else None
+    assert opnav is not None  # the schema requires [spacecraft.fsw.opnav]
+    ref = opNavPoint.opNavPoint()
+    ref.ModelTag = f"{prefix}_opNavPoint"
+    ref.alignAxis_C = list(guid.align_axis_C)
+    ref.omega_RN_B = [float(np.radians(w)) for w in guid.search_rate_deg_s]
+    ref.timeOut = guid.timeout_s
+    ref.smallAngle = float(np.radians(0.001))
+    ref.imuInMsg.subscribeTo(nav_msg)
+    ref.cameraConfigInMsg.subscribeTo(camera_config_msg(ctx, opnav.camera))
+    ref.opnavDataInMsg.subscribeTo(opnav_measurement_msg(bundle))
+    return ref, ref.attGuidanceOutMsg, "guid"
 
 
 def _guide_velocity_point(
@@ -1204,6 +1253,7 @@ def _guide_hill_to_att_ref(
 _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "inertial3D": _guide_inertial3d,
     "inertial3DSpin": _guide_inertial3d_spin,
+    "opNavPoint": _guide_opnav_point,
     "velocityPoint": _guide_velocity_point,
     "hillPoint": _guide_hill_point,
     "sunSafePoint": _guide_sun_safe_point,

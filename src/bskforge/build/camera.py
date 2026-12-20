@@ -5,30 +5,39 @@
 #
 #  See LICENSE for full terms.
 
-"""Camera build phase: renderer-fed ``camera`` modules for ``[[camera]]``.
+"""Camera build phase: ``camera`` modules for ``[[camera]]``.
 
-Runs after the visualization phase. Camera parameters must be set before
-``addCamMsgToModule``, and ``imageInMsg`` subscribed only after it.
+Runs after the visualization phase. A rendered camera's parameters must be set
+before ``addCamMsgToModule``, and ``imageInMsg`` subscribed only after it.
 """
 
 from __future__ import annotations
+
+import shutil
+import tempfile
+import weakref
+from pathlib import Path
 
 from Basilisk.simulation import camera
 from Basilisk.utilities import macros
 
 from bskforge.build.context import DYN_PROCESS, SimContext
+from bskforge.build.fsw import body_position_msg
+from bskforge.build.synthetic_frames import SyntheticFrames
 from bskforge.errors import BuildError
+from bskforge.schema.visualization import CameraSection
 
 
 def build_cameras(ctx: SimContext) -> None:
-    """Attach each ``[[camera]]`` entry to the visualization interface.
+    """Build each ``[[camera]]`` on the renderer's frames or on synthetic ones.
 
     Raises:
-        BuildError: Cameras are configured but no visualization interface exists.
+        BuildError: A rendered camera has no visualization interface.
     """
     if not ctx.config.camera:
         return
-    if ctx.viz is None:
+    rendered = [cam for cam in ctx.config.camera if cam.synthetic_body is None]
+    if rendered and ctx.viz is None:
         raise BuildError(
             "[[camera]] needs a renderer: enable [visualization] "
             "and ensure this Basilisk build carries vizInterface support"
@@ -52,14 +61,45 @@ def build_cameras(ctx: SimContext) -> None:
             if cam.save_dir is not None:
                 module.saveDir = cam.save_dir
 
-        # addCamMsgToModule allocates opnavImageOutMsgs[index].
-        ctx.viz.addCamMsgToModule(module.cameraConfigOutMsg)
-        module.imageInMsg.subscribeTo(ctx.viz.opnavImageOutMsgs[index])
-
         task_name = f"cameraTask{index}"
         process.addTask(
             ctx.sim.CreateNewTask(task_name, macros.sec2nano(cam.render_rate))
         )
         ctx.register_task(task_name)
+        if cam.synthetic_body is None:
+            # addCamMsgToModule allocates opnavImageOutMsgs in rendered order.
+            ctx.viz.addCamMsgToModule(module.cameraConfigOutMsg)
+            module.imageInMsg.subscribeTo(
+                ctx.viz.opnavImageOutMsgs[rendered.index(cam)]
+            )
+        else:
+            frames = _synthetic_frames(ctx, cam)
+            module.filename = str(frames.path)
+            # Ahead of the camera, which reads the frame it writes.
+            ctx.add_to_task(task_name, frames, priority=10)
+            ctx.hold(frames)
         ctx.add_to_task(task_name, module)
         ctx.register_tag(module.ModelTag, module)
+        ctx.cameras[cam.camera_id] = module
+
+
+def _synthetic_frames(ctx: SimContext, cam: CameraSection) -> SyntheticFrames:
+    """The frame writer for a ``synthetic_body`` camera."""
+    assert cam.synthetic_body is not None
+    body = cam.synthetic_body.lower()
+    grav = {str(k).lower(): v for k, v in ctx.grav_factory.gravBodies.items()}
+    if body not in grav:
+        raise BuildError(
+            f"camera {cam.camera_id}: synthetic_body {cam.synthetic_body!r} is not "
+            "a gravity body of the scenario"
+        )
+    directory = Path(tempfile.mkdtemp(prefix="bskforge-frames-"))
+    frames = SyntheticFrames(
+        directory / f"camera{cam.camera_id}.png",
+        ctx.bundles[cam.parent].sc.scStateOutMsg,
+        body_position_msg(ctx, body),
+        float(grav[body].radEquator),
+        cam,
+    )
+    weakref.finalize(frames, shutil.rmtree, directory, ignore_errors=True)
+    return frames
