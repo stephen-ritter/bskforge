@@ -371,9 +371,10 @@ See [`examples/coverage.toml`](examples/coverage.toml).
 - `guidance = { type = "constrainedSlew" }` (`constrainedAttitudeManeuver`)
   plans a slew at `at` from the current attitude to `sigma_BN_goal` at
   `avg_rate_deg_s`. Each `keep_out` boresight stays `fov_deg` away from the
-  zone's `body` (the Sun or a SPICE body), and one `keep_in` boresight stays
-  within its zone. The planner checks the zones at its `grid` points only;
-  a finer grid lowers the chance the spline between them cuts a corner.
+  zone's `body` (the Sun or another body with an ephemeris), and one
+  `keep_in` boresight stays within its zone. The planner checks the zones at
+  its `grid` points only; a finer grid lowers the chance the spline between
+  them cuts a corner.
 - `[spacecraft.fsw.reference_rotation]` turns the guidance's reference by an
   MRP and rate (`mrpRotation`) or by 3-2-1 Euler angles and rates
   (`eulerRotation`); `reference_offset_B` (`attRefCorrection`) points a
@@ -400,7 +401,10 @@ an impulse at its time and recorded as `<vehicle>.<name>.burn`:
   the one flown; `<vehicle>.<name>.validation` records the checks. The plan uses
   the central body's point-mass gravity, with that body at the inertial origin.
   `arrival_velocity_N` adds a second burn at `arrive` from `lambertSecondDV`,
-  recorded as `<vehicle>.<name>_arrival.burn`.
+  recorded as `<vehicle>.<name>_arrival.burn`. `arrival_velocity_S` sets that
+  burn's velocity relative to the central body's turning surface, east, north
+  and up at `target_N` (`lambertSurfaceRelativeVelocity`); the central body
+  needs an ephemeris.
 - `type = "impulse"` applies `dv` at `at`, in the `inertial` frame, the `hill`
   frame (radial, along-track, orbit normal) or the `body` frame.
 - `execution = "thrusters"` flies a maneuver's burns on the vehicle's thruster
@@ -415,6 +419,28 @@ mean-element difference (`target_difference`, classic or equinoctial) from
 another vehicle with an ideal force, recorded as `<vehicle>.formation_force`.
 
 See [`examples/orbit_maneuvers.toml`](examples/orbit_maneuvers.toml).
+
+## Small bodies
+
+Near a gravity body with an ephemeris, such as a custom body with an `orbit`:
+
+- `[spacecraft.fsw.small_body_nav]` runs `smallBodyNavEKF` (position and
+  velocity in the body's Hill frame, the body's attitude and rate) or
+  `smallBodyNavUKF` (position, velocity and non-Keplerian acceleration in the
+  body-fixed frame), recorded as `<vehicle>.small_body_nav`. Each starts from
+  its first measurement: a `simpleNav` with `position_sigma_m` and
+  `velocity_sigma` and, for the EKF, a `planetNav` with `attitude_sigma_deg`
+  and `rate_sigma_dps`. Each noise wanders within its sigma.
+- `[spacecraft.fsw.translation]` with `type = "smallBodyWaypoint"`
+  (`smallBodyWaypointFeedback`) flies between `waypoints`, each a
+  `position_O` and `velocity_O` in the body's Hill frame (first axis from the
+  Sun to the body, third along its orbit normal) taken up at its `at`, with an
+  ideal body-frame force recorded as `<vehicle>.waypoint_force`. With an EKF
+  it flies on the estimate.
+
+These modules take the Sun to be at the inertial origin; bskforge hands them
+states less the Sun's, so the central body can be the small body itself. See
+[`examples/asteroid_proximity.toml`](examples/asteroid_proximity.toml).
 
 ## Charging
 
@@ -536,7 +562,7 @@ Every example is executed by the test suite:
 | `attitude_fsw.toml` | solar-array pointing with a sun-tracking wing, a spinning reference behind a torque filter, and a sun-line EKF |
 | `orbit_maneuvers.toml` | a Lambert transfer with an arrival burn, a Hill-frame impulse, and mean-element formation keeping |
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
-| `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit |
+| `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit, a surveyor flying waypoints on an EKF |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
@@ -570,7 +596,11 @@ rotation, rasters and offset (`mrpRotation`, `eulerRotation`, `rasterManager`,
 `attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority) or a mean-element
 offset from it (`meanOEFeedback`), Lambert transfers with arrival burns and
-scheduled impulses, thruster
+scheduled impulses flown as impulses or on thrusters (`dvGuidance`,
+`dvExecuteGuidance`), small-body navigation (`smallBodyNavEKF`,
+`smallBodyNavUKF`) and waypoints (`smallBodyWaypointFeedback`), instruments
+gated by pointing (`simpleInstrumentController`,
+`scanningInstrumentController`), thruster
 sets with force-mapping and Schmitt/round firing, first-order thrust and
 propellant slosh, control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
@@ -650,6 +680,7 @@ probed; the failure message says what to change.
 | Workaround | Basilisk behavior | Guard test |
 | --- | --- | --- |
 | `build_constrained_slew` (`build/slew.py`) sets `constraints.keepOut` and `keepIn` to false before the zone inputs are read | 2.12.2's `ConstrainedAttitudeManeuver` leaves them uninitialized, so a plan with no zone can see one and find no path | `test_basilisk_still_leaves_the_slew_constraint_flags_unset` |
+| `build_small_body_waypoints` (`build/small_body.py`) feeds the waypoint law the measured body ephemeris, not the EKF's | 2.12.2's `SmallBodyNavEKF` copies its zeroed output over its input for the body's position and velocity, so `asteroidEphemerisOutMsg` sits at the origin | `test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin` |
 | `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
 
 ## License

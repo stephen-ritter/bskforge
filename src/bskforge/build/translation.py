@@ -27,6 +27,10 @@ from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import build_dock, joint_named
 from bskforge.build.fsw import _build_firing_logic, ensure_trans_msg
 from bskforge.build.registry import apply_params
+from bskforge.build.small_body import (
+    build_small_body_nav,
+    build_small_body_waypoints,
+)
 from bskforge.errors import BuildError
 from bskforge.schema.fsw import MeanOeFeedbackTranslation, ThrusterTorqueAllocation
 
@@ -218,6 +222,8 @@ def build_translations(ctx: SimContext) -> None:
     """
     for bundle in ctx.bundles.values():
         fsw = bundle.config.fsw
+        if fsw is not None and fsw.small_body_nav is not None:
+            build_small_body_nav(ctx, bundle, fsw.small_body_nav)
         cfg = fsw.translation if fsw is not None else None
         if cfg is None:
             continue
@@ -228,6 +234,9 @@ def build_translations(ctx: SimContext) -> None:
             continue
         if cfg.type == "meanOEFeedback":
             _build_mean_oe_feedback(ctx, bundle, cfg)
+            continue
+        if cfg.type == "smallBodyWaypoint":
+            build_small_body_waypoints(ctx, bundle, cfg)
             continue
         _build_hold(ctx, bundle, cfg)
 

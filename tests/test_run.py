@@ -346,7 +346,12 @@ class TestRun:
             ),
             (
                 "asteroid_proximity.toml",
-                {"probe.state", "probe.solar_flux"},
+                {
+                    "probe.state",
+                    "probe.solar_flux",
+                    "surveyor.small_body_nav",
+                    "surveyor.waypoint_force",
+                },
             ),
             (
                 "mutual_pointing.toml",

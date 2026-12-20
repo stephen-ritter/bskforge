@@ -44,8 +44,11 @@ class LambertManeuver(_Execution):
     transfer each FSW step from the vehicle's navigation state; the last
     command that passes the validator's checks is applied as an impulse at
     ``at``. With ``arrival_velocity_N``, ``lambertSecondDV`` matches that
-    velocity with a second impulse at ``arrive``. The central body sits at the
-    inertial origin and only its point-mass gravity enters the plan.
+    velocity with a second impulse at ``arrive``; with ``arrival_velocity_S``,
+    ``lambertSurfaceRelativeVelocity`` sets that velocity from the central
+    body's spin at ``target_N`` plus a velocity relative to its surface. The
+    central body sits at the inertial origin and only its point-mass gravity
+    enters the plan.
 
     Attributes:
         at: Time of the first burn.
@@ -63,6 +66,8 @@ class LambertManeuver(_Execution):
         dv_tolerance: Largest change in the command between FSW steps that
             still counts as converged [m/s].
         arrival_velocity_N: Velocity to match on arrival.
+        arrival_velocity_S: Velocity to match on arrival relative to the
+            central body's turning surface: east, north and up [m/s].
     """
 
     type: Literal["lambert"] = "lambert"
@@ -79,6 +84,16 @@ class LambertManeuver(_Execution):
     dv_sigma: float = Field(0.01, ge=0)
     dv_tolerance: float = Field(1.0, gt=0)
     arrival_velocity_N: Vec3 | None = None
+    arrival_velocity_S: Vec3 | None = None
+
+    @model_validator(mode="after")
+    def _one_arrival_velocity(self) -> LambertManeuver:
+        if self.arrival_velocity_N is not None and self.arrival_velocity_S is not None:
+            raise ValueError(
+                f"maneuver {self.name!r}: give arrival_velocity_N or "
+                "arrival_velocity_S, not both"
+            )
+        return self
 
     @model_validator(mode="after")
     def _arrives_after_the_burn(self) -> LambertManeuver:

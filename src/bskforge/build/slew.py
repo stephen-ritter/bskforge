@@ -127,7 +127,7 @@ def _body_msg(ctx: SimContext, zone: SlewZone, prefix: str) -> Any:
     if msg is None:
         raise BuildError(
             f"guidance {prefix!r}: zone body {zone.body!r} has no ephemeris; use "
-            f"'sun' or a body of [world.spice]: {sorted(ctx.planet_state_msgs)}"
+            f"'sun' or a body with an ephemeris: {sorted(ctx.planet_state_msgs)}"
         )
     return msg
 
