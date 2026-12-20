@@ -17,12 +17,14 @@ import shutil
 import tempfile
 import weakref
 from pathlib import Path
+from typing import Any
 
 from Basilisk.simulation import camera
 from Basilisk.utilities import macros
 
 from bskforge.build.context import DYN_PROCESS, SimContext
 from bskforge.build.fsw import body_position_msg
+from bskforge.build.mujoco_model import scene_body
 from bskforge.build.synthetic_frames import SyntheticFrames
 from bskforge.errors import BuildError
 from bskforge.schema.visualization import CameraSection
@@ -46,7 +48,7 @@ def build_cameras(ctx: SimContext) -> None:
     process = ctx.ensure_process(DYN_PROCESS, priority=3)
     for index, cam in enumerate(ctx.config.camera):
         module = camera.Camera()
-        module.ModelTag = f"{cam.parent}_camera{cam.camera_id}"
+        module.ModelTag = f"{cam.parent.replace('.', '_')}_camera{cam.camera_id}"
         module.cameraIsOn = 1
         module.cameraID = cam.camera_id
         module.renderRate = int(macros.sec2nano(cam.render_rate))
@@ -54,7 +56,7 @@ def build_cameras(ctx: SimContext) -> None:
         module.cameraPos_B = list(cam.camera_pos_B)
         module.resolution = list(cam.resolution)
         module.fieldOfView = cam.field_of_view
-        module.parentName = cam.parent
+        module.parentName = _renderer_parent(ctx, cam)
         module.skyBox = cam.sky_box
         if cam.save_images:
             module.saveImages = 1
@@ -83,6 +85,20 @@ def build_cameras(ctx: SimContext) -> None:
         ctx.cameras[cam.camera_id] = module
 
 
+def _renderer_parent(ctx: SimContext, cam: CameraSection) -> str:
+    """The renderer's name for the camera's parent: a MuJoCo body goes by its own."""
+    if cam.parent in ctx.bundles:
+        return cam.parent
+    return str(scene_body(ctx, cam.parent).getName())
+
+
+def _parent_state(ctx: SimContext, cam: CameraSection) -> Any:
+    """The state message of the camera's spacecraft or MuJoCo body."""
+    if cam.parent in ctx.bundles:
+        return ctx.bundles[cam.parent].sc.scStateOutMsg
+    return scene_body(ctx, cam.parent).getOrigin().stateOutMsg
+
+
 def _synthetic_frames(ctx: SimContext, cam: CameraSection) -> SyntheticFrames:
     """The frame writer for a ``synthetic_body`` camera."""
     assert cam.synthetic_body is not None
@@ -96,7 +112,7 @@ def _synthetic_frames(ctx: SimContext, cam: CameraSection) -> SyntheticFrames:
     directory = Path(tempfile.mkdtemp(prefix="bskforge-frames-"))
     frames = SyntheticFrames(
         directory / f"camera{cam.camera_id}.png",
-        ctx.bundles[cam.parent].sc.scStateOutMsg,
+        _parent_state(ctx, cam),
         body_position_msg(ctx, body),
         float(grav[body].radEquator),
         cam,

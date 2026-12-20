@@ -48,7 +48,8 @@ class CameraSection(ScenarioModel):
     lit disc on black, so no renderer is needed.
 
     Attributes:
-        parent: ModelTag of the spacecraft the camera is mounted on.
+        parent: ModelTag of the spacecraft the camera is mounted on, or
+            ``"<scene>.<body>"`` for a body of a ``[[mujoco]]`` scene.
         camera_id: The renderer's identifier for this instrument.
         render_rate: Seconds between rendered frames.
         sigma_CB: Camera frame C pointing relative to body B, as MRP.
@@ -68,7 +69,9 @@ class CameraSection(ScenarioModel):
         synthetic_body: Body drawn in place of rendered frames.
     """
 
-    parent: str
+    parent: str = Field(
+        description="Spacecraft name, or scene.body for a body of a [[mujoco]] scene"
+    )
     camera_id: int = 1
     render_rate: float = Field(2.0, gt=0, description="Seconds per rendered frame")
     sigma_CB: tuple[float, float, float] = (0.0, 0.0, 0.0)

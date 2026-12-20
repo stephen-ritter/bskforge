@@ -85,6 +85,7 @@ def _build_scene(ctx: SimContext, cfg: MujocoScene) -> None:
     scene.ModelTag = cfg.name
     scene.extraEoMCall = True
     scene.setIntegrator(_integrator(scene, cfg))
+    ctx.mujoco_scenes[cfg.name] = scene
     ctx.add_dyn(scene)
     ctx.register_tag(cfg.name, scene)
     ctx.hold(scene)

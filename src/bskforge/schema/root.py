@@ -802,11 +802,20 @@ class ScenarioConfig(ScenarioModel):
         if duplicates(cam.camera_id for cam in self.camera):
             raise ValueError("camera_id must be unique across [[camera]] entries")
         store_parents = {store.parent for store in self.store}
+        scenes = {scene.name for scene in self.mujoco}
         for cam in self.camera:
-            if cam.parent not in names:
+            on_scene = cam.parent.partition(".")[0] in scenes and "." in cam.parent
+            if cam.parent not in names and not on_scene:
                 raise ValueError(
                     f"camera {cam.camera_id}: parent {cam.parent!r} "
-                    "is not a [[spacecraft]] name"
+                    "is not a [[spacecraft]] name or a <scene>.<body> of a "
+                    "[[mujoco]] scene"
+                )
+            if on_scene and (cam.record_rate > 0 or cam.record_mode == "snap"):
+                raise ValueError(
+                    f"camera {cam.camera_id}: frames are stored on a spacecraft's "
+                    f"[[store]], and {cam.parent!r} is a MuJoCo body "
+                    "(record_rate = 0)"
                 )
             if cam.record_mode == "snap" and cam.record_rate:
                 raise ValueError(
