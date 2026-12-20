@@ -27,11 +27,13 @@ from Basilisk.fswAlgorithms import (
     hillStateConverter,
     hillToAttRef,
     inertial3D,
+    inertial3DSpin,
     inertialUKF,
     locationPointing,
     lowPassFilterTorqueCommand,
     mrpFeedback,
     mrpPD,
+    mrpPDRust,
     mrpRotation,
     mrpSteering,
     mtbFeedforward,
@@ -91,6 +93,7 @@ from bskforge.schema.fsw import (
     HillPointGuidance,
     HillToAttRefGuidance,
     Inertial3DGuidance,
+    Inertial3DSpinGuidance,
     InertialUkfEstimator,
     LocationPointingGuidance,
     MomentumManagementConfig,
@@ -826,6 +829,21 @@ def _guide_inertial3d(
     return ref, ref.attRefOutMsg, "ref"
 
 
+def _guide_inertial3d_spin(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    guid: Inertial3DSpinGuidance,
+    nav_msg: Any,
+    prefix: str,
+    handles: dict[str, Any],
+) -> _Guidance:
+    ref = inertial3DSpin.inertial3DSpin()
+    ref.ModelTag = f"{prefix}_inertial3DSpin"
+    ref.sigma_RN = list(guid.sigma_R0N)
+    ref.omega_RR0_R0 = [float(np.radians(w)) for w in guid.rate_deg_s]
+    return ref, ref.attRefOutMsg, "ref"
+
+
 def _guide_velocity_point(
     ctx: SimContext,
     bundle: SpacecraftBundle,
@@ -1185,6 +1203,7 @@ def _guide_hill_to_att_ref(
 
 _GUIDANCE_BUILDERS: dict[str, Callable[..., _Guidance]] = {
     "inertial3D": _guide_inertial3d,
+    "inertial3DSpin": _guide_inertial3d_spin,
     "velocityPoint": _guide_velocity_point,
     "hillPoint": _guide_hill_point,
     "sunSafePoint": _guide_sun_safe_point,
@@ -1255,6 +1274,18 @@ def _build_control(
         if bundle.rw is not None:
             ctrl.rwParamsInMsg.subscribeTo(bundle.rw.cfg_msg)
             ctrl.rwSpeedsInMsg.subscribeTo(bundle.rw.speed_msg)
+        apply_params(ctrl, control.params, f"control {ctrl.ModelTag!r}")
+        ctx.add_fsw(ctrl)
+        ctx.register_tag(ctrl.ModelTag, ctrl)
+        return ctrl
+    if control.type == "mrpPDRust":
+        ctrl = mrpPDRust.mrpPDRust()
+        ctrl.ModelTag = f"{bundle.config.name}_mrpPDRust"
+        ctrl.setK(control.k)
+        ctrl.setP(control.p)
+        ctrl.setKnownTorquePntB_B(list(control.known_torque))
+        ctrl.guidInMsg.subscribeTo(err_msg)
+        ctrl.vehConfigInMsg.subscribeTo(bundle.veh_config_msg)
         apply_params(ctrl, control.params, f"control {ctrl.ModelTag!r}")
         ctx.add_fsw(ctrl)
         ctx.register_tag(ctrl.ModelTag, ctrl)

@@ -534,13 +534,33 @@ vehicles from their currents (`spacecraftChargingDynamics`), starting from
 `voltage`, with `capacitance_F` each. The plasma is `[plasma.thermal]`: electron
 and ion temperatures and densities, the ion bulk speed and the photoelectron
 temperature and flux. A vehicle's exposed areas are `surface_area` and
-`sunlit_area`, or come from `facets` (`facetedSpacecraftModel`,
-`facetedSpacecraftProjectedArea`), each an `area`, `normal_B` and `location_B`;
-a facet with `body` and `axis_B` turns with that `spinningBodyOneDOF` body about
-`hinge_B`. Faceted areas stream as `<vehicle>.surface_area` and `sunlit_area`.
+`sunlit_area`, or come from its `[spacecraft.surface]` when both are unset.
 A `beam` (`energy_eV`, `current_A`, `alpha`) fires electrons from one vehicle
 onto the other. The currents stream as `<vehicle>.photoelectric_current`,
 `plasma_electron_current`, `plasma_ion_current` and `beam_current`.
+
+## Surfaces
+
+`[spacecraft.surface]` lists the vehicle's flat `facets`, each an `area`,
+`normal_B`, `location_B`, `diffuse_coeff` and `specular_coeff`; a facet with
+`body` and `axis_B` turns with that `spinningBodyOneDOF` body about `hinge_B`.
+`facetedSpacecraftModel` places them in the body frame and
+`facetedSpacecraftProjectedArea` gives the area facing the Sun, streamed as
+`<vehicle>.surface_area` and `sunlit_area`. A `potential = "dynamic"` charge
+reads these areas, and a `solarRadiationPressure` disturbance with
+`model = "surface"` applies `facetedSRPEffector` to the facets as they turn.
+
+## Derived streams
+
+- `[[spacecraft.boresights]]` (`boreAngCalc`) streams the angle from a
+  body-frame `boresight_B` to a `body` or an inertial `heading_N`, with its
+  azimuth, as `<vehicle>.boresight_<name>`.
+- `[spacecraft] elements = true` (`orbElemConvert`) streams the osculating
+  elements about the central body as `<vehicle>.elements`.
+- `[[merged_states]]` (`stateMerge`) streams one vehicle's `attitude` on
+  another's `translation` as `<name>.state`.
+- `[spacecraft.fsw.dv_accumulation]` (`dvAccumulation`) integrates the body-frame
+  accelerations of the named `imu` into `<vehicle>.accumulated_dv`.
 
 ## Ephemerides
 
@@ -689,12 +709,15 @@ albedo on sun sensors, onboard data storage, instruments and transmitters, anten
 strips, ground mapping, vehicle-to-vehicle
 access, GEO plasma, spacecraft charging and electrostatic
 forces, gravity-gradient /
-drag / SRP disturbances (cannonball and faceted), `inertial3D` →
+drag / SRP disturbances (cannonball, faceted and turning surfaces with
+`facetedSRPEffector`), boresight angles (`boreAngCalc`), osculating elements
+(`orbElemConvert`), merged states (`stateMerge`), IMU Δv (`dvAccumulation`),
+`inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF` and the sun-line filters
 (`sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF`, `okeefeEKF`) →
-`attTrackingError` → `mrpFeedback`/`mrpPD`/`rateServo` (MRP or PRV steering)
-→ `rwMotorTorque` FSW stacks with an optional torque filter, thirteen
-guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
+`attTrackingError` → `mrpFeedback`/`mrpPD`/`mrpPDRust`/`rateServo` (MRP or PRV
+steering) → `rwMotorTorque` FSW stacks with an optional torque filter, fourteen
+guidance modes (`inertial3D`, `inertial3DSpin`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
 `vehiclePoint`, `dockAlign`, `solarArrayPoint`, `constrainedSlew`,
 `spacecraftPointing`, `hillToAttRef`), reference
@@ -799,7 +822,16 @@ probed; the failure message says what to change.
 | --- | --- | --- |
 | `build_constrained_slew` (`build/slew.py`) sets `constraints.keepOut` and `keepIn` to false before the zone inputs are read | 2.12.2's `ConstrainedAttitudeManeuver` leaves them uninitialized, so a plan with no zone can see one and find no path | `test_basilisk_still_leaves_the_slew_constraint_flags_unset` |
 | `build_small_body_waypoints` (`build/small_body.py`) feeds the waypoint law the measured body ephemeris, not the EKF's | 2.12.2's `SmallBodyNavEKF` copies its zeroed output over its input for the body's position and velocity, so `asteroidEphemerisOutMsg` sits at the origin | `test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin` |
+| `surface_msgs` (`build/surface.py`) writes each facet's body-frame geometry at its zero angle before the run | 2.12.2's `FacetedSpacecraftModel` writes its facets only when it updates, while `FacetedSpacecraftProjectedArea` and `FacetedSRPEffector` refuse at reset a facet not yet written | `test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset` |
 | `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
+
+### Modules not exposed
+
+`sunSafeACS` and `dvAttEffect` take their thruster map in a `ThrustGroupData`
+that 2.12.2 does not wrap for Python, so no map can be set and no group output
+subscribed; `test_basilisk_still_hides_the_thrust_group_data` fails once it is
+wrapped. `ephemDifference` and `navAggregate` reshape messages bskforge already
+wires directly.
 
 ## License
 

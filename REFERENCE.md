@@ -2,7 +2,7 @@
 
 Generated from the pydantic schema (v2) — every field, type and default that `bskforge validate` accepts. Regenerate with `bskforge reference > REFERENCE.md`.
 
-Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[strip]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]` (`[[spacecraft]]`, `[[ground_station]]`, `[[strip]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]` and `[[modules]]` are repeatable).
+Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spacecraft]`, `[ground_station]`, `[strip]`, `[comm_links]`, `[formations]`, `[constraints]`, `[logging]`, `[visualization]`, `[camera]`, `[store]`, `[downlinks]`, `[monte_carlo]`, `[modules]`, `[merged_states]` (`[[spacecraft]]`, `[[ground_station]]`, `[[strip]]`, `[[comm_links]]`, `[[formations]]`, `[[constraints]]`, `[[camera]]`, `[[store]]`, `[[downlinks]]`, `[[modules]]` and `[[merged_states]]` are repeatable).
 
 | table | type | description |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Top-level tables: `[simulation]`, `[world]`, `[environment]`, `[plasma]`, `[spac
 | `[downlinks]` | array[table] |  |
 | `[monte_carlo]` | `MonteCarloSection` / `null` |  |
 | `[modules]` | array[table] |  |
+| `[merged_states]` | array[table] |  |
 
 Top-level keys:
 
@@ -242,6 +243,9 @@ Maxwellian plasma and photoemission for potential = "dynamic" vehicles.
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `charging` | `ChargingConfig` / `null` | `None` |  |  |
+| `surface` | `SurfaceConfig` / `null` | `None` |  |  |
+| `elements` | bool | `False` |  | Stream the osculating elements as <vehicle>.elements |
+| `boresights` | array[table] |  |  |  |
 | `headings` | array[str] |  |  | Bodies whose direction streams on <vehicle>.heading_<body> |
 | `hull` | `HullConfig` / `null` | `None` |  |  |
 | `data` | `DataSection` / `null` | `None` |  |  |
@@ -1102,7 +1106,7 @@ Solar radiation pressure: type = "solarRadiationPressure".
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `type` | str | `'solarRadiationPressure'` |  |  |
-| `model` | `cannonball` / `faceted` | `'cannonball'` |  |  |
+| `model` | `cannonball` / `faceted` / `surface` | `'cannonball'` |  |  |
 | `area` | float | `20.0` |  | Cannonball area [m^2] |
 | `reflection_coeff` | float | `1.3` |  | coefficientReflection [-] |
 | `facets` | array[table] |  |  |  |
@@ -1148,11 +1152,11 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `okeefeEKF`, `simpleNav`, `sunlineEKF`, `sunlineSEKF`, `sunlineSuKF`, `sunlineUKF`} | `None` |  |  |
-| `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
+| `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `mrpPDRust`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
 | `translation` | `type` ∈ {`dock`, `etSphericalControl`, `hillFrameRelative`, `inertialCartFeedback`, `meanOEFeedback`, `smallBodyWaypoint`, `spacecraftReconfig`} | `None` |  |  |
@@ -1162,6 +1166,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
 | `ephemeris_nav` | `EphemerisNavConfig` / `null` | `None` |  |  |
+| `dv_accumulation` | `DvAccumulationConfig` / `null` | `None` |  |  |
 | `reference_rotation` | `type` ∈ {`eulerRotation`, `mrpRotation`} | `None` |  |  |
 | `reference_offset_B` | array[float] / `null` | `None` |  | MRP from the body frame to the frame that tracks the reference (attRefCorrection sigma_BcB) |
 | `torque_filter` | `TorqueFilterConfig` / `null` | `None` |  |  |
@@ -1172,7 +1177,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1182,6 +1187,16 @@ Inertial pointing reference: type = "inertial3D".
 | `params` | table | `{}` |  |  |
 | `type` | str | `'inertial3D'` |  |  |
 | `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `inertial3DSpin`
+Spin at a fixed rate from an inertial frame: type = "inertial3DSpin".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'inertial3DSpin'` |  |  |
+| `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `rate_deg_s` | array[float] |  | ✅ |  |
 
 ### `[spacecraft.fsw.modes.guidance]` — `velocityPoint`
 Velocity (ram) pointing: type = "velocityPoint".
@@ -1430,6 +1445,13 @@ The position from an uploaded ephemeris: [spacecraft.fsw.ephemeris_nav].
 | `coefficients` | int | `12` |  |  |
 | `span_s` | float / `null` | `None` |  |  |
 
+### `[spacecraft.fsw.dv_accumulation]`
+Integrate an IMU's accelerations into Δv: [spacecraft.fsw.dv_accumulation].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `imu` | str | `'imu'` |  |  |
+
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].
 
@@ -1510,7 +1532,6 @@ Electric charge of a vehicle: [spacecraft.charging].
 | `voltage` | float / `null` | `None` |  |  |
 | `sunlit_area` | float / `null` | `None` |  |  |
 | `surface_area` | float / `null` | `None` |  |  |
-| `facets` | array[table] / `null` | `None` |  |  |
 | `capacitance_F` | float | `1e-09` |  |  |
 | `beam` | `ElectronBeamConfig` / `null` | `None` |  |  |
 | `estimate` | `VoltEstimateConfig` / `null` | `None` |  |  |
@@ -1539,6 +1560,37 @@ simpleVoltEstimator: a measured potential that wanders about the truth.
 | --- | --- | --- | --- | --- |
 | `sigma_v` | float |  | ✅ |  |
 | `bound_v` | float |  | ✅ |  |
+
+### `[spacecraft.surface]`
+The vehicle's surface: [spacecraft.surface].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `facets` | array[table] |  | ✅ |  |
+
+### `[[spacecraft.surface.facets]]`
+One flat facet of a vehicle's surface, for its exposed areas.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `area` | float |  | ✅ |  |
+| `normal_B` | array[float] |  | ✅ |  |
+| `location_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `body` | str / `null` | `None` |  |  |
+| `axis_B` | array[float] / `null` | `None` |  |  |
+| `hinge_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `diffuse_coeff` | float | `0.2` |  |  |
+| `specular_coeff` | float | `0.5` |  |  |
+
+### `[[spacecraft.boresights]]`
+Where a body-fixed axis points: [[spacecraft.boresights]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `boresight_B` | array[float] |  | ✅ |  |
+| `body` | str / `null` | `None` |  |  |
+| `heading_N` | array[float] / `null` | `None` |  |  |
 
 ### `[spacecraft.hull]`
 The spheres a vehicle's outer shape fits inside.
@@ -2189,3 +2241,12 @@ One Basilisk module instance.
 | `inputs` | table |  |  |  |
 | `outputs` | table |  |  |  |
 | `record` | array[str] |  |  |  |
+
+## `[[merged_states]]`
+One vehicle's attitude on another's orbit: [[merged_states]].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `name` | str |  | ✅ |  |
+| `attitude` | str |  | ✅ |  |
+| `translation` | str |  | ✅ |  |

@@ -137,6 +137,9 @@ def _build_srp(
     cfg: SolarRadiationPressureDisturbance,
 ) -> None:
     """Attach the SRP effector (optionally eclipse-shadowed)."""
+    if cfg.model == "surface":
+        # build_surface adds it once the bodies its facets turn with exist.
+        return
     if cfg.model == "faceted":
         effector = facetSRPDynamicEffector.FacetSRPDynamicEffector()
         effector.setNumFacets(len(cfg.facets))

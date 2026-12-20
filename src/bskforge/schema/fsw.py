@@ -34,6 +34,19 @@ class Inertial3DGuidance(PassthroughModel):
     sigma_R0N: Vec3 = [0.0, 0.0, 0.0]
 
 
+class Inertial3DSpinGuidance(PassthroughModel):
+    """Spin at a fixed rate from an inertial frame: ``type = "inertial3DSpin"``.
+
+    Attributes:
+        sigma_R0N: MRP of the starting reference frame relative to inertial.
+        rate_deg_s: Spin rate in the starting frame ``omega_RR0_R0`` [deg/s].
+    """
+
+    type: Literal["inertial3DSpin"] = "inertial3DSpin"
+    sigma_R0N: Vec3 = [0.0, 0.0, 0.0]
+    rate_deg_s: Vec3
+
+
 class VelocityPointGuidance(PassthroughModel):
     """Velocity (ram) pointing: ``type = "velocityPoint"``.
 
@@ -335,6 +348,7 @@ class HillToAttRefGuidance(PassthroughModel):
 
 GuidanceConfig = Annotated[
     Inertial3DGuidance
+    | Inertial3DSpinGuidance
     | VelocityPointGuidance
     | HillPointGuidance
     | SunSafePointGuidance
@@ -597,6 +611,12 @@ class MrpPdControl(PassthroughModel):
     known_torque: Vec3 = [0.0, 0.0, 0.0]
 
 
+class MrpPdRustControl(MrpPdControl):
+    """The ``mrpPD`` law in Basilisk's Rust build: ``type = "mrpPDRust"``."""
+
+    type: Literal["mrpPDRust"] = "mrpPDRust"  # ty: ignore
+
+
 class RateServoControl(PassthroughModel):
     """Steering + rate-servo control: ``type = "rateServo"``.
 
@@ -627,7 +647,7 @@ class RateServoControl(PassthroughModel):
 
 
 ControlConfig = Annotated[
-    MrpFeedbackControl | MrpPdControl | RateServoControl,
+    MrpFeedbackControl | MrpPdControl | MrpPdRustControl | RateServoControl,
     Field(discriminator="type"),
 ]
 
@@ -1162,6 +1182,19 @@ class PlatformMotors(ScenarioModel):
     switch_s: float = Field(0.0, ge=0)
 
 
+class DvAccumulationConfig(ScenarioModel):
+    """Integrate an IMU's accelerations into Δv: ``[spacecraft.fsw.dv_accumulation]``.
+
+    ``dvAccumulation`` reads the IMU's samples in the body frame and streams
+    the accumulated Δv as ``<vehicle>.accumulated_dv`` (``vehAccumDV``).
+
+    Attributes:
+        imu: Name of the vehicle's ``imuSensor``.
+    """
+
+    imu: str = "imu"
+
+
 class EphemerisNavConfig(ScenarioModel):
     """The position from an uploaded ephemeris: ``[spacecraft.fsw.ephemeris_nav]``.
 
@@ -1254,6 +1287,7 @@ class FswSection(PassthroughModel):
         momentum_management: Wheel momentum dumping through thrusters or MTBs.
         desaturation: Wheel-speed null-space steering.
         ephemeris_nav: The translation estimate from an uploaded ephemeris.
+        dv_accumulation: Δv integrated from an IMU.
         mass_properties: ``"configured"`` gives the flight software the hub's
             mass and inertia; ``"live"`` gives it the whole vehicle's as they
             change, through ``simpleMassProps``, so draining fuel, slosh and
@@ -1279,6 +1313,7 @@ class FswSection(PassthroughModel):
     desaturation: DesaturationConfig | None = None
     mass_properties: Literal["configured", "live"] = "configured"
     ephemeris_nav: EphemerisNavConfig | None = None
+    dv_accumulation: DvAccumulationConfig | None = None
     reference_rotation: ReferenceRotationConfig | None = None
     reference_offset_B: Vec3 | None = Field(
         None,
