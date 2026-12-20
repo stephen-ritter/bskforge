@@ -429,6 +429,7 @@ A single thruster device.
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
 | `name` | str / `null` | `None` |  |  |
+| `mount` | str / `null` | `None` |  |  |
 | `direction_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `max_thrust` | float / `null` | `None` |  | Peak force [N] |
@@ -1083,6 +1084,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
 | `translation` | `type` ∈ {`dock`, `etSphericalControl`, `hillFrameRelative`, `inertialCartFeedback`, `meanOEFeedback`, `smallBodyWaypoint`, `spacecraftReconfig`} | `None` |  |  |
 | `small_body_nav` | `SmallBodyNavConfig` / `null` | `None` |  |  |
+| `thruster_platform` | `ThrusterPlatformConfig` / `null` | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
@@ -1305,6 +1307,32 @@ Relative navigation near a small body: [spacecraft.fsw.small_body_nav].
 | `rate_sigma_dps` | float | `0.1` |  |  |
 | `process_noise` | array[float] / `null` | `None` |  |  |
 | `initial_variance` | float | `0.1` |  |  |
+
+### `[spacecraft.fsw.thruster_platform]`
+[spacecraft.fsw.thruster_platform]: aim a gimballed thruster.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `thruster` | str |  | ✅ |  |
+| `sigma_MB` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `r_BM_M` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `r_FM_F` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `max_angles_deg` | array[float] |  |  |  |
+| `k` | float | `0.0` |  |  |
+| `ki` | float | `0.0` |  |  |
+| `fire` | bool | `True` |  |  |
+| `cm_estimation` | `CmEstimationConfig` / `null` | `None` |  |  |
+
+### `[spacecraft.fsw.thruster_platform.cm_estimation]`
+thrustCMEstimation for a thruster platform.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `initial_cm_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `initial_sigma_m` | float | `0.05` |  |  |
+| `noise_sigma` | float | `1e-05` |  |  |
+| `attitude_tolerance` | float | `1e-06` |  |  |
 
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].

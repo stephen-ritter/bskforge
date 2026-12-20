@@ -117,6 +117,7 @@ class ScenarioConfig(ScenarioModel):
         _refuse_duplicates("spacecraft names", names)
         _refuse_duplicates("module names", [mod.name for mod in self.modules])
         for sc in self.spacecraft:
+            _check_thruster_mounts(sc)
             self._check_fsw(sc, names)
         self._check_formations(names)
         self._check_constraints(names)
@@ -342,6 +343,8 @@ class ScenarioConfig(ScenarioModel):
                 )
         for guid in fsw.guidances():
             self._check_guidance(sc, fsw, guid, names)
+        if fsw.thruster_platform is not None:
+            _check_platform(sc, fsw)
         if fsw.translation is not None and fsw.translation.type == "dock":
             self._check_dock(sc, fsw, fsw.translation.constraint)
         elif fsw.translation is not None and fsw.translation.type == "meanOEFeedback":
@@ -850,4 +853,68 @@ def _other_vehicle(
         raise ValueError(
             f"spacecraft {sc.name!r}: {role} {name!r} is not another "
             "[[spacecraft]] name"
+        )
+
+
+def _check_thruster_mounts(sc: SpacecraftSection) -> None:
+    """A mounted thruster names one of the vehicle's spinningBodyTwoDOF bodies."""
+    two_axis = {b.name for b in sc.bodies if b.type == "spinningBodyTwoDOF"}
+    for effector in sc.effectors:
+        if effector.type != "thrusters":
+            continue
+        for device in effector.thrusters:
+            if device.mount is not None and device.mount not in two_axis:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: thruster {device.name!r} mount "
+                    f"{device.mount!r} is not one of its spinningBodyTwoDOF bodies "
+                    f"{sorted(two_axis)}"
+                )
+
+
+def _check_platform(sc: SpacecraftSection, fsw: FswSection) -> None:
+    """The platform's body, thruster, wheels, controller and CM source exist."""
+    cfg = fsw.thruster_platform
+    assert cfg is not None
+    prefix = f"spacecraft {sc.name!r}: thruster_platform"
+    body = next((b for b in sc.bodies if b.name == cfg.body), None)
+    if body is None or body.type != "spinningBodyTwoDOF":
+        raise ValueError(f"{prefix} body {cfg.body!r} is not a spinningBodyTwoDOF")
+    if any(axis.angle_ref_deg is not None for axis in body.axes):
+        raise ValueError(
+            f"{prefix} sets the angles of {cfg.body!r}; drop its angle_ref_deg"
+        )
+    mounted = [
+        device.name
+        for effector in sc.effectors
+        if effector.type == "thrusters"
+        for device in effector.thrusters
+        if device.mount == cfg.body
+    ]
+    if cfg.thruster not in mounted:
+        raise ValueError(
+            f"{prefix} thruster {cfg.thruster!r} is not mounted on {cfg.body!r}; "
+            f"mounted: {mounted}"
+        )
+    if (cfg.k > 0.0 or cfg.ki > 0.0) and not sc.has_effector("reactionWheels"):
+        raise ValueError(
+            f"{prefix} momentum dumping (k, ki) reads reaction wheels; declare a "
+            "reactionWheels effector"
+        )
+    if cfg.cm_estimation is None:
+        if fsw.mass_properties != "live":
+            raise ValueError(
+                f"{prefix} aims through the centre of mass; set "
+                'mass_properties = "live" or declare cm_estimation'
+            )
+        return
+    control = fsw.control
+    if control is None or control.type != "mrpFeedback" or control.ki <= 0.0:
+        raise ValueError(
+            f"{prefix} cm_estimation reads the integral feedback torque; declare "
+            "control type mrpFeedback with ki > 0"
+        )
+    if fsw.guidance is None or fsw.guidance.type in GUIDANCE_ERROR_TYPES:
+        raise ValueError(
+            f"{prefix} cm_estimation reads the attitude error of a single "
+            "reference guidance; declare [spacecraft.fsw.guidance]"
         )
