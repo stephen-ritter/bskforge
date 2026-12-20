@@ -33,11 +33,13 @@ from bskforge.build.ground import build_ground_stations
 from bskforge.build.headings import build_headings
 from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
+from bskforge.build.outputs import build_merged_states, build_outputs
 from bskforge.build.platform import build_thruster_platform
 from bskforge.build.registry import builder_for
 from bskforge.build.sensors import SENSOR_BUILDERS, build_css_constellations
 from bskforge.build.spacecraft import build_vehicle
 from bskforge.build.structure import build_structure
+from bskforge.build.surface import build_surface
 from bskforge.build.translation import build_translations
 from bskforge.build.world import build_world
 from bskforge.errors import ModeError
@@ -100,6 +102,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
         build_disturbances(ctx, bundle)
         build_structure(ctx, bundle)
         build_bodies(ctx, bundle)
+        build_surface(ctx, bundle)
         for effector_cfg in bundle.config.effectors:
             builder_for(EFFECTOR_BUILDERS, effector_cfg.type, "effector")(
                 ctx, bundle, effector_cfg
@@ -112,9 +115,11 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
         build_fsw(ctx, bundle)
         build_thruster_platform(ctx, bundle)
         build_headings(ctx, bundle)
+        build_outputs(ctx, bundle)
 
-    # After the bodies, which turn charged facets.
+    # After the vehicles' surfaces, which dynamic potentials read.
     build_charging(ctx)
+    build_merged_states(ctx)
     build_formations(ctx)
     build_translations(ctx)
     build_maneuvers(ctx)

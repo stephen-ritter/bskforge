@@ -20,8 +20,6 @@ from Basilisk.architecture import messaging
 from Basilisk.simulation import (
     dentonFluxModel,
     extForceTorque,
-    facetedSpacecraftModel,
-    facetedSpacecraftProjectedArea,
     msmForceTorque,
     simpleVoltEstimator,
     spacecraftChargingDynamics,
@@ -33,6 +31,7 @@ from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.environment import earth_state_msg
 from bskforge.build.registry import apply_params
+from bskforge.build.surface import surface_msgs
 from bskforge.errors import BuildError
 from bskforge.schema.charging import PlasmaSection
 
@@ -169,11 +168,10 @@ def _build_dynamic(
 
 
 def _exposed_areas(ctx: SimContext, bundle: SpacecraftBundle) -> tuple[Any, Any]:
-    """The vehicle's whole and sunlit areas, fixed or from its facets."""
+    """The vehicle's whole and sunlit areas, fixed or from its surface."""
     cfg = bundle.config.charging
     assert cfg is not None
-    name = bundle.config.name
-    if cfg.facets is None:
+    if cfg.surface_area is not None:
         fixed = []
         for area in (cfg.surface_area, cfg.sunlit_area):
             msg = messaging.ProjectedAreaMsg().write(
@@ -182,46 +180,8 @@ def _exposed_areas(ctx: SimContext, bundle: SpacecraftBundle) -> tuple[Any, Any]
             ctx.hold(msg)
             fixed.append(msg)
         return fixed[0], fixed[1]
-    facets = sorted(cfg.facets, key=lambda f: f.body is None)
-    model = facetedSpacecraftModel.FacetedSpacecraftModel()
-    model.ModelTag = f"{name}_facets"
-    model.setNumTotalFacets(len(facets))
-    for index, facet in enumerate(facets):
-        element = messaging.FacetElementMsgPayload()
-        element.area = facet.area
-        element.nHat_F = _unit(facet.normal_B)
-        element.dcm_F0B = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-        hinge = np.asarray(facet.hinge_B if facet.body else [0.0] * 3, dtype=float)
-        element.r_FB_B = [float(x) for x in hinge]
-        element.r_CopF_F = [float(x) for x in np.asarray(facet.location_B) - hinge]
-        element.rotHat_F = _unit(facet.axis_B) if facet.axis_B else [0.0, 0.0, 0.0]
-        element_msg = messaging.FacetElementMsg().write(element)
-        ctx.hold(element_msg)
-        model.facetElementInMsgs[index].subscribeTo(element_msg)
-        if facet.body is not None:
-            model.addArticulatedFacet(bundle.bodies[facet.body].spinningBodyOutMsg)
-    ctx.add_dyn(model)
-    ctx.register_tag(model.ModelTag, model)
-    area = facetedSpacecraftProjectedArea.FacetedSpacecraftProjectedArea()
-    area.ModelTag = f"{name}_sunlitArea"
-    area.setNumFacets(len(facets))
-    for index in range(len(facets)):
-        area.facetElementBodyInMsgs[index].subscribeTo(
-            model.facetElementBodyOutMsgs[index]
-        )
-    area.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
-    area.sunStateInMsg.subscribeTo(ctx.ensure_sun_msg())
-    ctx.add_dyn(area)
-    ctx.register_tag(area.ModelTag, area)
-    ctx.add_scenario_recorder(f"{name}.surface_area", area.surfaceAreaOutMsg)
-    ctx.add_scenario_recorder(f"{name}.sunlit_area", area.totalProjectedAreaOutMsg)
-    return area.surfaceAreaOutMsg, area.totalProjectedAreaOutMsg
-
-
-def _unit(vector: Any) -> list[float]:
-    """``vector`` scaled to unit length."""
-    array = np.asarray(vector, dtype=float)
-    return [float(x) for x in array / np.linalg.norm(array)]
+    surface = surface_msgs(ctx, bundle)
+    return surface.surface_area, surface.sunlit_area
 
 
 def _build_plasma(

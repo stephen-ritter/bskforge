@@ -1,4 +1,4 @@
-"""Integrated potentials: ``spacecraftChargingDynamics`` with fixed or faceted areas."""
+"""Integrated potentials: ``spacecraftChargingDynamics`` on fixed or faceted areas."""
 
 from __future__ import annotations
 
@@ -53,8 +53,8 @@ def target(**extra: object) -> dict:
     return vehicle(
         "target",
         15.0,
-        {"spheres": [{"radius": 2.0}], "potential": "dynamic", "facets": CUBE},
-        **extra,
+        {"spheres": [{"radius": 2.0}], "potential": "dynamic"},
+        **({"surface": {"facets": CUBE}} | extra),
     )
 
 
@@ -117,7 +117,7 @@ def test_faceted_areas_follow_the_sun_and_the_turning_facets() -> None:
     }
     turning = {"area": 2.0, "normal_B": [1, 0, 0], "body": "panel", "axis_B": [0, 0, 1]}
     spinner = target(bodies=[panel])
-    spinner["charging"]["facets"] = [*CUBE, turning]
+    spinner["surface"]["facets"] = [*CUBE, turning]
     frames = run([servicer(), spinner], duration=36.0)
     surface = frames["target.surface_area"]["area"].to_numpy()
     sunlit = frames["target.sunlit_area"]["area"].to_numpy()
@@ -146,21 +146,25 @@ def test_faceted_areas_follow_the_sun_and_the_turning_facets() -> None:
         ),
         (
             [servicer(surface_area=None), target()],
-            "takes surface_area and sunlit_area, or facets",
+            "takes surface_area and sunlit_area together",
+        ),
+        (
+            [servicer(surface_area=None, sunlit_area=None), target()],
+            r"or a \[spacecraft.surface\]",
         ),
         (
             [
                 servicer(),
-                target()
-                | {
-                    "charging": target()["charging"]
-                    | {"facets": [{**CUBE[0], "body": "arm", "axis_B": [0, 0, 1]}]}
-                },
+                target(
+                    surface={
+                        "facets": [{**CUBE[0], "body": "arm", "axis_B": [0, 0, 1]}]
+                    }
+                ),
             ],
             "facet body 'arm' is not one of its spinningBodyOneDOF bodies",
         ),
     ],
-    ids=["three-vehicles", "two-beams", "no-areas", "unknown-hinge"],
+    ids=["three-vehicles", "two-beams", "one-area", "no-areas", "unknown-hinge"],
 )
 def test_a_dynamic_pair_the_model_cannot_integrate_is_refused(
     spacecraft: list[dict], message: str

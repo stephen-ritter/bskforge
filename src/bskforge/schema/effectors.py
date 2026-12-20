@@ -495,7 +495,9 @@ class SolarRadiationPressureDisturbance(PassthroughModel):
     ``[environment.eclipse]`` to shadow the spacecraft in eclipse.
 
     Attributes:
-        model: ``"cannonball"`` (single area/cr) or ``"faceted"``.
+        model: ``"cannonball"`` (single area/cr), ``"faceted"`` (fixed
+            ``facets``), or ``"surface"`` (``facetedSRPEffector`` on
+            ``[spacecraft.surface]``, whose facets may turn).
         area: Cannonball area.
         reflection_coeff: Momentum transfer coefficient
             ``coefficientReflection`` (1 = absorbing, 2 = specular).
@@ -503,7 +505,7 @@ class SolarRadiationPressureDisturbance(PassthroughModel):
     """
 
     type: Literal["solarRadiationPressure"] = "solarRadiationPressure"
-    model: Literal["cannonball", "faceted"] = "cannonball"
+    model: Literal["cannonball", "faceted", "surface"] = "cannonball"
     area: float = Field(20.0, gt=0, description="Cannonball area [m^2]")
     reflection_coeff: float = Field(
         1.3, ge=0, le=2, description="coefficientReflection [-]"

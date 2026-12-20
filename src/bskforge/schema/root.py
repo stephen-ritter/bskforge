@@ -47,6 +47,22 @@ from bskforge.schema.world import WorldSection
 THRUSTER_DUMPS = ("thrMomentumDumping", "thrustRWDesat")
 
 
+class MergedStateConfig(ScenarioModel):
+    """One vehicle's attitude on another's orbit: ``[[merged_states]]``.
+
+    ``stateMerge`` streams the combined state as ``<name>.state``.
+
+    Attributes:
+        name: Stream prefix.
+        attitude: Vehicle whose attitude and rates the state takes.
+        translation: Vehicle whose position and velocity the state takes.
+    """
+
+    name: str
+    attitude: str
+    translation: str
+
+
 class ScenarioConfig(ScenarioModel):
     """Root of a ``bskforge`` scenario document.
 
@@ -71,6 +87,7 @@ class ScenarioConfig(ScenarioModel):
     downlinks: list[DownlinkConfig] = Field(default_factory=list)
     monte_carlo: MonteCarloSection | None = None
     modules: list[ModuleConfig] = Field(default_factory=list)
+    merged_states: list[MergedStateConfig] = Field(default_factory=list)
     external_sections: list[str] = Field(
         default_factory=list,
         description="Top-level sections another tool owns; bskforge skips them",
@@ -131,6 +148,8 @@ class ScenarioConfig(ScenarioModel):
         self._check_downlinks(names)
         self._check_cameras(names)
         self._check_charging()
+        self._check_merged_states()
+        self._check_surfaces()
         self._check_ephemeris_nav()
         self._check_coverage(names)
         self._check_integrators()
@@ -296,13 +315,48 @@ class ScenarioConfig(ScenarioModel):
             )
         for sc in dynamic:
             assert sc.charging is not None
+            if sc.charging.surface_area is None and sc.surface is None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: a dynamic potential takes "
+                    "surface_area and sunlit_area, or a [spacecraft.surface]"
+                )
+
+    def _check_merged_states(self) -> None:
+        """Each merged state reads two declared vehicles and takes its own name."""
+        names = {sc.name for sc in self.spacecraft}
+        for merged in self.merged_states:
+            for role in ("attitude", "translation"):
+                vehicle = getattr(merged, role)
+                if vehicle not in names:
+                    raise ValueError(
+                        f"merged state {merged.name!r}: {role} {vehicle!r} is not "
+                        "a [[spacecraft]] name"
+                    )
+            if merged.name in names:
+                raise ValueError(
+                    f"merged state {merged.name!r} shares a vehicle's name, and so "
+                    "its stream"
+                )
+
+    def _check_surfaces(self) -> None:
+        """Facets turn with one-axis bodies; surface solar pressure needs a surface."""
+        for sc in self.spacecraft:
             hinges = {b.name for b in sc.bodies if b.type == "spinningBodyOneDOF"}
-            for facet in sc.charging.facets or []:
+            for facet in sc.surface.facets if sc.surface else []:
                 if facet.body is not None and facet.body not in hinges:
                     raise ValueError(
                         f"spacecraft {sc.name!r}: facet body {facet.body!r} is not "
                         "one of its spinningBodyOneDOF bodies"
                     )
+            surface_srp = any(
+                d.type == "solarRadiationPressure" and d.model == "surface"
+                for d in sc.disturbances
+            )
+            if surface_srp and sc.surface is None:
+                raise ValueError(
+                    f'spacecraft {sc.name!r}: solar pressure model "surface" '
+                    "reads [spacecraft.surface], and there is none"
+                )
 
     def _check_spice_bodies(self) -> None:
         """Refuse a body nothing places, and element orbits that disagree on origin."""

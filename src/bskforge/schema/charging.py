@@ -114,32 +114,6 @@ class ChargeSphere(ScenarioModel):
     position_B: Vec3 = [0.0, 0.0, 0.0]
 
 
-class SurfaceFacet(ScenarioModel):
-    """One flat facet of a vehicle's surface, for its exposed areas.
-
-    Attributes:
-        area: Facet area [m^2].
-        normal_B: Outward normal in the body frame.
-        location_B: Facet centre in the body frame [m].
-        body: A one-axis body the facet turns with; unset keeps it fixed.
-        axis_B: Hinge axis in the body frame, with ``body``.
-        hinge_B: A point on the hinge axis in the body frame [m].
-    """
-
-    area: float = Field(gt=0)
-    normal_B: Vec3
-    location_B: Vec3 = [0.0, 0.0, 0.0]
-    body: str | None = None
-    axis_B: Vec3 | None = None
-    hinge_B: Vec3 = [0.0, 0.0, 0.0]
-
-    @model_validator(mode="after")
-    def _check(self) -> SurfaceFacet:
-        if (self.body is None) != (self.axis_B is None):
-            raise ValueError("a turning facet takes both body and axis_B")
-        return self
-
-
 class ElectronBeamConfig(ScenarioModel):
     """An electron beam from this vehicle onto the other charged vehicle.
 
@@ -179,8 +153,8 @@ class ChargingConfig(ScenarioModel):
     ``potential = "dynamic"`` integrates the potentials of the two charged
     vehicles from their currents (``spacecraftChargingDynamics``) in the
     ``[plasma.thermal]`` plasma, starting from ``voltage``. Their exposed areas
-    are ``surface_area`` and ``sunlit_area``, or come from ``facets``
-    (``facetedSpacecraftModel``, ``facetedSpacecraftProjectedArea``). Each
+    are ``surface_area`` and ``sunlit_area``, or come from
+    ``[spacecraft.surface]`` when both are unset. Each
     current streams on ``<vehicle>.photoelectric_current``,
     ``plasma_electron_current``, ``plasma_ion_current`` and ``beam_current``.
 
@@ -192,7 +166,6 @@ class ChargingConfig(ScenarioModel):
         sunlit_area: Sunlit area emitting photoelectrons [m^2]; unset keeps
             Basilisk's default for an equilibrium potential.
         surface_area: Whole surface area collecting plasma [m^2].
-        facets: The surface as flat facets, in place of the two areas.
         capacitance_F: Capacitance of a dynamic potential [F].
         beam: An electron beam onto the other vehicle.
         estimate: A measured potential.
@@ -203,7 +176,6 @@ class ChargingConfig(ScenarioModel):
     voltage: float | None = None
     sunlit_area: float | None = Field(None, gt=0)
     surface_area: float | None = Field(None, gt=0)
-    facets: list[SurfaceFacet] | None = Field(None, min_length=1)
     capacitance_F: float = Field(1e-9, gt=0)
     beam: ElectronBeamConfig | None = None
     estimate: VoltEstimateConfig | None = None
@@ -220,17 +192,15 @@ class ChargingConfig(ScenarioModel):
         if not dynamic:
             extra = [
                 name
-                for name in ("surface_area", "facets", "beam")
+                for name in ("surface_area", "beam")
                 if getattr(self, name) is not None
             ]
             if extra:
                 raise ValueError(f"{', '.join(extra)} feed a dynamic potential")
             return self
-        areas = (self.surface_area, self.sunlit_area)
-        if self.facets is None and None in areas:
+        if (self.surface_area is None) != (self.sunlit_area is None):
             raise ValueError(
-                "a dynamic potential takes surface_area and sunlit_area, or facets"
+                "a dynamic potential takes surface_area and sunlit_area together, "
+                "or neither to read [spacecraft.surface]"
             )
-        if self.facets is not None and areas != (None, None):
-            raise ValueError("facets give the areas; drop surface_area and sunlit_area")
         return self

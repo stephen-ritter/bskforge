@@ -35,6 +35,7 @@ from bskforge.schema.power import PowerSection
 from bskforge.schema.recorder import RecorderConfig
 from bskforge.schema.sensors import CssConstellationConfig, SensorConfig
 from bskforge.schema.structure import HingeConfig
+from bskforge.schema.surface import SurfaceConfig
 from bskforge.schema.thermal import ThermalSection
 from bskforge.schema.visualization import SpacecraftViz
 
@@ -93,6 +94,31 @@ class SpacecraftLogging(ScenarioModel):
     rw_speeds: RecorderConfig | None = None
 
 
+class BoresightConfig(ScenarioModel):
+    """Where a body-fixed axis points: ``[[spacecraft.boresights]]``.
+
+    ``boreAngCalc`` streams the angle from the axis to a ``body`` or to an
+    inertial ``heading_N``, with its azimuth, as ``<vehicle>.boresight_<name>``.
+
+    Attributes:
+        name: Stream suffix; unique within the vehicle.
+        boresight_B: The axis in the body frame.
+        body: A body with an ephemeris, such as ``"sun"``.
+        heading_N: An inertial direction, in place of ``body``.
+    """
+
+    name: str
+    boresight_B: Vec3
+    body: str | None = None
+    heading_N: Vec3 | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> BoresightConfig:
+        if (self.body is None) == (self.heading_N is None):
+            raise ValueError(f"boresight {self.name!r} takes a body or a heading_N")
+        return self
+
+
 class SpacecraftSection(ScenarioModel):
     """``[[spacecraft]]``: one complete space vehicle.
 
@@ -138,6 +164,11 @@ class SpacecraftSection(ScenarioModel):
     fsw: FswSection | None = None
     environment: EnvironmentSection | None = None
     charging: ChargingConfig | None = None
+    surface: SurfaceConfig | None = None
+    elements: bool = Field(
+        False, description="Stream the osculating elements as <vehicle>.elements"
+    )
+    boresights: list[BoresightConfig] = Field(default_factory=list)
     headings: list[str] = Field(
         default_factory=list,
         description="Bodies whose direction streams on <vehicle>.heading_<body>",
