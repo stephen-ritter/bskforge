@@ -44,6 +44,8 @@ class CameraSection(ScenarioModel):
     """``[[camera]]``: a camera whose images the renderer produces.
 
     Frames arrive on the Basilisk ``camera`` module's ``opnavImageOutMsg``.
+    With ``synthetic_body`` bskforge draws each frame instead, the body as a
+    lit disc on black, so no renderer is needed.
 
     Attributes:
         parent: ModelTag of the spacecraft the camera is mounted on.
@@ -63,6 +65,7 @@ class CameraSection(ScenarioModel):
         downlink: Make recorded frames eligible for file transfer; requires
             frames to be recorded. Recording also requires a ``[[store]]``
             for the parent vehicle.
+        synthetic_body: Body drawn in place of rendered frames.
     """
 
     parent: str
@@ -84,6 +87,7 @@ class CameraSection(ScenarioModel):
         "or triggered captures only ('snap')",
     )
     downlink: bool = False
+    synthetic_body: str | None = None
 
 
 class PartViz(ScenarioModel):

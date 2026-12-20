@@ -1152,7 +1152,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `opNavPoint`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `okeefeEKF`, `simpleNav`, `sunlineEKF`, `sunlineSEKF`, `sunlineSuKF`, `sunlineUKF`} | `None` |  |  |
@@ -1167,6 +1167,7 @@ Torque arriving in pulses: type = "torquePulse".
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
 | `ephemeris_nav` | `EphemerisNavConfig` / `null` | `None` |  |  |
 | `dv_accumulation` | `DvAccumulationConfig` / `null` | `None` |  |  |
+| `opnav` | `OpNavConfig` / `null` | `None` |  |  |
 | `reference_rotation` | `type` ∈ {`eulerRotation`, `mrpRotation`} | `None` |  |  |
 | `reference_offset_B` | array[float] / `null` | `None` |  | MRP from the body frame to the frame that tracks the reference (attRefCorrection sigma_BcB) |
 | `torque_filter` | `TorqueFilterConfig` / `null` | `None` |  |  |
@@ -1177,7 +1178,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `inertial3DSpin`, `locationPointing`, `opNavPoint`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1197,6 +1198,17 @@ Spin at a fixed rate from an inertial frame: type = "inertial3DSpin".
 | `type` | str | `'inertial3DSpin'` |  |  |
 | `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `rate_deg_s` | array[float] |  | ✅ |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `opNavPoint`
+Point the camera at the optical-navigation target: type = "opNavPoint".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'opNavPoint'` |  |  |
+| `align_axis_C` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
+| `search_rate_deg_s` | array[float] | `[0.06, 0.0, -0.06]` |  |  |
+| `timeout_s` | float | `100.0` |  |  |
 
 ### `[spacecraft.fsw.modes.guidance]` — `velocityPoint`
 Velocity (ram) pointing: type = "velocityPoint".
@@ -1451,6 +1463,113 @@ Integrate an IMU's accelerations into Δv: [spacecraft.fsw.dv_accumulation].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `imu` | str | `'imu'` |  |  |
+
+### `[spacecraft.fsw.opnav]`
+Optical navigation on one of the vehicle's cameras: [spacecraft.fsw.opnav].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `camera` | int |  | ✅ |  |
+| `target` | str |  | ✅ |  |
+| `processing` | `type` ∈ {`centerRadiusCNN`, `houghCircles`, `limbFinding`} |  |  |  |
+| `fault_detection` | `FaultDetectionConfig` / `null` | `None` |  |  |
+| `filter` | `OpNavFilterConfig` / `null` | `None` |  |  |
+
+### `[spacecraft.fsw.opnav.processing]` — `houghCircles`
+Find the body as a circle: type = "houghCircles" (OpenCV Hough).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'houghCircles'` |  |  |
+| `canny_threshold` | int | `200` |  |  |
+| `vote_threshold` | int | `25` |  |  |
+| `min_radius_px` | int | `20` |  |  |
+| `max_radius_px` | int | `0` |  |  |
+| `min_distance_px` | int | `50` |  |  |
+| `blur_px` | int | `9` |  |  |
+| `noise_scale` | float | `1.0` |  |  |
+
+### `[spacecraft.fsw.opnav.processing]` — `limbFinding`
+Find the body's limb points: type = "limbFinding" (OpenCV Canny).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'limbFinding'` |  |  |
+| `canny_low` | int | `50` |  |  |
+| `canny_high` | int | `100` |  |  |
+| `blur_px` | int | `5` |  |  |
+| `min_points` | int | `0` |  |  |
+| `noise_scale` | float | `1.0` |  |  |
+
+### `[spacecraft.fsw.opnav.processing]` — `centerRadiusCNN`
+Find the body's centre and radius with a network: type = "centerRadiusCNN".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'centerRadiusCNN'` |  |  |
+| `network` | str |  | ✅ |  |
+| `pixel_noise` | array[table] | `[5.0, 5.0, 5.0]` |  |  |
+
+### `[spacecraft.fsw.opnav.fault_detection]`
+Check one measurement against a second: faultDetection.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `processing` | `type` ∈ {`centerRadiusCNN`, `houghCircles`, `limbFinding`} |  | ✅ |  |
+| `sigma` | float | `0.3` |  |  |
+| `mode` | `merge` / `check` / `strict` | `'check'` |  |  |
+
+### `[spacecraft.fsw.opnav.fault_detection.processing]` — `houghCircles`
+Find the body as a circle: type = "houghCircles" (OpenCV Hough).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'houghCircles'` |  |  |
+| `canny_threshold` | int | `200` |  |  |
+| `vote_threshold` | int | `25` |  |  |
+| `min_radius_px` | int | `20` |  |  |
+| `max_radius_px` | int | `0` |  |  |
+| `min_distance_px` | int | `50` |  |  |
+| `blur_px` | int | `9` |  |  |
+| `noise_scale` | float | `1.0` |  |  |
+
+### `[spacecraft.fsw.opnav.fault_detection.processing]` — `limbFinding`
+Find the body's limb points: type = "limbFinding" (OpenCV Canny).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'limbFinding'` |  |  |
+| `canny_low` | int | `50` |  |  |
+| `canny_high` | int | `100` |  |  |
+| `blur_px` | int | `5` |  |  |
+| `min_points` | int | `0` |  |  |
+| `noise_scale` | float | `1.0` |  |  |
+
+### `[spacecraft.fsw.opnav.fault_detection.processing]` — `centerRadiusCNN`
+Find the body's centre and radius with a network: type = "centerRadiusCNN".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'centerRadiusCNN'` |  |  |
+| `network` | str |  | ✅ |  |
+| `pixel_noise` | array[table] | `[5.0, 5.0, 5.0]` |  |  |
+
+### `[spacecraft.fsw.opnav.filter]`
+Orbit determination from the measurements with relativeODuKF.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'relativeODuKF'` |  |  |
+| `position_sigma_m` | float | `1000.0` |  |  |
+| `velocity_sigma_mps` | float | `141.0` |  |  |
+| `noise_scale` | float | `7.5` |  |  |
+| `initial_error_m` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
 
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].
@@ -2156,6 +2275,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `record_rate` | int | `0` |  | Store every Nth captured frame; 0 stores nothing |
 | `record_mode` | `cadence` / `snap` | `'cadence'` |  | Frames to store: every Nth capture ('cadence') or triggered captures only ('snap') |
 | `downlink` | bool | `False` |  |  |
+| `synthetic_body` | str / `null` | `None` |  |  |
 
 ## `[[store]]`
 [[store]]: one payload's recorder on one vehicle.

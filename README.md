@@ -581,6 +581,33 @@ reads these areas, and a `solarRadiationPressure` disturbance with
   as `<vehicle>.ephemeris_nav`. The fit parts from the truth as perturbations
   act, and holds its end values past `span_s`.
 
+## Optical navigation
+
+- `[[camera]] synthetic_body = "earth"` draws the camera's frames itself: the
+  body as a lit disc on black through the camera's pinhole, written for the
+  Basilisk `camera` module to read. No renderer is needed, and such a camera
+  stores no frames.
+- `[spacecraft.fsw.opnav]` finds the central body (`earth`, `mars` or
+  `jupiter`) in the frames of the vehicle's `camera` and measures the
+  vehicle's position from it, streamed as `<vehicle>.opnav`. `processing`
+  picks how: `houghCircles` or `centerRadiusCNN` (with the path to an ONNX
+  `network`, such as Basilisk's `CAD.onnx`) find a circle for
+  `pixelLineConverter`; `limbFinding` finds limb points for `horizonOpNav`.
+  The circles or limb points stream as `<vehicle>.opnav_circles_primary` or
+  `<vehicle>.opnav_limb_primary`.
+- `fault_detection` adds a second `processing` and checks one measurement
+  against the other (`faultDetection`): `mode = "merge"` uses either and
+  merges the two, `"check"` uses the first and the second only to check it,
+  `"strict"` uses the first only when the second confirms it.
+- `filter` runs `relativeODuKF` on the measurements. Its estimate, streamed as
+  `<vehicle>.opnav_filter`, is the translation estimate every guidance and
+  translation law reads.
+- `[spacecraft.fsw.guidance] type = "opNavPoint"` turns the camera's
+  `align_axis_C` onto the body the camera sees, and searches at
+  `search_rate_deg_s` after `timeout_s` without a sighting.
+- The modules run after the rest of the flight software, which reads them a
+  step late.
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -742,7 +769,10 @@ measured potentials (`simpleVoltEstimator`), integrated potentials on faceted
 surfaces with electron beams (`spacecraftChargingDynamics`,
 `facetedSpacecraftModel`, `facetedSpacecraftProjectedArea`), body headings
 (`planetHeading`), ephemeris errors (`planetNav`), uploaded ephemerides
-(`chebyPosEphem`, `oeStateEphem`, `ephemNavConverter`), control moment gyros with steering, joints between
+(`chebyPosEphem`, `oeStateEphem`, `ephemNavConverter`), optical navigation on
+synthetic or rendered frames (`houghCircles`, `limbFinding`, `centerRadiusCNN`,
+`pixelLineConverter`, `horizonOpNav`, `faultDetection`, `relativeODuKF`,
+`opNavPoint`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,
@@ -823,6 +853,7 @@ probed; the failure message says what to change.
 | `build_constrained_slew` (`build/slew.py`) sets `constraints.keepOut` and `keepIn` to false before the zone inputs are read | 2.12.2's `ConstrainedAttitudeManeuver` leaves them uninitialized, so a plan with no zone can see one and find no path | `test_basilisk_still_leaves_the_slew_constraint_flags_unset` |
 | `build_small_body_waypoints` (`build/small_body.py`) feeds the waypoint law the measured body ephemeris, not the EKF's | 2.12.2's `SmallBodyNavEKF` copies its zeroed output over its input for the body's position and velocity, so `asteroidEphemerisOutMsg` sits at the origin | `test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin` |
 | `surface_msgs` (`build/surface.py`) writes each facet's body-frame geometry at its zero angle before the run | 2.12.2's `FacetedSpacecraftModel` writes its facets only when it updates, while `FacetedSpacecraftProjectedArea` and `FacetedSRPEffector` refuse at reset a facet not yet written | `test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset` |
+| `_PlanetLabel` (`build/opnav.py`) relabels each circle or limb finding with the target body | 2.12.2's `houghCircles`, `limbFinding` and `centerRadiusCNN` label every finding as Mars, and the measurement modules take the body's radius from that label | `test_basilisk_still_labels_every_circle_as_mars` |
 | `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
 
 ### Modules not exposed
@@ -832,6 +863,14 @@ that 2.12.2 does not wrap for Python, so no map can be set and no group output
 subscribed; `test_basilisk_still_hides_the_thrust_group_data` fails once it is
 wrapped. `ephemDifference` and `navAggregate` reshape messages bskforge already
 wires directly.
+
+`headingSuKF` overflows a buffer in its covariance update in 2.12.2 (fixed
+upstream in #1597) and leaves the heading on its first measurement;
+`test_basilisk_still_diverges_the_heading_filter` fails once it tracks.
+`pixelLineBiasUKF` predicts the circle centre mirrored from where
+`pixelLineConverter` places it, so its bias soaks up twice the centre offset;
+`test_basilisk_still_mirrors_the_pixel_line_filter_prediction` fails once the
+two agree.
 
 ## License
 

@@ -148,6 +148,7 @@ class ScenarioConfig(ScenarioModel):
         self._check_downlinks(names)
         self._check_cameras(names)
         self._check_charging()
+        self._check_opnav()
         self._check_merged_states()
         self._check_surfaces()
         self._check_ephemeris_nav()
@@ -336,6 +337,41 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"merged state {merged.name!r} shares a vehicle's name, and so "
                     "its stream"
+                )
+
+    def _check_opnav(self) -> None:
+        """Optical navigation sees the central body through the vehicle's camera."""
+        central = self.world.central_body.lower()
+        for sc in self.spacecraft:
+            fsw = sc.fsw
+            opnav = fsw.opnav if fsw is not None else None
+            pointing = fsw is not None and any(
+                g.type == "opNavPoint" for g in fsw.guidances()
+            )
+            if opnav is None:
+                if pointing:
+                    raise ValueError(
+                        f"spacecraft {sc.name!r}: opNavPoint points at what "
+                        "[spacecraft.fsw.opnav] sees, and there is none"
+                    )
+                continue
+            assert fsw is not None
+            cams = [c for c in self.camera if c.camera_id == opnav.camera]
+            if not cams or cams[0].parent != sc.name:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: opnav camera {opnav.camera} is not a "
+                    "[[camera]] on this vehicle"
+                )
+            if opnav.target.lower() != central:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: opnav target {opnav.target!r} is not "
+                    f"the central body {self.world.central_body!r}; the "
+                    "measurements are positions relative to it"
+                )
+            if opnav.filter is not None and fsw.ephemeris_nav is not None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: an opnav filter and ephemeris_nav "
+                    "both give the translation estimate"
                 )
 
     def _check_surfaces(self) -> None:
@@ -736,10 +772,12 @@ class ScenarioConfig(ScenarioModel):
     def _check_cameras(self, names: list[str]) -> None:
         if not self.camera:
             return
-        if not self.visualization.enabled:
+        rendered = [cam for cam in self.camera if cam.synthetic_body is None]
+        if rendered and not self.visualization.enabled:
             raise ValueError(
                 "[[camera]] frames come from the renderer; add a "
-                "[visualization] section with enabled = true"
+                "[visualization] section with enabled = true, or set "
+                "synthetic_body"
             )
         if duplicates(cam.camera_id for cam in self.camera):
             raise ValueError("camera_id must be unique across [[camera]] entries")
@@ -757,6 +795,11 @@ class ScenarioConfig(ScenarioModel):
                     f"{cam.record_rate}"
                 )
             stores_frames = cam.record_rate > 0 or cam.record_mode == "snap"
+            if stores_frames and cam.synthetic_body is not None:
+                raise ValueError(
+                    f"camera {cam.camera_id}: frames are stored from the "
+                    "renderer; a synthetic camera stores none (record_rate = 0)"
+                )
             if cam.downlink and not stores_frames:
                 raise ValueError(
                     f"camera {cam.camera_id}: downlink = true but the camera "

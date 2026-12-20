@@ -20,6 +20,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from bskforge.schema.base import PassthroughModel, ScenarioModel, Vec3, duplicates
+from bskforge.schema.opnav import OpNavConfig
 
 
 # --- Guidance --------------------------------------------------------------
@@ -45,6 +46,25 @@ class Inertial3DSpinGuidance(PassthroughModel):
     type: Literal["inertial3DSpin"] = "inertial3DSpin"
     sigma_R0N: Vec3 = [0.0, 0.0, 0.0]
     rate_deg_s: Vec3
+
+
+class OpNavPointGuidance(PassthroughModel):
+    """Point the camera at the optical-navigation target: ``type = "opNavPoint"``.
+
+    ``opNavPoint`` turns ``align_axis_C`` onto the body seen in the frames of
+    ``[spacecraft.fsw.opnav]``; with no recent sighting it searches by spinning
+    at ``search_rate_deg_s``.
+
+    Attributes:
+        align_axis_C: Camera-frame axis to point at the body.
+        search_rate_deg_s: Body rates of the search [deg/s].
+        timeout_s: Seconds without a sighting before the search begins.
+    """
+
+    type: Literal["opNavPoint"] = "opNavPoint"
+    align_axis_C: Vec3 = [0.0, 0.0, 1.0]
+    search_rate_deg_s: Vec3 = [0.06, 0.0, -0.06]
+    timeout_s: float = Field(100.0, gt=0)
 
 
 class VelocityPointGuidance(PassthroughModel):
@@ -349,6 +369,7 @@ class HillToAttRefGuidance(PassthroughModel):
 GuidanceConfig = Annotated[
     Inertial3DGuidance
     | Inertial3DSpinGuidance
+    | OpNavPointGuidance
     | VelocityPointGuidance
     | HillPointGuidance
     | SunSafePointGuidance
@@ -1288,6 +1309,7 @@ class FswSection(PassthroughModel):
         desaturation: Wheel-speed null-space steering.
         ephemeris_nav: The translation estimate from an uploaded ephemeris.
         dv_accumulation: Δv integrated from an IMU.
+        opnav: Optical navigation on one of the vehicle's cameras.
         mass_properties: ``"configured"`` gives the flight software the hub's
             mass and inertia; ``"live"`` gives it the whole vehicle's as they
             change, through ``simpleMassProps``, so draining fuel, slosh and
@@ -1314,6 +1336,7 @@ class FswSection(PassthroughModel):
     mass_properties: Literal["configured", "live"] = "configured"
     ephemeris_nav: EphemerisNavConfig | None = None
     dv_accumulation: DvAccumulationConfig | None = None
+    opnav: OpNavConfig | None = None
     reference_rotation: ReferenceRotationConfig | None = None
     reference_offset_B: Vec3 | None = Field(
         None,

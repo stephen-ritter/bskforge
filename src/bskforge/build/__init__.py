@@ -33,6 +33,7 @@ from bskforge.build.ground import build_ground_stations
 from bskforge.build.headings import build_headings
 from bskforge.build.maneuvers import build_maneuvers
 from bskforge.build.modules import build_modules, check_modules
+from bskforge.build.opnav import build_opnav
 from bskforge.build.outputs import build_merged_states, build_outputs
 from bskforge.build.platform import build_thruster_platform
 from bskforge.build.registry import builder_for
@@ -137,6 +138,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     recorders.build_recorders(ctx)
     viz.build_viz(ctx)
     camera.build_cameras(ctx)
+    build_opnav(ctx)
 
     return BuiltScenario(context=ctx)
 
