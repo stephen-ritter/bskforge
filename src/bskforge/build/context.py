@@ -105,6 +105,7 @@ class SpacecraftBundle:
     data: Any = None  # DataBundle when [spacecraft.data] is declared
     power_nodes: list[Any] = field(default_factory=list)  # loads built elsewhere
     antennas: list[Any] = field(default_factory=list)
+    electrostatic_force: Any = None  # CmdForceInertialMsg under [spacecraft.charging]
 
 
 class SimContext:

@@ -1074,14 +1074,14 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `params` | table | `{}` |  |  |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} | `None` |  |  |
 | `modes` | array[table] |  |  | Named pointing modes; the active one feeds the controller |
 | `default_mode` | str / `null` | `None` |  | Mode active at start; required with modes |
 | `estimator` | `type` ∈ {`cssWlsEst`, `inertialUKF`, `okeefeEKF`, `simpleNav`, `sunlineEKF`, `sunlineSEKF`, `sunlineSuKF`, `sunlineUKF`} | `None` |  |  |
 | `control` | `type` ∈ {`mrpFeedback`, `mrpPD`, `rateServo`} | `None` |  |  |
 | `deadband` | `PointingDeadbandConfig` / `null` | `None` |  |  |
 | `allocation` | `type` ∈ {`cmgSteering`, `dipoleMapping`, `rwMotorTorque`, `thrusterTorque`} | `None` |  |  |
-| `translation` | `type` ∈ {`dock`, `hillFrameRelative`, `meanOEFeedback`, `smallBodyWaypoint`} | `None` |  |  |
+| `translation` | `type` ∈ {`dock`, `etSphericalControl`, `hillFrameRelative`, `inertialCartFeedback`, `meanOEFeedback`, `smallBodyWaypoint`, `spacecraftReconfig`} | `None` |  |  |
 | `small_body_nav` | `SmallBodyNavConfig` / `null` | `None` |  |  |
 | `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
@@ -1096,7 +1096,7 @@ Torque arriving in pulses: type = "torquePulse".
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ | Lowercase letters, digits and _ |
-| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
+| `guidance` | `type` ∈ {`celestialTwoBodyPoint`, `constrainedSlew`, `dockAlign`, `hillPoint`, `hillToAttRef`, `inertial3D`, `locationPointing`, `solarArrayPoint`, `spacecraftPointing`, `sunSafePoint`, `vehiclePoint`, `velocityPoint`, `waypointReference`} |  | ✅ | Guidance block; runtime parameters depend on its type |
 
 ### `[spacecraft.fsw.modes.guidance]` — `inertial3D`
 Inertial pointing reference: type = "inertial3D".
@@ -1257,6 +1257,28 @@ A body direction and the half-angle it keeps out of or inside a zone.
 | `params` | table | `{}` |  |  |
 | `boresight_B` | array[float] |  | ✅ |  |
 | `fov_deg` | float |  | ✅ |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `spacecraftPointing`
+Point a body axis at another vehicle: type = "spacecraftPointing".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'spacecraftPointing'` |  |  |
+| `target` | str |  | ✅ |  |
+| `alignment_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.fsw.modes.guidance]` — `hillToAttRef`
+Attitude from the state relative to a chief: type = "hillToAttRef".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'hillToAttRef'` |  |  |
+| `chief` | str |  | ✅ |  |
+| `gain` | array[array[float]] |  | ✅ |  |
+| `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `mrp_limit` | float | `0.2` |  |  |
 
 ### `[spacecraft.fsw.deadband]`
 [spacecraft.fsw.deadband]: pointing deadband with hysteresis.

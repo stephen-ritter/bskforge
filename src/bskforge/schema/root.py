@@ -351,10 +351,48 @@ class ScenarioConfig(ScenarioModel):
                     f"spacecraft {sc.name!r}: meanOEFeedback target {target!r} "
                     "is not another [[spacecraft]] name"
                 )
+        elif fsw.translation is not None and fsw.translation.type in (
+            "inertialCartFeedback",
+            "etSphericalControl",
+            "spacecraftReconfig",
+        ):
+            self._check_formation_control(sc, fsw, names)
         elif (
             fsw.translation is not None and fsw.translation.type == "hillFrameRelative"
         ):
             self._check_hold(sc, fsw, fsw.translation, names)
+
+    def _check_formation_control(
+        self, sc: SpacecraftSection, fsw: FswSection, names: list[str]
+    ) -> None:
+        """The other vehicle exists; the tractor and reconfiguration get theirs."""
+        cfg = fsw.translation
+        if cfg is None:
+            return
+        if cfg.type == "inertialCartFeedback":
+            _other_vehicle(sc, "inertialCartFeedback target", cfg.target, names)
+        elif cfg.type == "etSphericalControl":
+            _other_vehicle(sc, "etSphericalControl debris", cfg.debris, names)
+            debris = next(s for s in self.spacecraft if s.name == cfg.debris)
+            if sc.charging is None or debris.charging is None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: etSphericalControl needs "
+                    "[spacecraft.charging] on it and on its debris"
+                )
+        elif cfg.type == "spacecraftReconfig":
+            _other_vehicle(sc, "spacecraftReconfig chief", cfg.chief, names)
+            if not sc.has_effector("thrusters") or fsw.control is None:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: spacecraftReconfig fires thrusters "
+                    "along each burn; declare a thrusters effector and "
+                    "[spacecraft.fsw.control]"
+                )
+            if fsw.guidance is None or fsw.guidance.type in GUIDANCE_ERROR_TYPES:
+                raise ValueError(
+                    f"spacecraft {sc.name!r}: spacecraftReconfig turns the vehicle "
+                    "through one reference guidance; declare "
+                    "[spacecraft.fsw.guidance] (not sunSafePoint or modes)"
+                )
 
     def _docking_joint(
         self, sc: SpacecraftSection, name: str, kind: str
@@ -408,6 +446,10 @@ class ScenarioConfig(ScenarioModel):
         """Check a guidance block's target and ephemeris needs."""
         if guid.type == "dockAlign":
             self._docking_joint(sc, guid.constraint, "dockAlign")
+        if guid.type == "spacecraftPointing":
+            _other_vehicle(sc, "spacecraftPointing target", guid.target, names)
+        if guid.type == "hillToAttRef":
+            _other_vehicle(sc, "hillToAttRef chief", guid.chief, names)
         if guid.type == "vehiclePoint":
             if guid.target == sc.name:
                 raise ValueError(
@@ -798,3 +840,14 @@ def _refuse_duplicates(label: str, values: list[str]) -> None:
     """Raise if any of ``values`` repeats, naming the repeats under ``label``."""
     if dupes := duplicates(values):
         raise ValueError(f"duplicate {label}: {', '.join(dupes)}")
+
+
+def _other_vehicle(
+    sc: SpacecraftSection, role: str, name: str, names: list[str]
+) -> None:
+    """Refuse ``name`` unless it is another vehicle."""
+    if name == sc.name or name not in names:
+        raise ValueError(
+            f"spacecraft {sc.name!r}: {role} {name!r} is not another "
+            "[[spacecraft]] name"
+        )

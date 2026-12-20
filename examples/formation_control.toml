@@ -1,0 +1,145 @@
+# Formation control around one chief in a 7200 km orbit.
+#
+# The pointer turns +X onto the chief with `spacecraftPointing`. The follower
+# holds 100 m radially outward of the chief with `inertialCartFeedback`, an
+# ideal inertial force. The sailer's attitude leans from inertial by its
+# Hill-frame offset from the chief through `hillToAttRef`.
+
+
+[simulation]
+name = "formation-control"
+duration = 600.0
+
+[simulation.dt]
+dynamics = 0.5
+fsw = 1.0
+
+[[spacecraft]]
+name = "chief"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.2e6, 0.0, 0.0]
+velocity = [0.0, 7440.5, 0.0]
+
+[[spacecraft]]
+name = "pointer"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7.2e6, -200.0, 50.0]
+velocity = [0.0, 7440.5, 0.0]
+
+[spacecraft.fsw.guidance]
+type = "spacecraftPointing"
+target = "chief"
+alignment_B = [1.0, 0.0, 0.0]
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+
+[[spacecraft]]
+name = "follower"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7200050.0, 20.0, 0.0]
+velocity = [0.0, 7440.5, 0.0]
+
+[spacecraft.fsw.translation]
+type = "inertialCartFeedback"
+target = "chief"
+offset_N = [100.0, 0.0, 0.0]
+k = 1.0
+p = 30.0
+
+[[spacecraft]]
+name = "sailer"
+
+[spacecraft.hub]
+mass = 300.0
+
+[spacecraft.hub.inertia]
+ixx = 400.0
+iyy = 400.0
+izz = 400.0
+
+[spacecraft.orbit]
+type = "rv"
+
+[spacecraft.orbit.rv]
+position = [7200100.0, -50.0, 0.0]
+velocity = [0.0, 7440.5, 0.0]
+
+# Radial offset leans about x, along-track offset about y; each lean is
+# held within 0.2 of an MRP.
+[spacecraft.fsw.guidance]
+type = "hillToAttRef"
+chief = "chief"
+gain = [
+    [1.0e-3, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0e-3, 0.0, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+]
+mrp_limit = 0.2
+
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.control]
+type = "mrpFeedback"
+
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]

@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros
 
@@ -158,6 +159,45 @@ def test_first_order_thrust_rises_where_instant_thrust_steps(dynamics: str) -> N
     else:
         assert early == pytest.approx(22.0), f"thrust at 0.3 s: {early:g} N"
     assert thrust[-1] == pytest.approx(22.0, rel=0.01), f"thrust at 5 s: {thrust[-1]:g}"
+
+
+class _Pulser(sysModel.SysModel):
+    """An FSW model that commands one 0.3 s pulse per FSW step for 10 s."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.out = messaging.THRArrayOnTimeCmdMsg()
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        on = 0.3 if CurrentSimNanos < macros.sec2nano(10.0) else 0.0
+        payload.OnTimeRequest = [on]
+        self.out.write(payload, CurrentSimNanos, self.moduleID)
+
+
+def test_pulses_from_flight_software_deliver_their_on_time() -> None:
+    """Ten 0.3 s pulses from the FSW task give the hub 3 s of thrust."""
+    doc = {
+        "simulation": {"dt": {"dynamics": 0.1, "fsw": 1.0}},
+        "spacecraft": [craft(effectors=[thrusters()])],
+    }
+
+    def pulse(ctx: Any) -> None:
+        pulser = _Pulser()
+        ctx.add_fsw(pulser)
+        ctx.bundles["sc1"].thruster.effector.cmdsInMsg.subscribeTo(pulser.out)
+        ctx.bundles["sc1"].held.append(pulser)
+
+    rec = fly(
+        doc,
+        15.0,
+        lambda ctx: {"state": ctx.bundles["sc1"].sc.scStateOutMsg},
+        fire=pulse,
+    )
+    on_time = (rec["state"].v_BN_N[-1][2] - rec["state"].v_BN_N[0][2]) * 500.0 / 22.0
+    assert on_time == pytest.approx(3.0, rel=0.03), (
+        f"ten 0.3 s pulses delivered {on_time:.3f} s of thrust, expected 3.0 s"
+    )
 
 
 def test_an_instant_thruster_set_refuses_a_cutoff_frequency() -> None:

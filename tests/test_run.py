@@ -354,6 +354,14 @@ class TestRun:
                 },
             ),
             (
+                "formation_control.toml",
+                {
+                    "pointer.state",
+                    "follower.formation_force",
+                    "sailer.hill_state",
+                },
+            ),
+            (
                 "mutual_pointing.toml",
                 {
                     "chief.state",

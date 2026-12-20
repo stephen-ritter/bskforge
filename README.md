@@ -420,6 +420,30 @@ another vehicle with an ideal force, recorded as `<vehicle>.formation_force`.
 
 See [`examples/orbit_maneuvers.toml`](examples/orbit_maneuvers.toml).
 
+## Formation control
+
+Each names another vehicle:
+
+- guidance `type = "spacecraftPointing"` turns `alignment_B` onto the line to
+  `target`;
+- guidance `type = "hillToAttRef"` leans the attitude from `sigma_R0N` by
+  `gain` (3x6) times the vehicle's Hill-frame state relative to `chief`, each
+  component within `mrp_limit`; the state is recorded as `<vehicle>.hill_state`;
+- translation `type = "inertialCartFeedback"` holds `offset_N` from `target`
+  with an ideal inertial force (gains `k`, `p`);
+- translation `type = "etSphericalControl"` holds a charged servicer
+  `distance_m` from a charged `debris` at Basilisk's `theta_deg` and `phi_deg`,
+  with an ideal inertial force that accounts for the electrostatic force; both
+  vehicles need `[spacecraft.charging]`;
+- translation `type = "spacecraftReconfig"` plans up to three burns over an
+  orbit that reach `target_difference` (classic elements, `a` divided by the
+  chief's) from `chief`, turns the vehicle `slew_s` before each and fires its
+  thrusters, passing the vehicle's single guidance through between burns. It
+  needs a thruster set nothing else commands and a controller.
+
+The ideal forces are recorded as `<vehicle>.formation_force`. See
+[`examples/formation_control.toml`](examples/formation_control.toml).
+
 ## Small bodies
 
 Near a gravity body with an ephemeris, such as a custom body with an `orbit`:
@@ -564,6 +588,7 @@ Every example is executed by the test suite:
 | `charged_pair.toml` | a servicer at -500 V beside GEO debris charged by the plasma |
 | `asteroid_proximity.toml` | a probe near a spinning polyhedral Eros on its own heliocentric orbit, a surveyor flying waypoints on an EKF |
 | `mutual_pointing.toml` | `vehiclePoint`: two spacecraft point at each other |
+| `formation_control.toml` | `spacecraftPointing`, `inertialCartFeedback` and `hillToAttRef` around one chief |
 | `pointing_modes.toml` | named pointing modes and an external section |
 | `formation_hold.toml` | `hillFrameRelative` station-keeping against SRP |
 | `multi_sat_formation.toml` | two-vehicle chase scenario |
@@ -588,14 +613,16 @@ drag / SRP disturbances (cannonball and faceted), `inertial3D` →
 `simpleNav`/`cssWlsEst`/`inertialUKF` and the sun-line filters
 (`sunlineSuKF`, `sunlineUKF`, `sunlineEKF`, `sunlineSEKF`, `okeefeEKF`) →
 `attTrackingError` → `mrpFeedback`/`mrpPD`/`rateServo` (MRP or PRV steering)
-→ `rwMotorTorque` FSW stacks with an optional torque filter, eleven
+→ `rwMotorTorque` FSW stacks with an optional torque filter, thirteen
 guidance modes (`inertial3D`, `velocityPoint`, `hillPoint`, `sunSafePoint`,
 `locationPointing`, `celestialTwoBodyPoint`, `waypointReference`,
-`vehiclePoint`, `dockAlign`, `solarArrayPoint`, `constrainedSlew`), reference
+`vehiclePoint`, `dockAlign`, `solarArrayPoint`, `constrainedSlew`,
+`spacecraftPointing`, `hillToAttRef`), reference
 rotation, rasters and offset (`mrpRotation`, `eulerRotation`, `rasterManager`,
 `attRefCorrection`), translation control that holds a point in another vehicle's Hill frame
 (`hillFrameRelative`, under ideal force or pulsed authority) or a mean-element
-offset from it (`meanOEFeedback`), Lambert transfers with arrival burns and
+offset from it (`meanOEFeedback`), formation control (`inertialCartFeedback`,
+`etSphericalControl`, `spacecraftReconfig`), Lambert transfers with arrival burns and
 scheduled impulses flown as impulses or on thrusters (`dvGuidance`,
 `dvExecuteGuidance`), small-body navigation (`smallBodyNavEKF`,
 `smallBodyNavUKF`) and waypoints (`smallBodyWaypointFeedback`), instruments
