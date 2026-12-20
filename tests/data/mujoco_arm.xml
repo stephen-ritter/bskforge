@@ -1,0 +1,35 @@
+<mujoco model="arm">
+  <option><flag contact="disable"/></option>
+  <worldbody>
+    <body name="hub">
+      <freejoint/>
+      <geom type="box" size="1 1 1" density="100"/>
+      <site name="hub_centre"/>
+      <site name="thruster" pos="0 0 -1"/>
+      <body name="arm" pos="1 0 0">
+        <joint name="shoulder" type="hinge" axis="0 0 1"/>
+        <geom type="box" pos="1 0 0" size="1 0.1 0.1" density="100"/>
+        <site name="tip" pos="2 0 0"/>
+      </body>
+      <body name="gimbal_outer" pos="0 1.5 0">
+        <joint name="phi" type="hinge" axis="1 0 0"/>
+        <geom type="box" size="0.2 0.2 0.2" density="100"/>
+        <body name="gimbal_inner">
+          <joint name="theta" type="hinge" axis="0 1 0"/>
+          <geom type="box" pos="0 0 0.4" size="0.1 0.1 0.3" density="100"/>
+        </body>
+      </body>
+    </body>
+    <body name="target" pos="10 0 0">
+      <freejoint/>
+      <geom type="box" size="0.5 0.5 0.5" density="100"/>
+      <site name="target_port" pos="-0.5 0 0"/>
+    </body>
+  </worldbody>
+  <equality>
+    <weld name="dock" site1="thruster" site2="target_port" active="false"/>
+  </equality>
+  <actuator>
+    <motor name="push" site="thruster" gear="0 0 1 0 0 0"/>
+  </actuator>
+</mujoco>

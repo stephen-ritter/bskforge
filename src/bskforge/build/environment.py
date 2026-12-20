@@ -168,6 +168,13 @@ def _attach_atmosphere(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: AtmosphereConfig
 ) -> None:
     """Get-or-create the atmosphere module and attach this vehicle."""
+    ctx.env_msgs[(bundle.config.name, ATMOSPHERE)] = atmosphere_msg(
+        ctx, cfg, bundle.sc.scStateOutMsg
+    )
+
+
+def atmosphere_msg(ctx: SimContext, cfg: AtmosphereConfig, state_msg: Any) -> Any:
+    """The ``AtmoPropsMsg`` of the shared atmosphere at ``state_msg``'s position."""
     planet = ctx.config.world.central_body.lower()
     key = (ATMOSPHERE, _signature(cfg, planet))
     module = ctx.env_modules.get(key)
@@ -203,8 +210,8 @@ def _attach_atmosphere(
         ctx.register_tag(module.ModelTag, module)
         ctx.env_modules[key] = module
     index = len(module.scStateInMsgs)
-    module.addSpacecraftToModel(bundle.sc.scStateOutMsg)
-    ctx.env_msgs[(bundle.config.name, ATMOSPHERE)] = module.envOutMsgs[index]
+    module.addSpacecraftToModel(state_msg)
+    return module.envOutMsgs[index]
 
 
 def _tabular_atmosphere(ctx: SimContext, cfg: AtmosphereConfig, planet: str) -> Any:

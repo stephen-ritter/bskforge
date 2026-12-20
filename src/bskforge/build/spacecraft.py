@@ -18,6 +18,7 @@ from Basilisk.utilities import macros, orbitalMotion, simHelpers
 
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.registry import apply_params
+from bskforge.schema.orbit import OrbitConfig
 from bskforge.schema.spacecraft import SpacecraftSection
 
 
@@ -87,22 +88,27 @@ def _set_orbit_state(sc: Any, sc_cfg: SpacecraftSection, central_mu: float) -> N
     """Apply translational initial state from ``[spacecraft.orbit]``."""
     if sc_cfg.orbit is None:
         return
-    orbit = sc_cfg.orbit
-    if orbit.type == "elements":
-        elems = orbit.elements
-        oe = orbitalMotion.ClassicElements()
-        oe.a = elems.a
-        oe.e = elems.e
-        oe.i = elems.i * macros.D2R
-        oe.Omega = elems.raan * macros.D2R
-        oe.omega = elems.omega * macros.D2R
-        oe.f = elems.trueAnomaly * macros.D2R
-        r_N, v_N = orbitalMotion.elem2rv(central_mu, oe)
-        sc.hub.r_CN_NInit = [[float(c)] for c in r_N]
-        sc.hub.v_CN_NInit = [[float(c)] for c in v_N]
-    elif orbit.type == "rv":
-        sc.hub.r_CN_NInit = [[v] for v in orbit.rv.position]
-        sc.hub.v_CN_NInit = [[v] for v in orbit.rv.velocity]
+    r_N, v_N = orbit_state(sc_cfg.orbit, central_mu)
+    sc.hub.r_CN_NInit = [[c] for c in r_N]
+    sc.hub.v_CN_NInit = [[c] for c in v_N]
+
+
+def orbit_state(
+    orbit: OrbitConfig, central_mu: float
+) -> tuple[list[float], list[float]]:
+    """Inertial position and velocity of an ``orbit`` table about the central body."""
+    if orbit.type == "rv":
+        return list(orbit.rv.position), list(orbit.rv.velocity)
+    elems = orbit.elements
+    oe = orbitalMotion.ClassicElements()
+    oe.a = elems.a
+    oe.e = elems.e
+    oe.i = elems.i * macros.D2R
+    oe.Omega = elems.raan * macros.D2R
+    oe.omega = elems.omega * macros.D2R
+    oe.f = elems.trueAnomaly * macros.D2R
+    r_N, v_N = orbitalMotion.elem2rv(central_mu, oe)
+    return [float(c) for c in r_N], [float(c) for c in v_N]
 
 
 def _set_attitude_state(sc: Any, sc_cfg: SpacecraftSection) -> None:

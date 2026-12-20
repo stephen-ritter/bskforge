@@ -37,6 +37,7 @@ from bskforge.schema.ground import GroundStationEntry
 from bskforge.schema.logging import LoggingSection
 from bskforge.schema.modules import ModuleConfig
 from bskforge.schema.monte_carlo import MonteCarloSection
+from bskforge.schema.mujoco import MujocoScene
 from bskforge.schema.simulation import SimulationSection
 from bskforge.schema.spacecraft import SpacecraftSection
 from bskforge.schema.store import StoreSection
@@ -88,6 +89,7 @@ class ScenarioConfig(ScenarioModel):
     monte_carlo: MonteCarloSection | None = None
     modules: list[ModuleConfig] = Field(default_factory=list)
     merged_states: list[MergedStateConfig] = Field(default_factory=list)
+    mujoco: list[MujocoScene] = Field(default_factory=list)
     external_sections: list[str] = Field(
         default_factory=list,
         description="Top-level sections another tool owns; bskforge skips them",
@@ -149,6 +151,7 @@ class ScenarioConfig(ScenarioModel):
         self._check_cameras(names)
         self._check_charging()
         self._check_opnav()
+        self._check_mujoco(names)
         self._check_merged_states()
         self._check_surfaces()
         self._check_ephemeris_nav()
@@ -337,6 +340,23 @@ class ScenarioConfig(ScenarioModel):
                 raise ValueError(
                     f"merged state {merged.name!r} shares a vehicle's name, and so "
                     "its stream"
+                )
+
+    def _check_mujoco(self, names: list[str]) -> None:
+        """Scene names are free; drag needs an atmosphere."""
+        scenes = [scene.name for scene in self.mujoco]
+        _refuse_duplicates("mujoco scenes", scenes)
+        taken = sorted(set(scenes) & set(names))
+        if taken:
+            raise ValueError(f"mujoco scenes {taken} share a [[spacecraft]] name")
+        atmosphere = self.environment is not None and (
+            self.environment.atmosphere is not None
+        )
+        for scene in self.mujoco:
+            if scene.drag and not atmosphere:
+                raise ValueError(
+                    f"mujoco {scene.name!r}: drag reads [environment.atmosphere], "
+                    "and there is none"
                 )
 
     def _check_opnav(self) -> None:

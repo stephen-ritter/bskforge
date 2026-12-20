@@ -608,6 +608,49 @@ reads these areas, and a `solarRadiationPressure` disturbance with
 - The modules run after the rest of the flight software, which reads them a
   step late.
 
+## MuJoCo scenes
+
+`[[mujoco]]` flies a multi-body model on Basilisk's MuJoCo dynamics
+(`MJScene`). `model` is an MJCF file, relative to the scenario file; its
+bodies, joints, sites, actuators and equalities are named there, and the
+tables below refer to them by name. Every body falls under the scenario's
+gravity bodies (`NBodyGravity`), and SPICE, when the scenario has it, also
+runs in the scene's dynamics task.
+
+- `bodies` set free bodies on an `orbit` with `sigma_BN` and `omega_BN_B`;
+  `joints` set hinge and slide joints, streamed as `<scene>.<joint>`.
+- `actuators` feed the model's actuators an input over time, interpolated
+  between `points` and limited to `min` and `max`
+  (`saturationSingleActuator`), streamed as `<scene>.<actuator>`.
+- `joint_profiles` drive a joint along `points`: `control = "pid"` adds a
+  motor on the joint driven by `JointPIDController`; `"prescribed"` holds
+  the joint to the profile as a constraint.
+- `equalities` switch the model's equality constraints at `switches`, such
+  as a weld for docking. Equalities and prescribed joints are stiff and need
+  `integrator = "rkf45"`.
+- `drag` puts `cannonballDrag` on a body, with density from
+  `[environment.atmosphere]` streamed as `<scene>.<body>_density`. Noise on
+  the density (`density_noise = "additive"` for `StochasticAtmDensity`,
+  `"igbm"` for `IgbmAtmDensity`) or on the drag coefficient
+  (`StochasticDragCoeff`) needs `integrator = "sosra"` or `"sriw1"`; igbm
+  needs `"sriw1"`.
+- `dampers` damp a two-hinge gimbal (`twoHingeDamper`).
+- `attitude_control` holds a body to `sigma_R0N` with its `wheels`:
+  `simpleNav`, `inertial3D`, `attTrackingError`, `mrpFeedback` and
+  `rwMotorTorque` in the flight software, with wheel speeds from
+  `scalarJointStatesToRWSpeed` and commands split by
+  `arrayMotorTorqueToSingleActuators`. Streams `<scene>.attitude_error` and
+  `<scene>.<joint>_torque`.
+- `orbit_control` drives a body's elements to a `target`, or to those of
+  `relative_to` plus `offsets` (`orbElemOffset`), with
+  `OrbitalElementControl` and a force at the body's centre of mass
+  (`CmdForceInertialToForceAtSite`). Its Gauss equations are singular for a
+  circular orbit. Streams `<scene>.<body>_elements` and
+  `<scene>.<body>_control_force`.
+- `sites` stream site states as `<scene>.<site>`; the scene's centre of mass
+  streams as `<scene>.com` (`MJSystemCoM`), and `reaction_forces` and
+  `mass_matrix` add `<scene>.reaction_forces` and `<scene>.mass_matrix`.
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -772,7 +815,9 @@ surfaces with electron beams (`spacecraftChargingDynamics`,
 (`chebyPosEphem`, `oeStateEphem`, `ephemNavConverter`), optical navigation on
 synthetic or rendered frames (`houghCircles`, `limbFinding`, `centerRadiusCNN`,
 `pixelLineConverter`, `horizonOpNav`, `faultDetection`, `relativeODuKF`,
-`opNavPoint`), control moment gyros with steering, joints between
+`opNavPoint`), multi-body MuJoCo scenes (`MJScene`, `NBodyGravity`,
+`cannonballDrag`, joint control, welds, wheel attitude and orbit-element
+control), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
 reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,
