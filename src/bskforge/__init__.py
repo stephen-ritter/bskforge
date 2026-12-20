@@ -7,7 +7,7 @@
 
 """bskforge: forge and run Basilisk simulations from scenario files."""
 
-__version__ = "0.27.0"
+__version__ = "0.28.0"
 
 from bskforge.errors import BuildError, ConfigError, ModeError, UnsupportedError
 from bskforge.loader import load_scenario, validate_scenario
