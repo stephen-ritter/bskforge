@@ -30,10 +30,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Joint-thruster allocation for [mujoco.thruster_arms] solves with SciPy.
+arms = ["scipy>=1.11"]
 dev = [
     "pytest",
     "pytest-cov",
     "ruff",
+    "scipy>=1.11",
     "ty",
 ]
 

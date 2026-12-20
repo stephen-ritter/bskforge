@@ -2393,6 +2393,8 @@ One MuJoCo scene: [[mujoco]].
 | `mass_matrix` | bool | `False` |  |  |
 | `attitude_control` | `MujocoAttitudeControl` / `null` | `None` |  |  |
 | `orbit_control` | array[table] |  |  |  |
+| `joint_array` | `MujocoJointArray` / `null` | `None` |  |  |
+| `thruster_arms` | `MujocoThrusterArms` / `null` | `None` |  |  |
 
 ### `[[mujoco.bodies]]`
 Initial state of a free body: [[mujoco.bodies]].
@@ -2460,6 +2462,16 @@ Input to an actuator of the model over time: [[mujoco.actuators]].
 | `points` | array[array[table]] |  | ✅ |  |
 | `min` | float / `null` | `None` |  |  |
 | `max` | float / `null` | `None` |  |  |
+| `lag` | `ActuatorLag` / `null` | `None` |  |  |
+
+### `[mujoco.actuators.lag]`
+Second-order lag between a command and its actuator.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `natural_frequency` | float |  | ✅ |  |
+| `damping` | float | `1.0` |  |  |
+| `gain` | float | `1.0` |  |  |
 
 ### `[[mujoco.joint_profiles]]`
 Drive a joint along an angle profile: [[mujoco.joint_profiles]].
@@ -2544,6 +2556,7 @@ Steer a body's orbit elements with a force: [[mujoco.orbit_control]].
 | `mean_anomaly_offset` | bool | `True` |  |  |
 | `kp` | array[float] |  | ✅ |  |
 | `ki` | array[float] |  |  |  |
+| `lag` | `ActuatorLag` / `null` | `None` |  |  |
 
 ### `[mujoco.orbit_control.target]`
 Classical Keplerian orbit elements; angles in degrees.
@@ -2568,3 +2581,144 @@ Differences in classical elements; angles in degrees.
 | `raan` | float | `0.0` |  |  |
 | `omega` | float | `0.0` |  |  |
 | `anomaly` | float | `0.0` |  |  |
+
+### `[mujoco.orbit_control.lag]`
+Second-order lag between a command and its actuator.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `natural_frequency` | float |  | ✅ |  |
+| `damping` | float | `1.0` |  |  |
+| `gain` | float | `1.0` |  |  |
+
+### `[mujoco.joint_array]`
+Move every hinge of the model together: [mujoco.joint_array].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `joints` | array[table] |  | ✅ |  |
+| `moves` | array[table] |  |  |  |
+| `reference` | `JointReference` |  |  |  |
+| `stiffness` | float | `1.0` |  |  |
+| `damping` | float | `2.0` |  |  |
+| `hub_torques` | array[table] |  |  |  |
+| `hub_max_torque` | float / `null` | `None` |  |  |
+
+### `[[mujoco.joint_array.joints]]`
+A hinge driven by hingedJointArrayMotor.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `joint` | str |  | ✅ |  |
+| `actuator` | str / `null` | `None` |  |  |
+| `max_torque` | float |  | ✅ |  |
+
+### `[[mujoco.joint_array.moves]]`
+Joint targets from a time on.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `at` | float |  | ✅ |  |
+| `angles` | array[float] |  | ✅ |  |
+
+### `[mujoco.joint_array.reference]`
+How joint targets become a reference (jointArrayRefProfiler).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `profile` | `step` / `linear` / `cubic` / `quintic` / `low_pass` | `'quintic'` |  |  |
+| `duration_s` | float | `10.0` |  |  |
+| `cutoff_rad_s` | float | `1.0` |  |  |
+| `shortest_path` | bool | `False` |  |  |
+
+### `[[mujoco.joint_array.hub_torques]]`
+Torque actuators on a free body that carries hinges.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `actuators` | array[str] |  | ✅ |  |
+
+### `[mujoco.thruster_arms]`
+Hold a hub at a point with thrusters on jointed arms.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `hub` | str |  | ✅ |  |
+| `hub_mass` | float |  | ✅ |  |
+| `hub_com_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `inertia` | array[float] |  | ✅ |  |
+| `relative_to` | str |  | ✅ |  |
+| `offset_N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `sigma_R0N` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `period_s` | float | `10.0` |  |  |
+| `k_position` | float |  | ✅ |  |
+| `p_position` | float |  | ✅ |  |
+| `k_attitude` | float |  | ✅ |  |
+| `p_attitude` | float |  | ✅ |  |
+| `ki_attitude` | float | `-1.0` |  |  |
+| `stiffness` | float |  | ✅ |  |
+| `damping` | float |  | ✅ |  |
+| `control_weight` | float | `1.0` |  |  |
+| `thrust_weight` | float | `1e-06` |  |  |
+| `motion_weight` | float / `null` | `None` |  |  |
+| `min_fire_time_s` | float / `null` | `None` |  |  |
+| `settle_angle` | float | `0.001` |  |  |
+| `settle_rate` | float | `0.001` |  |  |
+| `reference` | `JointReference` |  |  |  |
+| `hub_torques` | array[str] |  | ✅ |  |
+| `hub_max_torque` | float / `null` | `None` |  |  |
+| `arms` | array[table] |  | ✅ |  |
+
+### `[mujoco.thruster_arms.reference]`
+How joint targets become a reference (jointArrayRefProfiler).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `profile` | `step` / `linear` / `cubic` / `quintic` / `low_pass` | `'quintic'` |  |  |
+| `duration_s` | float | `10.0` |  |  |
+| `cutoff_rad_s` | float | `1.0` |  |  |
+| `shortest_path` | bool | `False` |  |  |
+
+### `[[mujoco.thruster_arms.arms]]`
+One serial arm carrying one thruster.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `joints` | array[table] |  | ✅ |  |
+| `masses` | array[table] |  | ✅ |  |
+| `thruster` | `ArmThruster` |  | ✅ |  |
+
+### `[[mujoco.thruster_arms.arms.joints]]`
+A hinge of a thruster arm and where it sits on its parent.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `joint` | str |  | ✅ |  |
+| `actuator` | str / `null` | `None` |  |  |
+| `max_torque` | float |  | ✅ |  |
+| `position_P` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+| `axis_P` | array[float] |  | ✅ |  |
+| `dcm_C0P` | array[table] | `[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]` |  |  |
+
+### `[[mujoco.thruster_arms.arms.masses]]`
+A body of a thruster arm.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `joint` | int |  | ✅ |  |
+| `mass` | float |  | ✅ |  |
+| `com_P` | array[float] |  | ✅ |  |
+
+### `[mujoco.thruster_arms.arms.thruster]`
+The thruster at the end of an arm.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `actuator` | str |  | ✅ |  |
+| `force` | float |  | ✅ |  |
+| `joint` | int / `null` | `None` |  |  |
+| `position_P` | array[float] |  | ✅ |  |
+| `direction_P` | array[float] |  | ✅ |  |
