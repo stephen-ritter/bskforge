@@ -20,8 +20,11 @@ from Basilisk.architecture import messaging
 from Basilisk.simulation import (
     dentonFluxModel,
     extForceTorque,
+    facetedSpacecraftModel,
+    facetedSpacecraftProjectedArea,
     msmForceTorque,
     simpleVoltEstimator,
+    spacecraftChargingDynamics,
     spacecraftChargingEquilibrium,
 )
 from Basilisk.utilities import simHelpers
@@ -52,6 +55,13 @@ def build_charging(ctx: SimContext) -> None:
             raise BuildError('potential = "equilibrium" needs a [plasma] section')
         pair = _build_equilibrium(ctx, charged, plasma, flux_msg)
         solved = {b.config.name: pair[b.config.name] for b in equilibrium}
+    dynamic = [
+        b
+        for b in charged
+        if b.config.charging and b.config.charging.potential == "dynamic"
+    ]
+    if dynamic:
+        solved = _build_dynamic(ctx, dynamic, plasma)
 
     msm = msmForceTorque.MsmForceTorque()
     msm.ModelTag = "electrostatics"
@@ -101,6 +111,117 @@ def build_charging(ctx: SimContext) -> None:
         ctx.add_scenario_recorder(
             f"{name}.electrostatic_torque", msm.eTorqueOutMsgs[index]
         )
+
+
+def _build_dynamic(
+    ctx: SimContext, bundles: list[SpacecraftBundle], plasma: PlasmaSection | None
+) -> dict[str, Any]:
+    """Integrate the pair's potentials from their currents; return each by name.
+
+    The vehicle with a beam is Basilisk's servicer, else the first of the pair.
+    """
+    pair = sorted(bundles, key=lambda b: b.config.charging.beam is None)  # ty: ignore
+    module = spacecraftChargingDynamics.SpacecraftChargingDynamics()
+    module.ModelTag = "chargingDynamics"
+    thermal = (plasma or PlasmaSection()).thermal
+    module.setTempElectrons(thermal.electron_temperature_eV)
+    module.setDensityElectrons(thermal.electron_density)
+    module.setTempIons(thermal.ion_temperature_eV)
+    module.setDensityIons(thermal.ion_density)
+    module.setBulkVelocityIons(thermal.ion_bulk_velocity)
+    module.setTempPhotoelectrons(thermal.photoelectron_temperature_eV)
+    module.setFluxPhotoelectrons(thermal.photoelectron_flux)
+    messages = {}
+    for role, bundle in zip(("servicer", "target"), pair, strict=True):
+        cfg = bundle.config.charging
+        assert cfg is not None
+        name = bundle.config.name
+        getattr(module, f"set{role.capitalize()}PotentialInit")(
+            float(cfg.voltage or 0.0)
+        )
+        getattr(module, f"set{role.capitalize()}Capacitance")(cfg.capacitance_F)
+        getattr(module, f"{role}StateInMsg").subscribeTo(bundle.sc.scStateOutMsg)
+        surface, sunlit = _exposed_areas(ctx, bundle)
+        getattr(module, f"{role}SurfaceAreaInMsg").subscribeTo(surface)
+        getattr(module, f"{role}SunlitAreaInMsg").subscribeTo(sunlit)
+        for stream, current in (
+            ("photoelectric_current", "PhotoelectricCurrent"),
+            ("plasma_electron_current", "PlasmaElectronCurrent"),
+            ("plasma_ion_current", "PlasmaIonCurrent"),
+            ("beam_current", "EBCurrent"),
+        ):
+            ctx.add_scenario_recorder(
+                f"{name}.{stream}", getattr(module, f"{role}{current}OutMsg")
+            )
+        messages[name] = getattr(module, f"{role}PotentialOutMsg")
+        if cfg.beam is not None:
+            beam = messaging.ElectronBeamMsgPayload()
+            beam.energyEB = cfg.beam.energy_eV
+            beam.currentEB = cfg.beam.current_A
+            beam.alphaEB = cfg.beam.alpha
+            beam_msg = messaging.ElectronBeamMsg().write(beam)
+            ctx.hold(beam_msg)
+            module.electronBeamInMsg.subscribeTo(beam_msg)
+    # Ahead of the force model, which reads the potentials it writes.
+    ctx.add_dyn(module, priority=-2)
+    ctx.register_tag(module.ModelTag, module)
+    return messages
+
+
+def _exposed_areas(ctx: SimContext, bundle: SpacecraftBundle) -> tuple[Any, Any]:
+    """The vehicle's whole and sunlit areas, fixed or from its facets."""
+    cfg = bundle.config.charging
+    assert cfg is not None
+    name = bundle.config.name
+    if cfg.facets is None:
+        fixed = []
+        for area in (cfg.surface_area, cfg.sunlit_area):
+            msg = messaging.ProjectedAreaMsg().write(
+                messaging.ProjectedAreaMsgPayload(area=float(area or 0.0))  # ty: ignore
+            )
+            ctx.hold(msg)
+            fixed.append(msg)
+        return fixed[0], fixed[1]
+    facets = sorted(cfg.facets, key=lambda f: f.body is None)
+    model = facetedSpacecraftModel.FacetedSpacecraftModel()
+    model.ModelTag = f"{name}_facets"
+    model.setNumTotalFacets(len(facets))
+    for index, facet in enumerate(facets):
+        element = messaging.FacetElementMsgPayload()
+        element.area = facet.area
+        element.nHat_F = _unit(facet.normal_B)
+        element.dcm_F0B = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        hinge = np.asarray(facet.hinge_B if facet.body else [0.0] * 3, dtype=float)
+        element.r_FB_B = [float(x) for x in hinge]
+        element.r_CopF_F = [float(x) for x in np.asarray(facet.location_B) - hinge]
+        element.rotHat_F = _unit(facet.axis_B) if facet.axis_B else [0.0, 0.0, 0.0]
+        element_msg = messaging.FacetElementMsg().write(element)
+        ctx.hold(element_msg)
+        model.facetElementInMsgs[index].subscribeTo(element_msg)
+        if facet.body is not None:
+            model.addArticulatedFacet(bundle.bodies[facet.body].spinningBodyOutMsg)
+    ctx.add_dyn(model)
+    ctx.register_tag(model.ModelTag, model)
+    area = facetedSpacecraftProjectedArea.FacetedSpacecraftProjectedArea()
+    area.ModelTag = f"{name}_sunlitArea"
+    area.setNumFacets(len(facets))
+    for index in range(len(facets)):
+        area.facetElementBodyInMsgs[index].subscribeTo(
+            model.facetElementBodyOutMsgs[index]
+        )
+    area.spacecraftStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
+    area.sunStateInMsg.subscribeTo(ctx.ensure_sun_msg())
+    ctx.add_dyn(area)
+    ctx.register_tag(area.ModelTag, area)
+    ctx.add_scenario_recorder(f"{name}.surface_area", area.surfaceAreaOutMsg)
+    ctx.add_scenario_recorder(f"{name}.sunlit_area", area.totalProjectedAreaOutMsg)
+    return area.surfaceAreaOutMsg, area.totalProjectedAreaOutMsg
+
+
+def _unit(vector: Any) -> list[float]:
+    """``vector`` scaled to unit length."""
+    array = np.asarray(vector, dtype=float)
+    return [float(x) for x in array / np.linalg.norm(array)]
 
 
 def _build_plasma(

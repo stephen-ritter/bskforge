@@ -144,6 +144,27 @@ def test_a_momentum_gain_offsets_the_thrust_to_unload_the_wheels() -> None:
     )
 
 
+def test_scheduled_motors_turn_one_axis_then_the_other() -> None:
+    """Under the "first" schedule the second axis waits, locked, for the switch."""
+    sc = vehicle(
+        {"motors": {"kp": 0.5, "kd": 3.0, "schedule": "first", "switch_s": 150.0}}
+    )
+    for stage in sc["bodies"][0]["axes"]:
+        stage["stiffness_Nm_per_rad"] = stage["damping_Nm_s_per_rad"] = 0.0
+    frames = fly(sc, 400.0)
+
+    def angle(axis: int, at: float) -> float:
+        body = frames[f"sc.body_gimbal_{axis}"]
+        row = int(np.argmin(np.abs(body["time"].to_numpy() - at)))
+        return float(body["theta"].iloc[row])
+
+    assert abs(angle(1, 140.0)) > 0.03, "the first axis has not turned"
+    assert angle(2, 140.0) == pytest.approx(0.0, abs=1e-4), "the second axis moved"
+    assert abs(angle(2, 400.0)) > 0.05, "the second axis never turned"
+    assert miss(frames, -1) < 1e-3, f"the thrust ends {miss(frames, -1):.4f} m off"
+    assert "sc.platform_motor_torque" in frames
+
+
 def _refused(sc: dict, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
         validate_scenario({"spacecraft": [sc]})

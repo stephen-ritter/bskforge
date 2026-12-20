@@ -170,7 +170,7 @@ def test_an_equilibrium_pair_is_exactly_two_vehicles():
     [
         (sphere(potential="equilibrium"), {}, "there is none"),
         (sphere(), {}, "a fixed potential takes a voltage"),
-        (sphere(100.0, potential="equilibrium"), {}, "a fixed potential"),
+        (sphere(100.0, potential="equilibrium"), {}, "solves its own potential"),
         (sphere(100.0, sunlit_area=2.0), {}, "sunlit_area feeds"),
         ({"spheres": []}, {}, "spheres"),
         (sphere(100.0), {}, "at least two vehicles"),

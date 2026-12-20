@@ -59,6 +59,7 @@ Task rates for the simulation processes.
 | `epoch` | str / `null` | `None` |  |  |
 | `spice` | `SpiceConfig` |  |  |  |
 | `sun` | `SunConfig` |  |  |  |
+| `ephemeris_errors` | array[table] |  |  |  |
 
 ### `[[world.gravities]]`
 A gravitating body: [[world.gravities]].
@@ -115,6 +116,17 @@ Fixed inertial sun position for sensors and SRP when SPICE is off.
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `position` | array[float] | `[149600000000.0, 0.0, 0.0]` |  |  |
+
+### `[[world.ephemeris_errors]]`
+Errors on the flight software's ephemeris of one body (planetNav).
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `body` | str |  | ✅ |  |
+| `position_sigma_m` | float |  | ✅ |  |
+| `velocity_sigma_mps` | float | `0.0` |  |  |
+| `position_bound_m` | float |  | ✅ |  |
+| `velocity_bound_mps` | float | `0.001` |  |  |
 
 ## `[environment]`
 [environment]: environment models applied to every vehicle.
@@ -188,6 +200,7 @@ GEO plasma: [plasma].
 | `data` | `all` / `low` / `mid` / `high` | `'all'` |  |  |
 | `energies` | int | `30` |  |  |
 | `yields` | `PlasmaYields` / `null` | `None` |  |  |
+| `thermal` | `ThermalPlasma` |  |  |  |
 
 ### `[plasma.yields]`
 Emission yields of the vehicles' surfaces, one per plasma energy bin.
@@ -197,6 +210,19 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `see_electron` | array[float] |  | ✅ |  |
 | `see_ion` | array[float] |  | ✅ |  |
 | `backscattered` | array[float] |  | ✅ |  |
+
+### `[plasma.thermal]`
+Maxwellian plasma and photoemission for potential = "dynamic" vehicles.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `electron_temperature_eV` | float | `2.0` |  |  |
+| `electron_density` | float | `950000.0` |  |  |
+| `ion_temperature_eV` | float | `2.0` |  |  |
+| `ion_density` | float | `950000.0` |  |  |
+| `ion_bulk_velocity` | float | `400000.0` |  |  |
+| `photoelectron_temperature_eV` | float | `2.0` |  |  |
+| `photoelectron_flux` | float | `1e-06` |  |  |
 
 ## `[[spacecraft]]`
 [[spacecraft]]: one complete space vehicle.
@@ -216,6 +242,7 @@ Emission yields of the vehicles' surfaces, one per plasma energy bin.
 | `fsw` | `FswSection` / `null` | `None` |  |  |
 | `environment` | `EnvironmentSection` / `null` | `None` |  |  |
 | `charging` | `ChargingConfig` / `null` | `None` |  |  |
+| `headings` | array[str] |  |  | Bodies whose direction streams on <vehicle>.heading_<body> |
 | `hull` | `HullConfig` / `null` | `None` |  |  |
 | `data` | `DataSection` / `null` | `None` |  |  |
 | `maneuvers` | array[`type` ∈ {`impulse`, `lambert`}] |  |  |  |
@@ -1131,9 +1158,10 @@ Torque arriving in pulses: type = "torquePulse".
 | `translation` | `type` ∈ {`dock`, `etSphericalControl`, `hillFrameRelative`, `inertialCartFeedback`, `meanOEFeedback`, `smallBodyWaypoint`, `spacecraftReconfig`} | `None` |  |  |
 | `small_body_nav` | `SmallBodyNavConfig` / `null` | `None` |  |  |
 | `thruster_platform` | `ThrusterPlatformConfig` / `null` | `None` |  |  |
-| `momentum_management` | `type` ∈ {`mtbMomentumManagementSimple`, `thrMomentumDumping`} | `None` |  |  |
+| `momentum_management` | `type` ∈ {`mtbMomentumManagement`, `mtbMomentumManagementSimple`, `thrMomentumDumping`, `thrustRWDesat`} | `None` |  |  |
 | `desaturation` | `type` ∈ {`rwNullSpace`} | `None` |  |  |
 | `mass_properties` | `configured` / `live` | `'configured'` |  |  |
+| `ephemeris_nav` | `EphemerisNavConfig` / `null` | `None` |  |  |
 | `reference_rotation` | `type` ∈ {`eulerRotation`, `mrpRotation`} | `None` |  |  |
 | `reference_offset_B` | array[float] / `null` | `None` |  | MRP from the body frame to the frame that tracks the reference (attRefCorrection sigma_BcB) |
 | `torque_filter` | `TorqueFilterConfig` / `null` | `None` |  |  |
@@ -1369,6 +1397,7 @@ Relative navigation near a small body: [spacecraft.fsw.small_body_nav].
 | `ki` | float | `0.0` |  |  |
 | `fire` | bool | `True` |  |  |
 | `cm_estimation` | `CmEstimationConfig` / `null` | `None` |  |  |
+| `motors` | `PlatformMotors` / `null` | `None` |  |  |
 
 ### `[spacecraft.fsw.thruster_platform.cm_estimation]`
 thrustCMEstimation for a thruster platform.
@@ -1379,6 +1408,27 @@ thrustCMEstimation for a thruster platform.
 | `initial_sigma_m` | float | `0.05` |  |  |
 | `noise_sigma` | float | `1e-05` |  |  |
 | `attitude_tolerance` | float | `1e-06` |  |  |
+
+### `[spacecraft.fsw.thruster_platform.motors]`
+PID motors that drive a thruster platform's axes, through torqueScheduler.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `kp` | float |  | ✅ |  |
+| `kd` | float | `0.0` |  |  |
+| `ki` | float | `0.0` |  |  |
+| `schedule` | `both` / `first` / `second` | `'both'` |  |  |
+| `switch_s` | float | `0.0` |  |  |
+
+### `[spacecraft.fsw.ephemeris_nav]`
+The position from an uploaded ephemeris: [spacecraft.fsw.ephemeris_nav].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `model` | `chebyshev` / `elements` | `'chebyshev'` |  |  |
+| `records` | int | `4` |  |  |
+| `coefficients` | int | `12` |  |  |
+| `span_s` | float / `null` | `None` |  |  |
 
 ### `[spacecraft.fsw.torque_filter]`
 Low-pass filter on the commanded torque: [spacecraft.fsw.torque_filter].
@@ -1456,9 +1506,13 @@ Electric charge of a vehicle: [spacecraft.charging].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `spheres` | array[table] |  | ✅ |  |
-| `potential` | `fixed` / `equilibrium` | `'fixed'` |  |  |
+| `potential` | `fixed` / `equilibrium` / `dynamic` | `'fixed'` |  |  |
 | `voltage` | float / `null` | `None` |  |  |
 | `sunlit_area` | float / `null` | `None` |  |  |
+| `surface_area` | float / `null` | `None` |  |  |
+| `facets` | array[table] / `null` | `None` |  |  |
+| `capacitance_F` | float | `1e-09` |  |  |
+| `beam` | `ElectronBeamConfig` / `null` | `None` |  |  |
 | `estimate` | `VoltEstimateConfig` / `null` | `None` |  |  |
 
 ### `[[spacecraft.charging.spheres]]`
@@ -1468,6 +1522,15 @@ One sphere of a vehicle's multi-sphere charge model.
 | --- | --- | --- | --- | --- |
 | `radius` | float |  | ✅ | Sphere radius [m] |
 | `position_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[spacecraft.charging.beam]`
+An electron beam from this vehicle onto the other charged vehicle.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `energy_eV` | float |  | ✅ |  |
+| `current_A` | float |  | ✅ |  |
+| `alpha` | float | `1.0` |  |  |
 
 ### `[spacecraft.charging.estimate]`
 simpleVoltEstimator: a measured potential that wanders about the truth.

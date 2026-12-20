@@ -22,6 +22,7 @@ from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
+from bskforge.build.forces import apply_inertial_force
 from bskforge.errors import BuildError
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.fsw import DockAlignGuidance, DockTranslation
@@ -243,5 +244,5 @@ def build_dock(
         ctx.register_tag(module.ModelTag, module)
     bundle.held.append(gate)
     bundle.fsw["translation"] = controller
-    bundle.ext_ft.cmdForceInertialInMsg.subscribeTo(approach.forceOutMsg)
+    apply_inertial_force(ctx, bundle, approach.forceOutMsg)
     ctx.add_scenario_recorder(f"{name}.dock_force", approach.forceOutMsg, task=FSW_TASK)

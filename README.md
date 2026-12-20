@@ -232,7 +232,25 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   `cm_estimation` (`thrustCMEstimation` on `mrpFeedback`'s integral torque,
   with `ki > 0`). Streams are `<vehicle>.platform_reference_1`/`_2`,
   `platform_heading`, `platform_torque`, `platform_thruster` (the thruster in
-  the body frame) and `cm_estimate`.
+  the body frame) and `cm_estimate`. With `motors` (`kp`, `kd`, `ki`) a
+  `hingedRigidBodyPIDMotor` drives each axis in place of its spring, and
+  `torqueScheduler` picks which axes move: `schedule = "both"`, or `"first"`
+  then the second at `switch_s` (`"second"` the reverse), the waiting axis
+  locked. The combined torque streams on `<vehicle>.platform_motor_torque`.
+- The `thrusterTorque` allocation's `firing = "remainder"`
+  (`thrFiringRemainder`) carries the part of each on-time below
+  `min_fire_time` to the next step. With `carry_force = true`
+  (`forceTorqueThrForceMapping`) the same thrusters also deliver the
+  translation law's force, in the body frame of the attitude estimate, and the
+  ideal force effector takes none of it.
+- `momentum_management = { type = "mtbMomentumManagement" }` sits between the
+  `rwMotorTorque` allocation and the wheels: the torque bars drive each wheel
+  toward `target_speeds_rpm` (0 when unset) at `gain`, and the wheel torques
+  gain the part that cancels the bars' torque on the body.
+  `mtbMomentumManagementSimple` takes `feedforward = true` (`mtbFeedforward`)
+  to take the bars' torque out of the wheels' command. `type = "thrustRWDesat"`
+  fires the thruster that best opposes the wheel momentum once it passes
+  `threshold`, a pulse of at most `max_firing_s` each `firing_period_s`.
 - `[spacecraft.fsw] mass_properties = "live"` feeds the flight software the
   whole vehicle's mass, center of mass and inertia through `simpleMassProps`,
   in place of the hub's configured values. Modules that read the vehicle
@@ -511,6 +529,38 @@ against it by `spacecraftChargingEquilibrium`, which takes exactly two charged
 vehicles; `yields` sets the surfaces' secondary-emission and backscatter curves.
 See [`examples/charged_pair.toml`](examples/charged_pair.toml).
 
+`potential = "dynamic"` integrates the potentials of exactly two charged
+vehicles from their currents (`spacecraftChargingDynamics`), starting from
+`voltage`, with `capacitance_F` each. The plasma is `[plasma.thermal]`: electron
+and ion temperatures and densities, the ion bulk speed and the photoelectron
+temperature and flux. A vehicle's exposed areas are `surface_area` and
+`sunlit_area`, or come from `facets` (`facetedSpacecraftModel`,
+`facetedSpacecraftProjectedArea`), each an `area`, `normal_B` and `location_B`;
+a facet with `body` and `axis_B` turns with that `spinningBodyOneDOF` body about
+`hinge_B`. Faceted areas stream as `<vehicle>.surface_area` and `sunlit_area`.
+A `beam` (`energy_eV`, `current_A`, `alpha`) fires electrons from one vehicle
+onto the other. The currents stream as `<vehicle>.photoelectric_current`,
+`plasma_electron_current`, `plasma_ion_current` and `beam_current`.
+
+## Ephemerides
+
+- `[spacecraft] headings = ["sun", ...]` streams each body's direction in the
+  body frame as `<vehicle>.heading_<body>` (`planetHeading`).
+- `[[world.ephemeris_errors]]` puts `planetNav` errors on the ephemeris of one
+  `body` that the flight software reads (guidance targets, the central body):
+  random walks of `position_sigma_m` and `velocity_sigma_mps` steps within
+  `position_bound_m` and `velocity_bound_mps`. The ephemeris the flight
+  software sees streams as `<body>.ephemeris_estimate`.
+- `[spacecraft.fsw.ephemeris_nav]` gives the flight software its position from
+  an uploaded ephemeris instead of a navigation sensor. bskforge predicts the
+  orbit about the central body on two-body motion and fits it over `span_s`
+  (the run's duration when unset) in `records` pieces of `coefficients` each:
+  `model = "chebyshev"` (`chebyPosEphem`) fits the position, `"elements"`
+  (`oeStateEphem`) the orbit elements. `ephemNavConverter` turns the fit into
+  the translation estimate every guidance and translation law reads, streamed
+  as `<vehicle>.ephemeris_nav`. The fit parts from the truth as perturbations
+  act, and holds its end values past `span_s`.
+
 ## Modules by class
 
 Any importable Basilisk module class runs from TOML, including your own external
@@ -658,17 +708,23 @@ scheduled impulses flown as impulses or on thrusters (`dvGuidance`,
 `smallBodyNavUKF`) and waypoints (`smallBodyWaypointFeedback`), instruments
 gated by pointing (`simpleInstrumentController`,
 `scanningInstrumentController`), thruster
-sets with force-mapping and Schmitt/round firing, first-order thrust and
+sets with force-mapping (`thrForceMapping`, `forceTorqueThrForceMapping`) and
+Schmitt/round/remainder firing, first-order thrust and
 propellant slosh, gimballed thruster platforms aimed through a measured or
 estimated centre of mass (`thrusterPlatformReference`,
 `thrusterPlatformState`, `thrustCMEstimation`), wheel motors on voltage with
 encoders (`rwMotorVoltage`, `motorVoltageInterface`, `encoder`), joint motor
 sensors and stepper motors (`hingedRigidBodyMotorSensor`, `stepperMotor`),
-measured potentials (`simpleVoltEstimator`), control moment gyros with steering, joints between
+measured potentials (`simpleVoltEstimator`), integrated potentials on faceted
+surfaces with electron beams (`spacecraftChargingDynamics`,
+`facetedSpacecraftModel`, `facetedSpacecraftProjectedArea`), body headings
+(`planetHeading`), ephemeris errors (`planetNav`), uploaded ephemerides
+(`chebyPosEphem`, `oeStateEphem`, `ephemNavConverter`), control moment gyros with steering, joints between
 spacecraft with release and capture, docking approach and alignment, live FSW
 mass properties, magnetic torque bars,
-reaction-wheel momentum management (`thrMomentumDumping`,
-`mtbMomentumManagementSimple`) and null-space desaturation,
+reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,
+`mtbMomentumManagementSimple`, `mtbMomentumManagement`, `mtbFeedforward`) and
+null-space desaturation, platform motors scheduled by `torqueScheduler`,
 multi-spacecraft scenarios, RF comm links (spacecraft/ground antennas
 with a full `linkBudget` chain) and formation flying (mass-weighted
 barycenter plus Hill-frame relative states), message recorders with

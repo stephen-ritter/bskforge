@@ -22,6 +22,7 @@ from Basilisk.fswAlgorithms import (
     cssWlsEst,
     dipoleMapping,
     eulerRotation,
+    forceTorqueThrForceMapping,
     hillPoint,
     hillStateConverter,
     hillToAttRef,
@@ -33,6 +34,8 @@ from Basilisk.fswAlgorithms import (
     mrpPD,
     mrpRotation,
     mrpSteering,
+    mtbFeedforward,
+    mtbMomentumManagement,
     mtbMomentumManagementSimple,
     okeefeEKF,
     oneAxisSolarArrayPoint,
@@ -50,23 +53,26 @@ from Basilisk.fswAlgorithms import (
     sunlineUKF,
     sunSafePoint,
     tamComm,
+    thrFiringRemainder,
     thrFiringRound,
     thrFiringSchmitt,
     thrForceMapping,
     thrMomentumDumping,
     thrMomentumManagement,
+    thrustRWDesat,
     torque2Dipole,
     velocityPoint,
     vscmgGimbalRateServo,
     vscmgVelocitySteering,
     waypointReference,
 )
-from Basilisk.simulation import magnetometer, simpleMassProps, simpleNav
+from Basilisk.simulation import magnetometer, planetNav, simpleMassProps, simpleNav
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
+from bskforge.build.ephemeris_nav import build_ephemeris_nav
 from bskforge.build.registry import apply_params, builder_for
 from bskforge.build.slew import build_constrained_slew
 from bskforge.errors import BuildError
@@ -89,6 +95,7 @@ from bskforge.schema.fsw import (
     LocationPointingGuidance,
     MomentumManagementConfig,
     MrpRotationReference,
+    MtbMomentumManagementMM,
     PointingDeadbandConfig,
     RasterLeg,
     SolarArrayPointGuidance,
@@ -96,11 +103,13 @@ from bskforge.schema.fsw import (
     SunlineFilterEstimator,
     SunSafePointGuidance,
     ThrusterTorqueAllocation,
+    ThrustRWDesat,
     TorqueFilterConfig,
     VehiclePointGuidance,
     VelocityPointGuidance,
     WaypointReferenceGuidance,
 )
+from bskforge.schema.world import EphemerisErrors
 
 
 def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
@@ -131,6 +140,14 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
     modes: list[GuidanceMode] = []
     tracking_error = None
     err_msg = None
+    management = cfg.momentum_management
+    feeds_forward = (
+        management is not None
+        and management.type == "mtbMomentumManagementSimple"
+        and management.feedforward
+        and cfg.control is not None
+        and cfg.allocation is not None
+    )
     if cfg.modes:
         modes, tracking_error, err_msg = _build_modes(ctx, bundle, cfg, nav_msg)
     else:
@@ -152,11 +169,19 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         if cfg.torque_filter is not None:
             # Allocation or the hub takes the filtered torque.
             ctrl = _build_torque_filter(ctx, bundle, cfg.torque_filter, ctrl)
+        bundle.fsw["allocated_torque"] = ctrl.cmdTorqueOutMsg
         if cfg.allocation is None:
             # without an allocation the commanded torque acts on the hub directly
             bundle.ext_ft.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
         else:
+            if feeds_forward:
+                # The feedforward runs ahead of the allocation that reads it.
+                _build_momentum_management(ctx, bundle, management)
             _build_allocation(ctx, bundle, cfg.allocation, ctrl, nav_msg, err_msg)
+            if feeds_forward:
+                _wheel_allocation(bundle, "mtbFeedforward").vehControlInMsg.subscribeTo(
+                    bundle.fsw["mtb_feedforward"].vehControlOutMsg
+                )
     if modes:
         assert cfg.default_mode is not None  # the schema requires it with modes
         bundle.modes = FswModes(
@@ -167,8 +192,8 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             _error_inputs(bundle),
             _vehicle_targets(ctx, bundle, modes),
         )
-    if cfg.momentum_management is not None:
-        _build_momentum_management(ctx, bundle, cfg.momentum_management)
+    if management is not None and not feeds_forward:
+        _build_momentum_management(ctx, bundle, management)
     if cfg.desaturation is not None:
         _build_desaturation(ctx, bundle, cfg.desaturation)
 
@@ -559,6 +584,10 @@ def ensure_trans_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     cached = bundle.fsw.get("trans_msg")
     if cached is not None:
         return cached
+    fsw = bundle.config.fsw
+    if fsw is not None and fsw.ephemeris_nav is not None:
+        bundle.fsw["trans_msg"] = build_ephemeris_nav(ctx, bundle, fsw.ephemeris_nav)
+        return bundle.fsw["trans_msg"]
     estimator = bundle.fsw.get("estimator")
     if estimator is not None and hasattr(estimator, "transOutMsg"):
         bundle.fsw["trans_msg"] = estimator.transOutMsg
@@ -623,13 +652,38 @@ def _ephem_from(ctx: SimContext, source: Any, key: str) -> Any:
         ctx.register_tag(bridge.ModelTag, bridge)
     else:
         out.subscribeTo(source)  # ty: ignore
+    body = ctx.config.world.central_body.lower() if key == "central" else key
+    errors = next(
+        (e for e in ctx.config.world.ephemeris_errors if e.body.lower() == body), None
+    )
+    if errors is not None:
+        noisy = cache.get(f"{body} with errors")
+        if noisy is None:
+            noisy = cache[f"{body} with errors"] = _with_errors(ctx, out, errors, body)
+        out = noisy
     cache[key] = out
     return out
 
 
+def _with_errors(ctx: SimContext, truth: Any, errors: EphemerisErrors, key: str) -> Any:
+    """``truth`` through ``planetNav``, streamed as ``<body>.ephemeris_estimate``."""
+    nav = planetNav.PlanetNav()
+    nav.ModelTag = f"ephem_{key}_errors"
+    sigmas = [errors.position_sigma_m] * 3 + [errors.velocity_sigma_mps] * 3
+    bounds = [errors.position_bound_m] * 3 + [errors.velocity_bound_mps] * 3
+    nav.PMatrix = np.diag(sigmas + [0.0] * 6).tolist()
+    # A zero bound fixes the attitude and rate errors at zero.
+    nav.walkBounds = bounds + [0.0] * 6
+    nav.ephemerisInMsg.subscribeTo(truth)
+    ctx.add_dyn(nav)
+    ctx.register_tag(nav.ModelTag, nav)
+    ctx.add_scenario_recorder(f"{key}.ephemeris_estimate", nav.ephemerisOutMsg)
+    return nav.ephemerisOutMsg
+
+
 def ephem_for(ctx: SimContext, name: str, purpose: str) -> Any:
     """Return an ``EphemerisMsg`` for body ``name`` (bridging SPICE output)."""
-    return _ephem_from(ctx, _body_ephem(ctx, name, purpose), name.lower())
+    return _ephem_from(ctx, body_state_msg(ctx, name, purpose), name.lower())
 
 
 def _central_ephem(ctx: SimContext) -> Any | None:
@@ -642,7 +696,7 @@ def _central_ephem(ctx: SimContext) -> Any | None:
     return None
 
 
-def _body_ephem(ctx: SimContext, name: str, purpose: str) -> Any:
+def body_state_msg(ctx: SimContext, name: str, purpose: str) -> Any:
     """Return the ephemeris message for ``name`` (sun fallback: ``[world.sun]``)."""
     lowered = name.lower()
     msg = ctx.planet_state_msgs.get(lowered)
@@ -1305,14 +1359,24 @@ def _build_allocation(
                 f"spacecraft {bundle.config.name!r}: thrusterTorque allocation "
                 "requires a thrusters effector"
             )
-        mapping = _build_thr_force_mapping(
-            ctx,
-            bundle,
-            f"{bundle.config.name}_thrForceMapping",
-            ctrl.cmdTorqueOutMsg,
-            ang_err_thresh=allocation.ang_err_thresh,
-        )
-        mapping.thrForceSign = allocation.force_sign
+        if allocation.carry_force:
+            mapping = forceTorqueThrForceMapping.forceTorqueThrForceMapping()
+            mapping.ModelTag = f"{bundle.config.name}_forceTorqueThrForceMapping"
+            mapping.cmdTorqueInMsg.subscribeTo(ctrl.cmdTorqueOutMsg)
+            mapping.thrConfigInMsg.subscribeTo(thruster.cfg_msg)
+            mapping.vehConfigInMsg.subscribeTo(bundle.veh_config_msg)
+            ctx.add_fsw(mapping)
+            ctx.register_tag(mapping.ModelTag, mapping)
+            bundle.fsw["force_mapping"] = mapping
+        else:
+            mapping = _build_thr_force_mapping(
+                ctx,
+                bundle,
+                f"{bundle.config.name}_thrForceMapping",
+                ctrl.cmdTorqueOutMsg,
+                ang_err_thresh=allocation.ang_err_thresh,
+            )
+            mapping.thrForceSign = allocation.force_sign
         on_time_msg = _build_firing_logic(ctx, bundle, allocation, mapping)
         thruster.effector.cmdsInMsg.subscribeTo(on_time_msg)
         thruster.cmd_src_msg = on_time_msg
@@ -1438,6 +1502,17 @@ def _build_firing_logic(
         ctx.register_tag(firing.ModelTag, firing)
         bundle.fsw["thruster_firing"] = firing
         return firing.onTimeOutMsg
+    if allocation.firing == "remainder":
+        firing = thrFiringRemainder.thrFiringRemainder()
+        firing.ModelTag = f"{name}_thrFiring"
+        firing.thrMinFireTime = allocation.min_fire_time
+        firing.thrConfInMsg.subscribeTo(thruster.cfg_msg)
+        firing.thrForceInMsg.subscribeTo(mapping.thrForceCmdOutMsg)
+        apply_params(firing, allocation.params, f"firing {firing.ModelTag!r}")
+        ctx.add_fsw(firing)
+        ctx.register_tag(firing.ModelTag, firing)
+        bundle.fsw["thruster_firing"] = firing
+        return firing.onTimeOutMsg
     firing = thrFiringRound.ThrFiringRound()
     firing.ModelTag = f"{name}_thrFiring"
     devices = list(thruster.factory.thrusterList.values())
@@ -1465,6 +1540,9 @@ def _require_mtb_torque_path(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
 
 def _body_field_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     """Return the body-frame magnetic field from an internal magnetometer."""
+    cached = bundle.fsw.get("body_field")
+    if cached is not None:
+        return cached
     field_msg = ctx.env_msgs.get((bundle.config.name, MAGNETIC_FIELD))
     if field_msg is None:
         raise BuildError(
@@ -1485,6 +1563,7 @@ def _body_field_msg(ctx: SimContext, bundle: SpacecraftBundle) -> Any:
     comm.tamInMsg.subscribeTo(tam.tamDataOutMsg)
     ctx.add_fsw(comm)
     ctx.register_tag(comm.ModelTag, comm)
+    bundle.fsw["body_field"] = comm.tamOutMsg
     return comm.tamOutMsg
 
 
@@ -1616,8 +1695,128 @@ def _build_momentum_management(
         mtb.effector.mtbCmdInMsg.subscribeTo(chain)
         mtb.cmd_src_msg = chain
         bundle.fsw["momentum_management"] = mtb_mms
+        if management.feedforward:
+            _build_mtb_feedforward(ctx, bundle, chain)
+        return
+    if management.type == "mtbMomentumManagement":
+        _build_mtb_momentum_management(ctx, bundle, management)
+        return
+    if management.type == "thrustRWDesat":
+        _build_thrust_rw_desat(ctx, bundle, management)
         return
     raise BuildError(f"unsupported momentum management {management.type!r}")
+
+
+def _wheel_allocation(bundle: SpacecraftBundle, kind: str) -> Any:
+    """The vehicle's ``rwMotorTorque`` allocation, which ``kind`` adjusts."""
+    alloc = bundle.fsw.get("allocation")
+    if alloc is None or not hasattr(alloc, "rwMotorTorqueOutMsg"):
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: {kind} adjusts the wheel torques; "
+            'declare allocation type "rwMotorTorque"'
+        )
+    return alloc
+
+
+def _build_mtb_feedforward(
+    ctx: SimContext, bundle: SpacecraftBundle, dipole_msg: Any
+) -> None:
+    """``mtbFeedforward``: the wheels' command less the bars' torque."""
+    mtb = _require_mtb_torque_path(ctx, bundle)
+    torque = bundle.fsw.get("allocated_torque")
+    if torque is None:
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: mtbFeedforward corrects the "
+            "controller's torque; declare [spacecraft.fsw.control]"
+        )
+    feed = mtbFeedforward.mtbFeedforward()
+    feed.ModelTag = f"{bundle.config.name}_mtbFeedforward"
+    feed.vehControlInMsg.subscribeTo(torque)
+    feed.dipoleRequestMtbInMsg.subscribeTo(dipole_msg)
+    feed.tamSensorBodyInMsg.subscribeTo(_body_field_msg(ctx, bundle))
+    feed.mtbArrayConfigParamsInMsg.subscribeTo(mtb.params_msg)
+    ctx.add_fsw(feed)
+    ctx.register_tag(feed.ModelTag, feed)
+    bundle.fsw["mtb_feedforward"] = feed
+
+
+def _build_mtb_momentum_management(
+    ctx: SimContext, bundle: SpacecraftBundle, management: MtbMomentumManagementMM
+) -> None:
+    """``mtbMomentumManagement`` between the wheel allocation and the wheels."""
+    rw = bundle.rw
+    mtb = _require_mtb_torque_path(ctx, bundle)
+    assert rw is not None
+    if mtb.cmd_src_msg is not None:
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: mtbMomentumManagement and the "
+            "dipoleMapping allocation both drive the MTB command input"
+        )
+    alloc = _wheel_allocation(bundle, "mtbMomentumManagement")
+    count = len(rw.factory.rwList)
+    targets = management.target_speeds_rpm or [0.0] * count
+    if len(targets) != count:
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: mtbMomentumManagement has "
+            f"{len(targets)} target speeds for {count} wheels"
+        )
+    manager = mtbMomentumManagement.mtbMomentumManagement()
+    manager.ModelTag = f"{bundle.config.name}_mtbMomentumManagement"
+    manager.cGain = management.gain
+    manager.wheelSpeedBiases = [float(rpm) * 2.0 * np.pi / 60.0 for rpm in targets]
+    manager.rwParamsInMsg.subscribeTo(rw.cfg_msg)
+    manager.rwSpeedsInMsg.subscribeTo(rw.speed_msg)
+    manager.mtbParamsInMsg.subscribeTo(mtb.params_msg)
+    manager.tamSensorBodyInMsg.subscribeTo(_body_field_msg(ctx, bundle))
+    manager.rwMotorTorqueInMsg.subscribeTo(alloc.rwMotorTorqueOutMsg)
+    apply_params(manager, management.params, f"momentum mgmt {manager.ModelTag!r}")
+    ctx.add_fsw(manager)
+    ctx.register_tag(manager.ModelTag, manager)
+    rw.torque_in.subscribeTo(manager.rwMotorTorqueOutMsg)
+    mtb.effector.mtbCmdInMsg.subscribeTo(manager.mtbCmdOutMsg)
+    mtb.cmd_src_msg = manager.mtbCmdOutMsg
+    bundle.fsw["momentum_management"] = manager
+
+
+def _build_thrust_rw_desat(
+    ctx: SimContext, bundle: SpacecraftBundle, management: ThrustRWDesat
+) -> None:
+    """``thrustRWDesat`` firing the thrusters against the wheel momentum."""
+    rw, thruster = bundle.rw, bundle.thruster
+    assert rw is not None
+    if thruster is None or thruster.cmd_src_msg is not None:
+        raise BuildError(
+            f"spacecraft {bundle.config.name!r}: thrustRWDesat needs a thruster "
+            "set nothing else commands"
+        )
+    constellation = messaging.RWConstellationMsgPayload()  # ty: ignore
+    wheels = list(rw.factory.rwList.values())
+    constellation.numRW = len(wheels)
+    elements = []
+    for wheel in wheels:
+        element = messaging.RWConfigElementMsgPayload()  # ty: ignore
+        element.gsHat_B = [float(x) for x in np.ravel(wheel.gsHat_B)]
+        element.Js = float(wheel.Js)
+        element.uMax = float(wheel.u_max)
+        elements.append(element)
+    constellation.reactionWheels = elements
+    constellation_msg = messaging.RWConstellationMsg().write(constellation)
+    bundle.held.append(constellation_msg)
+    desat = thrustRWDesat.thrustRWDesat()
+    desat.ModelTag = f"{bundle.config.name}_thrustRWDesat"
+    desat.DMThresh = management.threshold
+    desat.thrFiringPeriod = management.firing_period_s
+    desat.maxFiring = management.max_firing_s
+    desat.rwSpeedInMsg.subscribeTo(rw.speed_msg)
+    desat.rwConfigInMsg.subscribeTo(constellation_msg)
+    desat.thrConfigInMsg.subscribeTo(thruster.cfg_msg)
+    desat.vecConfigInMsg.subscribeTo(bundle.veh_config_msg)
+    apply_params(desat, management.params, f"momentum dump {desat.ModelTag!r}")
+    ctx.add_fsw(desat)
+    ctx.register_tag(desat.ModelTag, desat)
+    thruster.effector.cmdsInMsg.subscribeTo(desat.thrCmdOutMsg)
+    thruster.cmd_src_msg = desat.thrCmdOutMsg
+    bundle.fsw["momentum_management"] = desat
 
 
 def _build_desaturation(
