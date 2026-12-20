@@ -3,7 +3,9 @@
 #
 # The spacecraft steers its `+z` body axis at Boulder, CO while the
 # star-tracker truth pass feeds the control loop. SPICE supplies the
-# rotating planet frame that keeps the target locked to the ground.
+# rotating planet frame that keeps the target locked to the ground. A
+# camera stores images only while Boulder is in view and the pointing error
+# is under a degree.
 
 [simulation]
 name = "ground-pointing"
@@ -27,8 +29,16 @@ central = true
 [[world.gravities]]
 name = "sun"
 
+[[ground_station]]
+name = "boulder"
+lat = 40.0069
+long = -105.2649
+elevation = 1655.0
+min_elevation = 10.0
+
 [[spacecraft]]
 name = "imager"
+ground_stations = ["boulder"]
 
 [spacecraft.hub]
 mass = 300.0
@@ -43,11 +53,13 @@ type = "elements"
 a = 7.0e6
 e = 0.001
 i = 45.0
+raan = 300.0
+trueAnomaly = 45.0
 
 [spacecraft.attitude.initial]
-# start roughly nadir-pointing (+z at Earth): ~163 deg about +z, so the
-# PD loop only has to chase the moving target, not perform a large slew
-sigma_BN = [0.02, -0.01, 0.95]
+# start with +z near Boulder, so the PD loop only has to chase the moving
+# target, not perform a large slew
+sigma_BN = [0.079, -0.541, -0.705]
 
 [[spacecraft.effectors]]
 type = "reactionWheels"
@@ -74,3 +86,13 @@ type = "simpleNav"
 
 [spacecraft.fsw.control]
 type = "mrpPD"
+
+[spacecraft.data]
+capacity_bits = 1.0e9
+
+[[spacecraft.data.instrument]]
+name = "camera"
+rate_bps = 50000.0
+[spacecraft.data.instrument.pointing]
+target = "boulder"
+max_error_deg = 1.0

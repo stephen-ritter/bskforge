@@ -1344,6 +1344,7 @@ One instrument: [[spacecraft.data.instrument]].
 | `type` | `simple` / `mapping` | `'simple'` |  |  |
 | `rate_bps` | float |  | ✅ | data rate [bit/s] |
 | `data_name` | str / `null` | `None` |  |  |
+| `pointing` | `PointingGate` / `null` | `None` |  |  |
 
 ### `[[spacecraft.data.instrument.windows]]`
 A span of the run [s].
@@ -1352,6 +1353,20 @@ A span of the run [s].
 | --- | --- | --- | --- | --- |
 | `start` | float |  | ✅ |  |
 | `stop` | float |  | ✅ |  |
+
+### `[spacecraft.data.instrument.pointing]`
+Runs a simple instrument only while it points at target.
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `target` | str |  | ✅ |  |
+| `max_error_deg` | float | `1.0` |  |  |
+| `max_rate_deg_s` | float / `null` | `None` |  |  |
+| `mode` | `scan` / `capture` | `'scan'` |  |  |
+| `hold_s` | float | `0.0` |  |  |
+| `at` | float / `null` | `None` |  |  |
+| `tolerance_s` | float | `10.0` |  |  |
 
 ### `[[spacecraft.data.transmitter]]`
 One transmitter: [[spacecraft.data.transmitter]].

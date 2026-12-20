@@ -305,6 +305,17 @@ caller can switch a device mid-run through
 (level, net rate, and data per partition or data name) and
 `<vehicle>.<device>`.
 
+`[spacecraft.data.instrument.pointing]` runs a simple instrument only while it
+points at `target`, one of the vehicle's `ground_stations`: the station has
+access and the attitude error the controller sees (including under guidance
+modes) is within `max_error_deg`, and optionally the rate error within
+`max_rate_deg_s`. `mode = "scan"` (`scanningInstrumentController`) keeps it on
+while that holds; `mode = "capture"` (`simpleInstrumentController`) turns it on
+for one FSW step, once, after `hold_s` and within `tolerance_s` of `at`. `on`
+and `windows` enable the gate, the power load follows it, and
+`<vehicle>.<instrument>.gate` records it. See
+[`examples/ground_pointing.toml`](examples/ground_pointing.toml).
+
 `[spacecraft.power.loads] antennas = true` adds an `antennaPower` load per
 vehicle antenna: `antenna_base_w` plus its transmit power while it transmits.
 See [`examples/onboard_data.toml`](examples/onboard_data.toml).
@@ -504,7 +515,7 @@ Every example is executed by the test suite:
 | `estimation_and_opnav.toml` | CSS-cluster WLS + inertial UKF estimation, landmark camera |
 | `momentum_management.toml` | thruster and MTB momentum dumping, RW null-space |
 | `guidance_laws.toml` | `velocityPoint`/`hillPoint` guidance with rateServo/mrpPD |
-| `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet) |
+| `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet), a camera gated by pointing |
 | `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access |
 | `comm_links.toml` | station link + crosslink RF link budgets |
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |

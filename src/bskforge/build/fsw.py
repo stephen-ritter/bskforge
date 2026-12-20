@@ -133,6 +133,8 @@ def build_fsw(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             ref_msg = _adjust_reference(ctx, bundle, cfg, ref_msg)
             err_msg = _build_tracking_error(ctx, bundle, nav_msg, ref_msg)
 
+    if err_msg is not None:
+        bundle.fsw["error_msg"] = err_msg
     if cfg.control is not None:
         if cfg.deadband is not None:
             err_msg = _build_deadband(ctx, bundle, cfg.deadband, err_msg)
