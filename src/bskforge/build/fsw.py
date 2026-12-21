@@ -727,7 +727,7 @@ def body_position_msg(ctx: SimContext, name: str) -> Any:
 
 
 def body_state_msg(ctx: SimContext, name: str, purpose: str) -> Any:
-    """Return the ephemeris message for ``name`` (sun fallback: ``[world.sun]``)."""
+    """Return the ephemeris message for ``name``; the Sun's may be ``[world.sun]``."""
     lowered = name.lower()
     msg = ctx.planet_state_msgs.get(lowered)
     if msg is None and lowered == "sun":

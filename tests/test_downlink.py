@@ -53,6 +53,7 @@ def document(
     }
     config = {
         "simulation": {"name": "downlink-test", "duration": 300.0},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
         "ground_station": [site],
         "spacecraft": [craft],
     }

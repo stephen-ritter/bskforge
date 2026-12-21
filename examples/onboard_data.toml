@@ -12,11 +12,24 @@ fsw = 1.0
 
 [world]
 central_body = "earth"
+# The kernels place the Sun at the epoch, when it is 0.48 deg off inertial +X.
+epoch = "2026-03-20 12:00:00.0 TDB"
+
+[world.spice]
+enabled = true
+
+[[world.gravities]]
+name = "earth"
+central = true
+
+[[world.gravities]]
+name = "sun"
 
 [[ground_station]]
 name = "svalbard"
 lat = 0.0
-long = 60.0
+# At the epoch the kernels put the prime meridian 2.68 deg west of inertial +X.
+long = 62.68
 min_elevation = 5.0
 [ground_station.antenna]
 

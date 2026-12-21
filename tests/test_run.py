@@ -140,6 +140,7 @@ class TestBuild:
     def test_unknown_param_fails_at_build_with_hint(self):
         config = validate_scenario(
             {
+                "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
                 "spacecraft": [
                     {
                         "name": "sc1",
@@ -151,7 +152,7 @@ class TestBuild:
                             }
                         ],
                     }
-                ]
+                ],
             }
         )
         with pytest.raises(Exception, match="nHat_B"):
@@ -445,6 +446,7 @@ class TestRun:
     def test_faceted_drag_and_srp_compute_forces(self):
         config = validate_scenario(
             {
+                "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
                 "environment": {
                     "atmosphere": {"type": "exponential"},
                     "eclipse": {"type": "penumbra"},
@@ -650,6 +652,7 @@ class TestEstimationAndCameras:
     def test_css_wls_estimator_recovers_sun_direction(self):
         config = validate_scenario(
             {
+                "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
                 "simulation": {"name": "wls", "duration": 60.0},
                 "spacecraft": [
                     {
@@ -726,12 +729,13 @@ class TestEstimationAndCameras:
     def test_estimator_unknown_cluster_names_available(self):
         config = validate_scenario(
             {
+                "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
                 "spacecraft": [
                     {
                         **_css_cluster("sc1"),
                         "fsw": {"estimator": {"type": "cssWlsEst", "cluster": "nope"}},
                     }
-                ]
+                ],
             }
         )
         with pytest.raises(BuildError, match="css_constellation"):
@@ -1376,12 +1380,11 @@ class TestGuidanceAndControl:
         assert omega == pytest.approx(n, rel=0.05)
 
     def test_sun_safe_point_aligns_body_axis(self):
-        # plain SimpleNav world: vehSunPntBdy = +X, so the loop must
-        # simply damp out -- the axis already points at the sun
+        # fixed Sun at +X: the loop damps until body +X points at the sun
         config = validate_scenario(
             _guidance_config(
                 {"type": "sunSafePoint", "sun_axis_B": [1.0, 0.0, 0.0]},
-                world=None,
+                world={"sun": {"position": [1.496e11, 0.0, 0.0]}},
                 duration=120.0,
             )
         )

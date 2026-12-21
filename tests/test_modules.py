@@ -124,7 +124,7 @@ def test_a_malformed_module_is_refused_at_load(modules, owned, expected):
 
 
 def test_a_module_reads_the_sun_ephemeris_by_the_ephemeris_tag():
-    """simpleNav fed ``ephemeris.sun`` reports a unit sun heading, SPICE or static."""
+    """simpleNav fed ``ephemeris.sun`` reports a unit sun heading, SPICE or fixed."""
     nav = {
         "module": NAV,
         "name": "nav",
@@ -135,7 +135,7 @@ def test_a_module_reads_the_sun_ephemeris_by_the_ephemeris_tag():
         "record": ["attOutMsg"],
     }
     for world in (
-        {"central_body": "earth"},
+        {"central_body": "earth", "sun": {"position": [1.496e11, 0.0, 0.0]}},
         {
             "central_body": "earth",
             "epoch": "2026-09-22 00:00:00.0 TDB",
@@ -151,6 +151,27 @@ def test_a_module_reads_the_sun_ephemeris_by_the_ephemeris_tag():
         assert np.isclose(np.linalg.norm(heading), 1.0), (
             f"sun heading {heading} with world {world}"
         )
+
+
+def test_reading_a_sun_the_scenario_does_not_place_is_refused():
+    """With no SPICE Sun and no [world.sun], a module reading the Sun does not build."""
+    nav = {
+        "module": NAV,
+        "name": "nav",
+        "inputs": {
+            "scStateInMsg": "sc1.scStateOutMsg",
+            "sunStateInMsg": "ephemeris.sun",
+        },
+    }
+    data = scenario([nav]) | {"world": {"central_body": "earth"}}
+    with pytest.raises(BuildError, match=r"set \[world.sun\] position"):
+        ScenarioRunner(validate_scenario(data)).build()
+
+
+def test_a_scenario_that_never_reads_the_sun_builds_without_one():
+    """An orbit with no Sun-dependent part needs neither SPICE nor [world.sun]."""
+    result = ScenarioRunner(validate_scenario(scenario())).run(duration=10.0)
+    assert result.frames, "the run should record its spacecraft state"
 
 
 def test_an_unknown_ephemeris_body_names_the_tag():

@@ -15,7 +15,7 @@ from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
 from bskforge.schema.root import ScenarioConfig
 
-# Without SPICE the sun sits at +X, 1 AU: a spacecraft near -X is in eclipse.
+# The sun sits at +X, 1 AU: a spacecraft near -X is in eclipse.
 
 
 def power_scenario(space: dict) -> ScenarioConfig:
@@ -34,6 +34,7 @@ def power_scenario(space: dict) -> ScenarioConfig:
     return validate_scenario(
         {
             "simulation": {"name": "power-test", "duration": 300.0},
+            "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
             "spacecraft": [craft],
         }
     )

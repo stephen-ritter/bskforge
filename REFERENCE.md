@@ -60,7 +60,7 @@ Task rates for the simulation processes.
 | `gravities` | array[table] |  |  |  |
 | `epoch` | str / `null` | `None` |  |  |
 | `spice` | `SpiceConfig` |  |  |  |
-| `sun` | `SunConfig` |  |  |  |
+| `sun` | `SunConfig` / `null` | `None` |  |  |
 | `ephemeris_errors` | array[table] |  |  |  |
 
 ### `[[world.gravities]]`
@@ -113,11 +113,11 @@ SPICE ephemerides: [world.spice].
 | `zero_base` | str / `null` | `None` |  | Origin body name |
 
 ### `[world.sun]`
-Fixed inertial sun position for sensors and SRP when SPICE is off.
+A fixed inertial Sun position [m], for a scenario without SPICE ephemerides.
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
-| `position` | array[float] | `[149600000000.0, 0.0, 0.0]` |  |  |
+| `position` | array[float] |  | ✅ |  |
 
 ### `[[world.ephemeris_errors]]`
 Errors on the flight software's ephemeris of one body (planetNav).

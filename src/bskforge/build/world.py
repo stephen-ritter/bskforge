@@ -15,6 +15,7 @@ the Sun's state is the central body's heliocentric state reversed.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from math import cos, sin
 from typing import Any
 
@@ -254,23 +255,30 @@ def _build_spice(ctx: SimContext, central_key: str) -> None:
 class Ephemerides:
     """The ``ephemeris`` tag: one planet-state message per body, named in lower case.
 
-    ``sun`` is always present (SPICE when it publishes the sun, else ``[world.sun]``),
-    so a ``[[modules]]`` input reads ``"ephemeris.sun"`` or ``"ephemeris.<body>"``.
+    A ``[[modules]]`` input reads ``"ephemeris.sun"`` or ``"ephemeris.<body>"``. ``sun``
+    resolves when read: SPICE when it publishes the sun, else ``[world.sun]``, else a
+    BuildError.
     """
 
     ModelTag = EPHEMERIS_TAG
 
-    def __init__(self, messages: dict[str, Any]) -> None:
-        """Expose each message as an attribute."""
+    def __init__(self, messages: dict[str, Any], sun: Callable[[], Any]) -> None:
+        """Expose each message as an attribute; ``sun`` gives the Sun's when read."""
+        self._sun = sun
         for name, msg in messages.items():
             setattr(self, name, msg)
+
+    def __getattr__(self, name: str) -> Any:
+        """Resolve ``sun`` on first read."""
+        if name == "sun":
+            return self._sun()
+        raise AttributeError(name)
 
 
 def _register_ephemerides(ctx: SimContext) -> None:
     """Register the planet-state messages under the ``ephemeris`` tag."""
-    messages = dict(ctx.planet_state_msgs)
-    messages["sun"] = ctx.ensure_sun_msg()
-    ctx.register_tag(EPHEMERIS_TAG, Ephemerides(messages))
+    messages = {n: msg for n, msg in ctx.planet_state_msgs.items() if n != "sun"}
+    ctx.register_tag(EPHEMERIS_TAG, Ephemerides(messages, ctx.ensure_sun_msg))
 
 
 def _apply_grav_model(ctx: SimContext, body: Any, body_cfg: GravityBody) -> None:

@@ -22,6 +22,14 @@ from bskforge.modes import FswModes
 from bskforge.schema.root import ScenarioConfig
 from bskforge.schema.spacecraft import SpacecraftSection
 
+#: Why a scenario that reads the Sun without placing it does not build.
+SUN_NEEDED = (
+    "the scenario needs the Sun (sun sensors, SRP, eclipse, power, thermal or a "
+    'module reading "ephemeris.sun") but does not place it: enable [world.spice] '
+    'with an epoch and "sun" in [[world.gravities]], or set [world.sun] position '
+    "for a fixed Sun"
+)
+
 DYN_PROCESS = "dynamicsProcess"
 DYN_TASK = "dynamicsTask"
 FSW_PROCESS = "fswProcess"
@@ -261,14 +269,27 @@ class SimContext:
         self._static_payloads.extend(objects)
 
     def ensure_sun_msg(self) -> Any:
-        """Return the sun ephemeris: SPICE when available, else ``[world.sun]``."""
+        """Return the sun ephemeris: SPICE when it places the Sun, else ``[world.sun]``.
+
+        Raises BuildError when neither does: no scenario gets a Sun it did not ask for.
+        """
+        msg = self.placed_sun_msg()
+        if msg is None:
+            raise BuildError(SUN_NEEDED)
+        return msg
+
+    def placed_sun_msg(self) -> Any:
+        """Return the sun ephemeris the scenario places, or None when it places none."""
         if self._sun_msg is None:
             spice_msg = self.planet_state_msgs.get("sun")
             if spice_msg is not None:
                 self._sun_msg = spice_msg
                 return self._sun_msg
+            fixed = self.config.world.sun
+            if fixed is None:
+                return None
             payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
-                PositionVector=list(self.config.world.sun.position)
+                PositionVector=list(fixed.position)
             )
             msg = messaging.SpicePlanetStateMsg()
             self._static_payloads.append(payload)

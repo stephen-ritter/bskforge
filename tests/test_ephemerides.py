@@ -36,6 +36,7 @@ def test_a_heading_points_at_its_body_in_the_body_frame() -> None:
     frames = run(
         {
             "simulation": {"duration": 60.0},
+            "world": {"sun": {"position": list(SUN)}},
             "spacecraft": [{"name": "sc", "orbit": ORBIT, "headings": ["sun"]}],
         }
     )
@@ -50,9 +51,10 @@ def test_ephemeris_errors_stay_within_their_bound() -> None:
     doc = {
         "simulation": {"duration": 300.0},
         "world": {
+            "sun": {"position": list(SUN)},
             "ephemeris_errors": [
                 {"body": "sun", "position_sigma_m": 1e6, "position_bound_m": 1e7}
-            ]
+            ],
         },
         "spacecraft": [
             {

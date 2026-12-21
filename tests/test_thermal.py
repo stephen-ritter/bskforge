@@ -66,7 +66,11 @@ def document(thermal=None, wheels=False, slewing=False, allocating=False) -> dic
             craft["fsw"]["allocation"] = {"type": "rwMotorTorque"}
     if thermal is not None:
         craft["thermal"] = thermal
-    return {"simulation": {"duration": 120.0}, "spacecraft": [craft]}
+    return {
+        "simulation": {"duration": 120.0},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
+        "spacecraft": [craft],
+    }
 
 
 def fly(doc: dict, duration: float, read: dict[str, str]) -> dict[str, np.ndarray]:
