@@ -41,7 +41,7 @@ def sat(data: dict, **extra: Any) -> dict:
 def scenario(vehicle: dict, duration: float = 100.0, **root: Any) -> dict:
     return {
         "simulation": {"duration": duration, "dt": {"dynamics": 1.0, "fsw": 1.0}},
-        "world": {"central_body": "earth"},
+        "world": {"central_body": "earth", "sun": {"position": [1.496e11, 0.0, 0.0]}},
         "spacecraft": [vehicle],
         **root,
     }

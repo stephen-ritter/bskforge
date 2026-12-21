@@ -68,6 +68,12 @@ Multiple vehicles are declared with additional `[[spacecraft]]` tables; global
 `[world]` / `[environment]` defaults can be overridden per vehicle. Scenario
 files can inherit from another file with `extends = "base.toml"`.
 
+A scenario with anything that reads the Sun (sun sensors, solar radiation
+pressure, eclipse, power, thermal, a module reading `"ephemeris.sun"`) places
+it: `[world.spice] enabled = true` with an `epoch` and `"sun"` in
+`[[world.gravities]]`, or a fixed `[world.sun] position` set on purpose.
+Without either, the build is refused.
+
 ## Ground stations
 
 Ground stations are declared once in the top-level `[[ground_station]]` table

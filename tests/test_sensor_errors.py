@@ -338,6 +338,7 @@ def css_cluster(**error) -> dict:
         sensor.update(error)
     return {
         "simulation": {"duration": 10.0},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
         "spacecraft": [
             {
                 "name": "sc1",

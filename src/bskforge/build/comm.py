@@ -156,7 +156,10 @@ def _make_antenna(
     state_payload.antennaState = _ANTENNA_STATE[state]
     state_msg = messaging.AntennaStateMsg().write(state_payload)
     ant.antennaSetStateInMsg.subscribeTo(state_msg)
-    ant.sunInMsg.subscribeTo(ctx.ensure_sun_msg())
+    sun = ctx.placed_sun_msg()
+    if sun is not None:
+        # Without the Sun, Basilisk takes a uniform space background for sky noise.
+        ant.sunInMsg.subscribeTo(sun)
     ctx.add_dyn(ant)
     ctx.register_tag(ant.ModelTag, ant)
     return ant

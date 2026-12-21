@@ -51,7 +51,7 @@ def _doc(chief_fsw: dict | None = None) -> dict:
             "duration": 1200.0,
             "dt": {"dynamics": 0.5, "fsw": 1.0},
         },
-        "world": {"central_body": "earth"},
+        "world": {"central_body": "earth", "sun": {"position": [1.496e11, 0.0, 0.0]}},
         "spacecraft": [
             wheeled_vehicle("chief", R_ORBIT, 0.0, chief_fsw or _fsw()),
             wheeled_vehicle("deputy", R_ORBIT, 300.0, {}),

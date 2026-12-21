@@ -309,7 +309,7 @@ def test_solar_array_pointing_aims_the_heading_at_a_target_body():
         "central_body": "earth",
         "epoch": "2026-01-01 00:00:00.0 TDB",
         "spice": {"enabled": True},
-        "gravities": [{"name": "earth", "central": True}],
+        "gravities": [{"name": "earth", "central": True}, {"name": "sun"}],
     }
     sigma, _, r_bn = final_state(run(doc))
     heading = mrp_to_dcm(sigma).T @ [0, 0, 1]

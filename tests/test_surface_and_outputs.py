@@ -50,6 +50,7 @@ def test_surface_srp_matches_the_fixed_facet_model() -> None:
     frames = run(
         {
             "simulation": {"duration": 3600.0, "dt": {"dynamics": 1.0, "fsw": 1.0}},
+            "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
             "spacecraft": [
                 light("bare", {}),
                 light("fixed", srp | {"model": "faceted", "facets": fixed}),
@@ -99,6 +100,7 @@ def outputs_doc() -> dict:
     """A pushed vehicle with boresights, elements and Δv, and a second vehicle."""
     return {
         "simulation": {"duration": 100.0},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
         "spacecraft": [
             {
                 "name": "a",

@@ -139,9 +139,9 @@ class GravityBody(PassthroughModel):
 
 
 class SunConfig(ScenarioModel):
-    """Fixed inertial sun position for sensors and SRP when SPICE is off."""
+    """A fixed inertial Sun position [m], for a scenario without SPICE ephemerides."""
 
-    position: Vec3 = [1.496e11, 0.0, 0.0]
+    position: Vec3
 
 
 class SpiceConfig(ScenarioModel):
@@ -190,7 +190,8 @@ class WorldSection(ScenarioModel):
         central_body: Central body; created from presets if not in ``gravities``.
         epoch: SPICE time string, e.g. ``"2026-01-01 00:00:00.0 TDB"``;
             required with SPICE and also sets the WMM epoch.
-        sun: Fixed sun position; ignored when SPICE provides the sun.
+        sun: A fixed Sun, set on purpose; ignored when SPICE provides the sun. Without
+            either, a scenario that needs the Sun does not build.
         ephemeris_errors: Errors on the ephemerides the flight software reads.
     """
 
@@ -198,5 +199,5 @@ class WorldSection(ScenarioModel):
     gravities: list[GravityBody] = Field(default_factory=list)
     epoch: str | None = None
     spice: SpiceConfig = Field(default_factory=SpiceConfig)
-    sun: SunConfig = Field(default_factory=SunConfig)
+    sun: SunConfig | None = None
     ephemeris_errors: list[EphemerisErrors] = Field(default_factory=list)

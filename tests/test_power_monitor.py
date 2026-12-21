@@ -37,7 +37,11 @@ def document(power: dict | None) -> dict:
     }
     if power is not None:
         craft["power"] = power
-    return {"simulation": {"duration": 120.0}, "spacecraft": [craft]}
+    return {
+        "simulation": {"duration": 120.0},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
+        "spacecraft": [craft],
+    }
 
 
 def budget(monitor: dict | None = None) -> dict:

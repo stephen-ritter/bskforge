@@ -62,6 +62,7 @@ def run(spacecraft: list[dict], duration: float = 2.0) -> dict:
     """Run the pair at a 1 ms step: the potentials settle in milliseconds."""
     doc = {
         "simulation": {"duration": duration, "dt": {"dynamics": 0.001, "fsw": 0.01}},
+        "world": {"sun": {"position": [1.496e11, 0.0, 0.0]}},
         "spacecraft": spacecraft,
     }
     return ScenarioRunner(validate_scenario(doc)).run().frames
