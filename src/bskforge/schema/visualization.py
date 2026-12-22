@@ -56,7 +56,8 @@ class CameraSection(ScenarioModel):
         camera_pos_B: Camera origin in the body frame [m].
         resolution: Rendered image size (width, height) [px].
         field_of_view: Full field of view [rad].
-        sky_box: Skybox name for the rendered scene.
+        sky_box: Background behind the scene: ``"black"``, ``"ESO"`` (the
+            ESO Milky Way) or ``"NASA_SVS"`` (the NASA SVS starmap).
         save_images: Write every received frame to disk as PNG.
         save_dir: Saved-image filename prefix (the directory must exist).
         record_rate: Store every Nth captured frame; 0 stores nothing.
@@ -78,7 +79,11 @@ class CameraSection(ScenarioModel):
     camera_pos_B: tuple[float, float, float] = (0.0, 0.0, 0.0)
     resolution: tuple[int, int] = (512, 512)
     field_of_view: float = Field(math.radians(50.0), gt=0, lt=math.pi)
-    sky_box: str = "black"
+    sky_box: Literal["black", "ESO", "NASA_SVS"] = Field(
+        "black",
+        description="Background behind the scene: black, the ESO Milky Way "
+        "or the NASA SVS starmap",
+    )
     save_images: bool = False
     save_dir: str | None = None
     record_rate: int = Field(
