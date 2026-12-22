@@ -2270,7 +2270,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `camera_pos_B` | array[table] | `[0.0, 0.0, 0.0]` |  |  |
 | `resolution` | array[table] | `[512, 512]` |  |  |
 | `field_of_view` | float | `0.8726646259971648` |  |  |
-| `sky_box` | str | `'black'` |  |  |
+| `sky_box` | `black` / `ESO` / `NASA_SVS` | `'black'` |  | Background behind the scene: black, the ESO Milky Way or the NASA SVS starmap |
 | `save_images` | bool | `False` |  |  |
 | `save_dir` | str / `null` | `None` |  |  |
 | `record_rate` | int | `0` |  | Store every Nth captured frame; 0 stores nothing |

@@ -93,6 +93,14 @@ class TestValidation:
         doc = camera_scenario()
         assert doc.camera[0].record_mode == "cadence"
 
+    def test_sky_box_takes_one_of_the_named_backgrounds(self):
+        """``sky_box`` accepts black, ESO and NASA_SVS and refuses any other name."""
+        assert camera_scenario().camera[0].sky_box == "black"
+        for name in ("black", "ESO", "NASA_SVS"):
+            assert camera_scenario(sky_box=name).camera[0].sky_box == name
+        with pytest.raises(ConfigError, match="sky_box"):
+            camera_scenario(sky_box="milkyway")
+
     def test_snap_mode_needs_a_recorder(self):
         """Trigger-only recording writes images, so it needs a store."""
         doc = camera_scenario(record_mode="snap", store=[RECORDER])
