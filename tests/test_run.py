@@ -1869,6 +1869,23 @@ class TestMonteCarlo:
             },
         }
 
+    def test_workers_retire_after_their_runs(self, tmp_path, monkeypatch):
+        """``runs_per_worker`` reaches the controller."""
+        from Basilisk.utilities.MonteCarlo.Controller import Controller
+
+        seen = []
+        real = Controller.setMaxTasksPerChild
+        monkeypatch.setattr(
+            Controller,
+            "setMaxTasksPerChild",
+            lambda self, count: (seen.append(count), real(self, count))[1],
+        )
+        doc = self._campaign_config(tmp_path)
+        doc["monte_carlo"].update(threads=2, runs_per_worker=1)
+        result = run_monte_carlo(validate_scenario(doc))
+        assert seen == [1], f"workers were limited to {seen}"
+        assert len(result.summary) == result.runs, result.summary
+
     def test_campaign_variates_the_state(self, tmp_path):
         config = validate_scenario(self._campaign_config(tmp_path))
         result = run_monte_carlo(config)
