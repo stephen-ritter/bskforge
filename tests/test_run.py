@@ -299,6 +299,8 @@ class TestRun:
                     "chaser.state",
                     "chaser.dock_force",
                     "dock.status",
+                    "dock.load",
+                    "dock.peak_load",
                     "pair.rel_chaser",
                     "collision.station.chaser",
                 },
