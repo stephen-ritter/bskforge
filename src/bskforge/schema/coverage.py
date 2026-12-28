@@ -140,6 +140,12 @@ class VehicleAccessConfig(PassthroughModel):
         half_angle_deg: Cone half-angle [deg], with ``boresight_B``.
         sun_half_angle_deg: Largest Sun incidence on the boresight [deg].
         min_illumination: Least eclipse illumination factor, 0 to 1.
+        max_view_angle_deg: Largest angle from ``boresight_B``, taken as a surface
+            normal, to the other vehicle [deg].
+        avoid_glare: Refuse access while the Sun's mirror reflection off the
+            surface points at the other vehicle.
+        glare_threshold: Cosine of the angle from that reflection within which
+            the view counts as glare.
     """
 
     name: str = "access"
@@ -150,6 +156,9 @@ class VehicleAccessConfig(PassthroughModel):
     max_range: float | None = Field(None, gt=0, description="Max range [m]")
     sun_half_angle_deg: float | None = Field(None, gt=0, le=180)
     min_illumination: float | None = Field(None, ge=0, le=1)
+    max_view_angle_deg: float | None = Field(None, gt=0, le=180)
+    avoid_glare: bool = False
+    glare_threshold: float = Field(0.95, gt=0, lt=1)
 
     @model_validator(mode="after")
     def _check(self) -> VehicleAccessConfig:
@@ -158,6 +167,13 @@ class VehicleAccessConfig(PassthroughModel):
         if self.sun_half_angle_deg is not None and self.boresight_B is None:
             raise ValueError(
                 "sun_half_angle_deg measures the Sun from boresight_B, which is unset"
+            )
+        if self.boresight_B is None and (
+            self.max_view_angle_deg is not None or self.avoid_glare
+        ):
+            raise ValueError(
+                "max_view_angle_deg and avoid_glare take boresight_B as the "
+                "surface normal, which is unset"
             )
         if len(set(self.vehicles)) != len(self.vehicles):
             raise ValueError(f"vehicles lists a vehicle twice: {self.vehicles}")

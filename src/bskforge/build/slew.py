@@ -85,14 +85,12 @@ def build_constrained_slew(
     """The configured planner and the model that runs it."""
     planner = constrainedAttitudeManeuver.ConstrainedAttitudeManeuver(guid.grid)
     planner.ModelTag = f"{prefix}_constrainedAttitudeManeuver"
-    # Basilisk 2.12.2 leaves these unset; zone inputs set them when written.
-    planner.constraints.keepOut = False
-    planner.constraints.keepIn = False
     planner.sigma_BN_goal = [float(v) for v in guid.sigma_BN_goal]
     planner.omega_BN_B_goal = [float(v) for v in guid.omega_BN_B_goal]
     planner.avgOmega = float(np.radians(guid.avg_rate_deg_s))
     planner.BSplineType = 0 if guid.spline == "interpolate" else 1
-    planner.costFcnType = 0 if guid.cost == "distance" else 1
+    planner.costFcnType = 1 if guid.cost == "effort" else 0
+    planner.useShortestPath = guid.cost == "shortest"
     planner.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     planner.vehicleConfigInMsg.subscribeTo(bundle.veh_config_msg)
     # The planner checks both zone inputs; an unwritten message means no zone.

@@ -27,6 +27,9 @@ class WheelConfig(PassthroughModel):
         max_torque: Motor torque limit; ``None`` uses the factory default.
         jitter_model: Jitter model for the effector integration.
         initial_speed: Wheel speed at ``Reset()``.
+        mass: Wheel mass. It counts with ``own_mass``, and with
+            ``jitter_model = "speedDependent"``, where unset is Basilisk's 1 kg.
+        position_B: Wheel centre in the body frame [m]; the origin when unset.
         params: Extra keyword arguments forwarded to
             :meth:`simIncludeRW.rwFactory.create` (e.g. ``fCoulomb``,
             ``rWB_B``, ``useRWfriction``).
@@ -38,6 +41,16 @@ class WheelConfig(PassthroughModel):
     max_torque: float | None = Field(None, gt=0, description="Motor torque limit [Nm]")
     jitter_model: Literal["none", "constant", "speedDependent"] = "none"
     initial_speed: float = Field(0.0, description="Initial wheel speed [rpm]")
+    mass: float | None = Field(None, gt=0, description="Wheel mass [kg]")
+    position_B: Vec3 | None = None
+
+    @model_validator(mode="after")
+    def _params_leave_mass_to_its_fields(self) -> WheelConfig:
+        if "mass" in self.params:
+            raise ValueError("a wheel's params cannot set its mass; use mass")
+        if self.position_B is not None and "rWB_B" in self.params:
+            raise ValueError("a wheel takes position_B or params rWB_B, not both")
+        return self
 
 
 class WheelVoltageConfig(ScenarioModel):
@@ -84,6 +97,10 @@ class ReactionWheelsConfig(PassthroughModel):
         voltage: Drive the motors through a voltage.
         encoder: Give the flight software encoder-measured wheel speeds.
         recorder: Recorder for the aggregate wheel-speed message.
+        own_mass: Count each wheel's mass, position and inertia in the vehicle's.
+            The hub's mass properties then leave the wheels out, and every wheel
+            gives its ``mass``. Wheels with
+            ``jitter_model = "speedDependent"`` always count their own.
     """
 
     type: Literal["reactionWheels"] = "reactionWheels"
@@ -91,6 +108,7 @@ class ReactionWheelsConfig(PassthroughModel):
     inertia: float = Field(0.01, gt=0, description="Spin inertia Js [kg*m^2]")
     voltage: WheelVoltageConfig | None = None
     encoder: WheelEncoderConfig | None = None
+    own_mass: bool = False
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
     @model_validator(mode="after")
@@ -99,6 +117,10 @@ class ReactionWheelsConfig(PassthroughModel):
             raise ValueError(
                 "a reactionWheels effector needs at least one "
                 "[[spacecraft.effectors.wheels]] entry"
+            )
+        if self.own_mass and any(wheel.mass is None for wheel in self.wheels):
+            raise ValueError(
+                "own_mass counts each wheel's mass; set mass on every wheel"
             )
         volts = self.voltage
         if volts is None:

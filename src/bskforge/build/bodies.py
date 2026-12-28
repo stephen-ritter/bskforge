@@ -506,7 +506,7 @@ class _StepperRotation(sysModel.SysModel):
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
         state = self.motor()
-        payload = messaging.PrescribedRotationMsgPayload()  # ty: ignore
+        payload = messaging.PrescribedRotationMsgPayload()
         payload.sigma_PM = list(rbk.PRV2MRP(state.theta * self.axis))
         payload.omega_PM_P = list(state.thetaDot * self.axis)
         payload.omegaPrime_PM_P = list(state.thetaDDot * self.axis)

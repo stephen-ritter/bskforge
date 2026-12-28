@@ -1,0 +1,52 @@
+# A telescope at a dark site: `[ground_station.optical]` and `.telescope`.
+#
+# The Sun is 20 deg below the station's horizon, so vehicles overhead are lit
+# against a dark sky. `gs_site.<vehicle>.optical` is 1 for both. The telescope
+# slews to `target`, rising through the station's sky, and follows it.
+
+[simulation]
+name = "ground-telescope"
+duration = 300.0
+dt = { dynamics = 1.0, fsw = 1.0 }
+
+[world]
+central_body = "earth"
+
+[world.sun]
+position = [-5.1165485e10, -1.4057604e11, 0.0]
+
+[[ground_station]]
+name = "site"
+lat = 0.0
+long = 0.0
+min_elevation = 10.0
+
+[ground_station.optical]
+max_sun_elevation_deg = -12.0
+min_sun_separation_deg = 30.0
+
+[ground_station.telescope]
+target = "target"
+max_rate_deg_s = [3.0, 3.0]
+initial_deg = [0.0, 45.0]
+
+[[spacecraft]]
+name = "target"
+ground_stations = ["site"]
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 8378137.0
+i = 20.0
+trueAnomaly = 350.0
+
+[[spacecraft]]
+name = "other"
+ground_stations = ["site"]
+
+[spacecraft.orbit]
+type = "elements"
+[spacecraft.orbit.elements]
+a = 8878137.0
+trueAnomaly = 5.0

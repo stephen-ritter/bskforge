@@ -88,7 +88,7 @@ def build_reaction_wheels(
     factory = simIncludeRW.rwFactory()
     for index, wheel in enumerate(cfg.wheels):
         label = _wheel_label(wheel, index)
-        factory.create(
+        device = factory.create(
             "custom",
             list(wheel.direction_B),
             Js=cfg.inertia,
@@ -101,9 +101,14 @@ def build_reaction_wheels(
             label=label,
             **wheel.params,
         )
+        if wheel.mass is not None:
+            device.mass = wheel.mass
+        if wheel.position_B is not None:
+            device.rWB_B = list(wheel.position_B)
 
     rw_effector = reactionWheelStateEffector.ReactionWheelStateEffector()
     rw_effector.ModelTag = f"{bundle.config.name}_rwEff"
+    rw_effector.includeWheelMassProperties = cfg.own_mass
     factory.addToSpacecraft(rw_effector.ModelTag, rw_effector, bundle.sc)
     ctx.add_dyn(rw_effector)
     ctx.register_tag(rw_effector.ModelTag, rw_effector)
@@ -313,9 +318,7 @@ def build_cmgs(ctx: SimContext, bundle: SpacecraftBundle, cfg: CmgsConfig) -> No
     cfg_msg = fswSetupVSCMGs.writeConfigMessage()
     fswSetupVSCMGs.clearSetup()
     # zero motor torques until an allocation or the scenario drives the set
-    idle = messaging.VSCMGArrayTorqueMsg().write(
-        messaging.VSCMGArrayTorqueMsgPayload()  # ty: ignore
-    )
+    idle = messaging.VSCMGArrayTorqueMsg().write(messaging.VSCMGArrayTorqueMsgPayload())
     effector.cmdsInMsg.subscribeTo(idle)
     bundle.sc.addStateEffector(effector)
     ctx.add_dyn(effector)
@@ -337,7 +340,7 @@ def _cmg_axes(device: CmgDevice) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def _cmg_payload(device: CmgDevice, gg: Any, gs: Any, gt: Any) -> Any:
     """Return the effector's ``VSCMGConfigMsgPayload`` for one gyro."""
-    gyro = messaging.VSCMGConfigMsgPayload()  # ty: ignore
+    gyro = messaging.VSCMGConfigMsgPayload()
     gyro.rGB_B = [[float(c)] for c in device.position_B]
     gyro.gsHat0_B = [[float(c)] for c in gs]
     gyro.gtHat0_B = [[float(c)] for c in gt]

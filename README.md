@@ -68,6 +68,17 @@ Multiple vehicles are declared with additional `[[spacecraft]]` tables; global
 `[world]` / `[environment]` defaults can be overridden per vehicle. Scenario
 files can inherit from another file with `extends = "base.toml"`.
 
+An orbit can also come from an Orbit Mean-Elements Message, as CelesTrak serves
+them (XML, JSON, CSV or KVN). The record is a state at its own epoch, so
+`[world].epoch` must match it to a second; the error names the epoch to set.
+
+```toml
+[spacecraft.orbit]
+type = "omm"
+file = "iss.json"
+norad_id = "25544"   # or object_name; a file with one record needs neither
+```
+
 A scenario with anything that reads the Sun (sun sensors, solar radiation
 pressure, eclipse, power, thermal, a module reading `"ephemeris.sun"`) places
 it: `[world.spice] enabled = true` with an `epoch` and `"sun"` in
@@ -123,6 +134,14 @@ tx_power = 100.0
 bandwidth and noise temperature, so two vehicles at one station share access
 but lose signal at different times. `LinkBudget` is built per antenna pair,
 while one `GroundLocation` serves every vehicle that references the station.
+
+`[ground_station.optical]` adds `gs_<station>.<vehicle>.optical` for each of
+those vehicles (`groundOpticalVisibility`): 1 while the station is dark, the
+vehicle is sunlit and the line of sight clears the Sun. It ignores the horizon,
+which access covers. `[ground_station.telescope]` mounts a telescope that slews
+to one of them and follows it while both hold (`groundTelescope`), recorded as
+`gs_<station>.telescope_azimuth` and `gs_<station>.telescope_elevation`. See
+[`examples/ground_telescope.toml`](examples/ground_telescope.toml).
 
 Basilisk reports the carrier-to-noise ratio; bskforge does not compare it.
 `min_cnr_db` is passed through for consumers, and so is `rate_steps`, a list
@@ -219,6 +238,10 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
 
 ## Propellant and mass
 
+- Reaction wheels count toward the vehicle's mass properties through the hub.
+  With `own_mass = true` on the set the hub leaves them out and each wheel brings
+  its own `mass` at `position_B`. Wheels with `jitter_model = "speedDependent"`
+  always do.
 - `fuel_tank.slosh` adds sloshing propellant to a thruster set's tank: a `spring`
   mass along one axis (`linearSpringMassDamper`) or a `pendulum` about the tank
   center (`sphericalPendulum`). Each mass adds to `fuel_mass`; modules are
@@ -322,6 +345,12 @@ short of them; see the hulls in [`examples/docking.toml`](examples/docking.toml)
   `density` and `temperature_K` profile. MSIS reads a CelesTrak
   `space_weather_file` by date in place of fixed `ap` and `f107`.
   `wind = "corotating"` gives drag the velocity of air turning with the planet.
+  `midpoint = true` gives drag the density and wind halfway through each
+  dynamics step, which cuts its step error at steps up to about 2 s; the
+  position is advanced in a straight line, so at 5 s and more it does worse than
+  the default. `oblate = true` measures altitude from the ellipsoid (Earth and
+  Mars). MSIS also takes `solar_time = "apparent"`, and `ap_history = true` to
+  read the 3-hourly Ap of its `space_weather_file`.
 - `[environment.solar_flux]` and `[environment.earth_radiation]` record the
   sunlight, and the Earth's reflected light and infrared, at each vehicle
   (`<vehicle>.solar_flux`, `<vehicle>.earth_radiation`).
@@ -392,7 +421,9 @@ density in stationary form (`std`, `time_constant`):
   listed points first, then the grid row by row from its southwest corner.
 - `[[spacecraft.vehicle_access]]` reports line of sight to other vehicles past
   the central body (`spacecraftLocation`), optionally inside a sensor cone,
-  within a range, and lit, as `<vehicle>.<name>.<other>`.
+  within a range, and lit, as `<vehicle>.<name>.<other>`. With `boresight_B` as a
+  surface normal, `max_view_angle_deg` limits how obliquely the surface is seen
+  and `avoid_glare` refuses the Sun's mirror reflection.
 
 See [`examples/coverage.toml`](examples/coverage.toml).
 
@@ -456,7 +487,7 @@ an impulse at its time and recorded as `<vehicle>.<name>.burn`:
   recorded as `<vehicle>.<name>_arrival.burn`. `arrival_velocity_S` sets that
   burn's velocity relative to the central body's turning surface, east, north
   and up at `target_N` (`lambertSurfaceRelativeVelocity`); the central body
-  needs an ephemeris.
+  needs an ephemeris. `direction = "retrograde"` flies the other way round.
 - `type = "impulse"` applies `dv` at `at`, in the `inertial` frame, the `hill`
   frame (radial, along-track, orbit normal) or the `body` frame.
 - `execution = "thrusters"` flies a maneuver's burns on the vehicle's thruster
@@ -482,7 +513,9 @@ Each names another vehicle:
   `gain` (3x6) times the vehicle's Hill-frame state relative to `chief`, each
   component within `mrp_limit`; the state is recorded as `<vehicle>.hill_state`;
 - translation `type = "inertialCartFeedback"` holds `offset_N` from `target`
-  with an ideal inertial force (gains `k`, `p`);
+  with an ideal inertial force (gains `k`, `p`), or flies an `approach` around
+  it: an arc, a straight line in and a hold (`arcLineHoldRef`), recorded as
+  `<vehicle>.approach`;
 - translation `type = "etSphericalControl"` holds a charged servicer
   `distance_m` from a charged `debris` at Basilisk's `theta_deg` and `phi_deg`,
   with an ideal inertial force that accounts for the electrostatic force; both
@@ -781,6 +814,7 @@ Every example is executed by the test suite:
 | `guidance_laws.toml` | `velocityPoint`/`hillPoint` guidance with rateServo/mrpPD |
 | `ground_pointing.toml` | `locationPointing` over a ground site (SPICE planet), a camera gated by pointing |
 | `ground_access.toml` | `[[ground_station]]` registry, per-vehicle access |
+| `ground_telescope.toml` | a dark site sees two sunlit vehicles and its telescope follows one |
 | `comm_links.toml` | station link + crosslink RF link budgets |
 | `relay_chain.toml` | crosslink → station-link relay chain with formation states |
 | `formation_flying.toml` | barycenter + Hill-frame relative states |
@@ -861,8 +895,10 @@ reaction-wheel momentum management (`thrMomentumDumping`, `thrustRWDesat`,
 `mtbMomentumManagementSimple`, `mtbMomentumManagement`, `mtbFeedforward`) and
 null-space desaturation, platform motors scheduled by `torqueScheduler`,
 multi-spacecraft scenarios, RF comm links (spacecraft/ground antennas
-with a full `linkBudget` chain) and formation flying (mass-weighted
-barycenter plus Hill-frame relative states), message recorders with
+with a full `linkBudget` chain), optical ground visibility and telescopes
+(`groundOpticalVisibility`, `groundTelescope`), orbits from OMM files
+(`ommHandling`) and formation flying (mass-weighted
+barycenter of states or elements plus Hill-frame relative states), message recorders with
 CSV/parquet/npz export, scene-stream visualization hooks including
 renderer-fed camera instruments (`[[camera]]`, images arrive on
 `opnavImageOutMsg`), Monte Carlo
@@ -932,22 +968,18 @@ probed; the failure message says what to change.
 
 | Workaround | Basilisk behavior | Guard test |
 | --- | --- | --- |
-| `build_constrained_slew` (`build/slew.py`) sets `constraints.keepOut` and `keepIn` to false before the zone inputs are read | 2.12.2's `ConstrainedAttitudeManeuver` leaves them uninitialized, so a plan with no zone can see one and find no path | `test_basilisk_still_leaves_the_slew_constraint_flags_unset` |
-| `build_small_body_waypoints` (`build/small_body.py`) feeds the waypoint law the measured body ephemeris, not the EKF's | 2.12.2's `SmallBodyNavEKF` copies its zeroed output over its input for the body's position and velocity, so `asteroidEphemerisOutMsg` sits at the origin | `test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin` |
-| `surface_msgs` (`build/surface.py`) writes each facet's body-frame geometry at its zero angle before the run | 2.12.2's `FacetedSpacecraftModel` writes its facets only when it updates, while `FacetedSpacecraftProjectedArea` and `FacetedSRPEffector` refuse at reset a facet not yet written | `test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset` |
-| `_PlanetLabel` (`build/opnav.py`) relabels each circle or limb finding with the target body | 2.12.2's `houghCircles`, `limbFinding` and `centerRadiusCNN` label every finding as Mars, and the measurement modules take the body's radius from that label | `test_basilisk_still_labels_every_circle_as_mars` |
-| `JointSwitch` (`build/constraints.py`) opens a joint by dropping its gains to `OPEN_GAIN` and closes it by restoring `alpha**2` and `2*beta` | 2.12.2 applies `constraintDynamicEffector` loads whatever `effectorStatusInMsg` says; upstream #1393, on `develop` after 2.12.2, gates them | `test_basilisk_still_applies_joint_loads_whatever_its_status_says` |
+| `surface_msgs` (`build/surface.py`) writes each facet's body-frame geometry at its zero angle before the run | 2.13.0's `FacetedSpacecraftModel` writes its facets only when it updates, while `FacetedSpacecraftProjectedArea` and `FacetedSRPEffector` refuse at reset a facet not yet written | `test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset` |
+| `_PlanetLabel` (`build/opnav.py`) relabels each circle or limb finding with the target body | 2.13.0's `houghCircles`, `limbFinding` and `centerRadiusCNN` label every finding as Mars, and the measurement modules take the body's radius from that label | `test_basilisk_still_labels_every_circle_as_mars` |
 
 ### Modules not exposed
 
 `sunSafeACS` and `dvAttEffect` take their thruster map in a `ThrustGroupData`
-that 2.12.2 does not wrap for Python, so no map can be set and no group output
+that 2.13.0 does not wrap for Python, so no map can be set and no group output
 subscribed; `test_basilisk_still_hides_the_thrust_group_data` fails once it is
 wrapped. `ephemDifference` and `navAggregate` reshape messages bskforge already
 wires directly.
 
-`headingSuKF` overflows a buffer in its covariance update in 2.12.2 (fixed
-upstream in #1597) and leaves the heading on its first measurement;
+`headingSuKF` diverges after its first measurement and ends in NaN in 2.13.0;
 `test_basilisk_still_diverges_the_heading_filter` fails once it tracks.
 `pixelLineBiasUKF` predicts the circle centre mirrored from where
 `pixelLineConverter` places it, so its bias soaks up twice the centre offset;

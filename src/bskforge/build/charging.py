@@ -78,7 +78,7 @@ def build_charging(ctx: SimContext) -> None:
         volt_msg = solved.get(name)
         if volt_msg is None:
             volt_msg = messaging.VoltMsg().write(
-                messaging.VoltMsgPayload(voltage=float(cfg.voltage or 0.0))  # ty: ignore
+                messaging.VoltMsgPayload(voltage=float(cfg.voltage or 0.0))
             )
             ctx.hold(volt_msg)
         msm.voltInMsgs[index].subscribeTo(volt_msg)
@@ -175,7 +175,7 @@ def _exposed_areas(ctx: SimContext, bundle: SpacecraftBundle) -> tuple[Any, Any]
         fixed = []
         for area in (cfg.surface_area, cfg.sunlit_area):
             msg = messaging.ProjectedAreaMsg().write(
-                messaging.ProjectedAreaMsgPayload(area=float(area or 0.0))  # ty: ignore
+                messaging.ProjectedAreaMsgPayload(area=float(area or 0.0))
             )
             ctx.hold(msg)
             fixed.append(msg)

@@ -250,6 +250,9 @@ def _build_lambert(
         planner.useSolverGoodingMethod()
     else:
         planner.useSolverIzzoMethod()
+    planner.setTransferDirection(
+        messaging.RETROGRADE if cfg.direction == "retrograde" else messaging.PROGRADE
+    )
     planner.navTransInMsg.subscribeTo(nav)
 
     solver = lambertSolver.LambertSolver()
@@ -409,7 +412,7 @@ class BurnFiring(sysModel.SysModel):
             )
             seconds = min(1.5 * self.period_s, max(owed, 0.0) * 1.01 * mass / thrust)
             on[: len(mask)] = np.maximum(on[: len(mask)], mask * seconds)
-        payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()
         payload.OnTimeRequest = [float(v) for v in on]
         self.thrCmdOutMsg.write(payload, CurrentSimNanos, self.moduleID)
 

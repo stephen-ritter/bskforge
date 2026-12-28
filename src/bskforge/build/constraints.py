@@ -85,21 +85,17 @@ def _build_joint(ctx: SimContext, joint: ConstraintConfig) -> None:
         ctx.bundles[joint.child].sc.scStateOutMsg,
     )
     switch.ModelTag = f"{joint.name}_switch"
+    effector.effectorStatusInMsg.subscribeTo(switch.statusOutMsg)
     ctx.add_dyn(switch, priority=100)
     ctx.register_tag(switch.ModelTag, switch)
     ctx.add_scenario_recorder(f"{joint.name}.status", switch.statusOutMsg)
     ctx.bundles[joint.parent].held.extend([effector, switch])
 
 
-#: Gain an open joint holds; Basilisk refuses zero gains.
-OPEN_GAIN = 1e-12
-
-
 class JointSwitch(sysModel.SysModel):
     """Open and close a joint: release at a time or on command, close on capture.
 
-    Basilisk 2.12.2 applies a joint's loads whatever ``effectorStatusInMsg``
-    says, so an open joint holds its gains at ``OPEN_GAIN`` instead.
+    The effector reads ``statusOutMsg`` and applies no load while it is ``0``.
 
     Attributes:
         statusInMsg: ``0`` releases the joint and disarms capture; ``1`` arms
@@ -115,7 +111,7 @@ class JointSwitch(sysModel.SysModel):
     def __init__(
         self, effector: Any, joint: ConstraintConfig, parent_msg: Any, child_msg: Any
     ) -> None:
-        """Watch ``effector`` and the two vehicles' states."""
+        """Watch the two vehicles' states."""
         super().__init__()
         self.effector = effector
         self.joint = joint
@@ -130,7 +126,6 @@ class JointSwitch(sysModel.SysModel):
         self.armed = joint.capture is not None
         self.measures: dict[str, float] = {}
         self.events: list[tuple[float, str]] = []
-        self._applied: bool | None = None
         self._last_status: int | None = None
         self._p1 = np.asarray(joint.parent_point_B, dtype=float) + np.asarray(
             joint.offset_B, dtype=float
@@ -139,7 +134,7 @@ class JointSwitch(sysModel.SysModel):
         self._dcm_b2b1 = rbk.MRP2C(np.asarray(joint.sigma_child_parent, dtype=float))
 
     def Reset(self, CurrentSimNanos: int) -> None:
-        """Publish the starting state; the gains follow on the first step."""
+        """Publish the starting state."""
         self._write(CurrentSimNanos)
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
@@ -155,7 +150,6 @@ class JointSwitch(sysModel.SysModel):
             if not self.docked and self.armed and self._captured():
                 self.docked = True
                 self.events.append((time_s, "capture"))
-        self._set_gains()
         self._write(CurrentSimNanos)
 
     def _read_command(self, time_s: float) -> None:
@@ -205,23 +199,12 @@ class JointSwitch(sysModel.SysModel):
         limits = capture.model_dump()
         return all(self.measures[key] <= limits[key] for key in limits)
 
-    def _set_gains(self) -> None:
-        if self._applied is self.docked:
-            return
-        if self.docked:
-            stiffness, damping = self.joint.alpha**2, 2.0 * self.joint.beta
-        else:
-            stiffness = damping = OPEN_GAIN
-        self.effector.setK_d(stiffness)
-        self.effector.setC_d(damping)
-        self.effector.setK_a(stiffness)
-        self.effector.setC_a(damping)
-        self._applied = self.docked
-
     def _write(self, CurrentSimNanos: int) -> None:
         payload = messaging.DeviceStatusMsgPayload()
         payload.deviceStatus = int(self.docked)
         self.statusOutMsg.write(payload, CurrentSimNanos, self.moduleID)
+        # The effector updates after the vehicles integrate, a step too late.
+        self.effector.readInputMessage()
 
 
 def _groups(joints: list[ConstraintConfig], order: list[str]) -> list[list[str]]:

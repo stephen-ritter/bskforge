@@ -183,7 +183,7 @@ def build_thruster_arms(
     thrust_gates = [_gateway(ctx) for _ in arms.arms]
     hub_gates = [_gateway(ctx) for _ in range(3)]
     on_times = messaging.THRArrayOnTimeCmdMsg()
-    on_times.write(messaging.THRArrayOnTimeCmdMsgPayload())  # ty: ignore
+    on_times.write(messaging.THRArrayOnTimeCmdMsgPayload())
     ctx.hold(on_times)
     for spec, handle, gate in zip(arms.joints, joints, joint_gates, strict=True):
         actuator = _joint_actuator(cfg, scene, spec, handle)
@@ -217,7 +217,7 @@ def build_thruster_arms(
     error.attRefInMsg.subscribeTo(attitude.attRefOutMsg)
     record("arms_attitude_error", error.attGuidOutMsg)
 
-    config = messaging.VehicleConfigMsgPayload()  # ty: ignore
+    config = messaging.VehicleConfigMsgPayload()
     config.massSC = arms.hub_mass + sum(m.mass for a in arms.arms for m in a.masses)
     config.ISCPntB_B = np.diag(arms.inertia).ravel().tolist()
     config_msg = messaging.VehicleConfigMsg().write(config)
@@ -363,7 +363,7 @@ def _joint_actuator(cfg: MujocoScene, scene: Any, spec: ArrayJoint, joint: Any) 
 def _gateway(ctx: SimContext) -> Any:
     """A zero ``SingleActuatorMsg`` that several models write."""
     msg = messaging.SingleActuatorMsg()
-    msg.write(messaging.SingleActuatorMsgPayload())  # ty: ignore
+    msg.write(messaging.SingleActuatorMsgPayload())
     ctx.hold(msg)
     return msg
 
@@ -436,7 +436,7 @@ def _compensator(
 
 def _arm_config(arms: MujocoThrusterArms) -> Any:
     """The ``THRArmConfigMsgPayload`` of the arms, one tree, arms in order."""
-    payload = messaging.THRArmConfigMsgPayload()  # ty: ignore
+    payload = messaging.THRArmConfigMsgPayload()
     payload.hubMass = arms.hub_mass
     _fill(payload.r_BcB_B, arms.hub_com_B)
     names = [
@@ -540,7 +540,7 @@ class _VehicleState(sysModel.SysModel):
         weights = self.masses / self.masses.sum()
         centres = [msg.read() for msg in self.centres]
         hub = self.hub.read()
-        payload = messaging.SCStatesMsgPayload()  # ty: ignore
+        payload = messaging.SCStatesMsgPayload()
         payload.r_BN_N = (weights @ np.array([c.r_BN_N for c in centres])).tolist()
         payload.v_BN_N = (weights @ np.array([c.v_BN_N for c in centres])).tolist()
         payload.sigma_BN = list(hub.sigma_BN)
@@ -561,7 +561,7 @@ class _ReferencePoint(sysModel.SysModel):
     def UpdateState(self, CurrentSimNanos: int) -> None:
         state = self.centre.read()
         r = np.asarray(state.r_BN_N, float)
-        payload = messaging.TransRefMsgPayload()  # ty: ignore
+        payload = messaging.TransRefMsgPayload()
         payload.r_RN_N = (r + self.offset).tolist()
         payload.v_RN_N = list(state.v_BN_N)
         payload.a_RN_N = (-self.mu * r / np.linalg.norm(r) ** 3).tolist()
@@ -610,7 +610,7 @@ class _ArmSequence(sysModel.SysModel):
 
     def _enter(self, mode: int, now: int) -> None:
         for gate in self.gates:
-            gate.write(messaging.SingleActuatorMsgPayload(), now)  # ty: ignore
+            gate.write(messaging.SingleActuatorMsgPayload(), now)
         if mode == MOVING:
             self.sim.enableTask(self.motion_task)
         else:
@@ -644,7 +644,7 @@ class _ArmSequence(sysModel.SysModel):
             self._enter(MOVING, CurrentSimNanos)
         elif self.mode == MOVING and self._settled():
             self._enter(FIRING, CurrentSimNanos)
-            payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+            payload = messaging.THRArrayOnTimeCmdMsgPayload()
             payload.OnTimeRequest = list(self.on_times.read().OnTimeRequest)
             self.on_time_gate.write(payload, CurrentSimNanos)
             self.fired_at = CurrentSimNanos
@@ -654,6 +654,6 @@ class _ArmSequence(sysModel.SysModel):
             and all(abs(g.read().input) < 1e-12 for g in self.thrust_gates)
         ):
             self._enter(COASTING, CurrentSimNanos)
-        mode = messaging.SingleActuatorMsgPayload()  # ty: ignore
+        mode = messaging.SingleActuatorMsgPayload()
         mode.input = float(self.mode)
         self.modeOutMsg.write(mode, CurrentSimNanos, self.moduleID)

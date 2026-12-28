@@ -207,33 +207,16 @@ def test_a_waypoint_body_must_be_a_gravity_body():
         ScenarioRunner(validate_scenario(doc)).build()
 
 
-def test_basilisk_still_leaves_the_ekf_body_ephemeris_at_the_origin() -> None:
-    """``build/small_body.py`` feeds the waypoint law the measured body ephemeris.
-
-    Basilisk 2.12.2's ``SmallBodyNavEKF`` copies its zeroed output over its
-    input for the body's position and velocity. When this fails, the EKF's
-    ``asteroidEphemerisOutMsg`` carries them: the law can read it instead.
-    """
-    ctx = (
-        ScenarioRunner(
-            validate_scenario(
-                document(small_body_nav={"type": "smallBodyNavEKF", "body": "eros"})
-            )
-        )
-        .build()
-        .context
+@pytest.mark.parametrize("kind", ["smallBodyNavEKF", "smallBodyNavUKF"])
+def test_each_filter_takes_the_bodys_gravity(kind):
+    """``mu_ast`` has no Basilisk default, so the build sets it from the world."""
+    doc = document(small_body_nav={"type": kind, "body": "eros"})
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    expected = next(
+        b.mu for b in ctx.config.world.gravities if b.name.lower() == "eros"
     )
-    nav = ctx.bundles["probe"].fsw["small_body_nav"]
-    recorder = nav.asteroidEphemerisOutMsg.recorder()
-    ctx.sim.AddModelToTask(ctx.sim.TaskList[0].Name, recorder)
-    ctx.sim.InitializeSimulation()
-    ctx.sim.ConfigureStopTime(macros.sec2nano(3.0))
-    ctx.sim.ExecuteSimulation()
-    position = recorder.r_BdyZero_N[-1]
-    assert np.allclose(position, 0.0), (
-        f"the EKF's body ephemeris reads {position}: Basilisk fills it; subscribe "
-        "the waypoint law to nav.asteroidEphemerisOutMsg"
-    )
+    mu = ctx.bundles["probe"].fsw["small_body_nav"].mu_ast
+    assert mu == pytest.approx(expected), f"{kind} mu {mu:g}, expected {expected:g}"
 
 
 def test_a_lambert_arrival_matches_the_turning_surface():

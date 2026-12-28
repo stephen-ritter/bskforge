@@ -126,6 +126,11 @@ def build_viz(ctx: SimContext) -> None:
         modelDictionaryKeyList=keys,
         **kwargs,
     )
+    if viz_cfg.startup_timeout_s is not None:
+        ctx.viz.startupTimeoutMs = math.ceil(viz_cfg.startup_timeout_s * 1e3)
+    if viz_cfg.frame_timeout_s is not None:
+        ctx.viz.headlessTimeoutMs = math.ceil(viz_cfg.frame_timeout_s * 1e3)
+    ctx.viz.saveCameraImagesInVizard = viz_cfg.save_camera_images
     for bundle in bundles:
         for name, _, part in bundle.viz_parts:
             vizSupport.createCustomModel(

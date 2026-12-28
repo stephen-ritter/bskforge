@@ -14,6 +14,16 @@ from Basilisk.fswAlgorithms import formationBarycenter, hillStateConverter
 from bskforge.build.context import FSW_TASK, SimContext
 from bskforge.build.fsw import ensure_trans_msg
 
+_ELEMENTS = {
+    "classical": formationBarycenter.FormationBarycenter.CLASSICAL,
+    "equinoctial_prograde": (
+        formationBarycenter.FormationBarycenter.EQUINOCTIAL_PROGRADE
+    ),
+    "equinoctial_retrograde": (
+        formationBarycenter.FormationBarycenter.EQUINOCTIAL_RETROGRADE
+    ),
+}
+
 
 def build_formations(ctx: SimContext) -> None:
     """Build every ``[[formations]]`` entry and record its outputs."""
@@ -22,6 +32,9 @@ def build_formations(ctx: SimContext) -> None:
             bary = formationBarycenter.FormationBarycenter()
             bary.ModelTag = f"{form.name}_barycenter"
             bary.mu = ctx.central_mu
+            if form.averaging != "cartesian":
+                bary.useOrbitalElements = True
+                bary.orbitalElementType = _ELEMENTS[form.averaging]
             for member in form.members:
                 bundle = ctx.bundles[member]
                 bary.addSpacecraftToModel(

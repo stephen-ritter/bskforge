@@ -201,7 +201,7 @@ class SunFromCentral(sysModel.SysModel):
     def UpdateState(self, CurrentSimNanos: int) -> None:
         """Write the Sun's state for this step."""
         central = self.reader()
-        payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+        payload = messaging.SpicePlanetStateMsgPayload()
         payload.PositionVector = [-float(x) for x in central.PositionVector]
         payload.VelocityVector = [-float(x) for x in central.VelocityVector]
         payload.J20002Pfix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -361,7 +361,7 @@ class AnalyticPlanetFeed(sysModel.SysModel):
         """Build the planet payload at ``CurrentSimNanos``."""
         theta = self.omega * CurrentSimNanos * 1e-9
         cos_t, sin_t = cos(theta), sin(theta)
-        payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+        payload = messaging.SpicePlanetStateMsgPayload()
         # J20002Pfix maps inertial to planet-fixed: a 3-rotation by theta.
         payload.J20002Pfix = [
             [cos_t, sin_t, 0.0],

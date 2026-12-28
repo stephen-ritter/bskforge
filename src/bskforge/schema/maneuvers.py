@@ -56,6 +56,7 @@ class LambertManeuver(_Execution):
         target_N: Position to reach, central-body inertial frame.
         revolutions: Whole orbits flown on the way.
         solver: ``izzo`` or ``gooding``.
+        direction: Way round the central body, about the inertial z axis.
         max_miss_m: Largest miss distance the validator accepts under the
             navigation uncertainty.
         min_radius_m: Least orbit radius on the transfer; the central body's
@@ -77,6 +78,7 @@ class LambertManeuver(_Execution):
     target_N: Vec3
     revolutions: int = Field(0, ge=0)
     solver: Literal["izzo", "gooding"] = "izzo"
+    direction: Literal["prograde", "retrograde"] = "prograde"
     max_miss_m: float = Field(1000.0, gt=0)
     min_radius_m: float | None = Field(None, gt=0)
     position_sigma_m: float = Field(1.0, ge=0)

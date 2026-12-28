@@ -51,7 +51,7 @@ def build_thruster_platform(ctx: SimContext, bundle: SpacecraftBundle) -> None:
         )
     index, device = _mounted(bundle, cfg)
     config_F = messaging.THRConfigMsg().write(
-        messaging.THRConfigMsgPayload(  # ty: ignore
+        messaging.THRConfigMsgPayload(
             rThrust_B=[float(x) for x in np.ravel(device.thrLoc_B)],
             tHatThrust_B=[float(x) for x in np.ravel(device.thrDir_B)],
             maxThrust=float(device.MaxThrust),
@@ -230,7 +230,7 @@ class _Continuous(sysModel.SysModel):
         self.cmdOutMsg = messaging.THRArrayOnTimeCmdMsg()
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
-        payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()
         on_times = [0.0] * MAX_THRUSTERS
         on_times[self.index] = self.on_time
         payload.OnTimeRequest = on_times

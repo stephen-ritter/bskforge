@@ -213,13 +213,15 @@ class MujocoWheel(ScenarioModel):
 
 
 class MujocoAttitudeControl(ScenarioModel):
-    """Hold a body's attitude with its wheels: ``[mujoco.attitude_control]``.
+    """Hold a body's attitude: ``[mujoco.attitude_control]``.
 
     ``simpleNav`` reads the body's centre of mass, ``inertial3D`` and
     ``attTrackingError`` give the error, ``mrpFeedback`` the torque and
     ``rwMotorTorque`` the wheel commands, each limited to the wheel's
-    ``max_torque``. Streams ``<scene>.attitude_error`` and
-    ``<scene>.<joint>_torque`` per wheel.
+    ``max_torque``. With ``site`` the whole torque acts there instead, as an
+    ideal actuator (``cmdTorqueBodyToTorqueAtSite``). Streams
+    ``<scene>.attitude_error`` and ``<scene>.<joint>_torque`` per wheel, or
+    ``<scene>.<site>_torque``.
 
     Attributes:
         body: Body whose attitude is held.
@@ -229,6 +231,8 @@ class MujocoAttitudeControl(ScenarioModel):
         p: Rate gain.
         ki: Integral gain; negative turns the integral off.
         wheels: The body's wheels.
+        site: Site of the body the torque acts at, in place of ``wheels``.
+        sigma_SB: Attitude of the site's frame in the body's, as MRP.
     """
 
     body: str
@@ -237,7 +241,17 @@ class MujocoAttitudeControl(ScenarioModel):
     k: float = 3.5
     p: float = 30.0
     ki: float = -1.0
-    wheels: list[MujocoWheel] = Field(min_length=1)
+    wheels: list[MujocoWheel] = Field(default_factory=list)
+    site: str | None = None
+    sigma_SB: Vec3 = [0.0, 0.0, 0.0]
+
+    @model_validator(mode="after")
+    def _one_actuator(self) -> MujocoAttitudeControl:
+        if bool(self.wheels) == (self.site is not None):
+            raise ValueError(
+                "attitude_control turns the body with wheels or at a site; give one"
+            )
+        return self
 
 
 class ElementOffsets(ScenarioModel):

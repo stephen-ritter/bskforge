@@ -202,7 +202,7 @@ def test_an_output_the_scenario_cannot_build_is_refused(change, message: str) ->
 def test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset() -> None:
     """``build/surface.py`` writes each facet's body-frame geometry before the run.
 
-    Basilisk 2.12.2's ``FacetedSpacecraftModel`` writes its facets only when it
+    Basilisk 2.13.0's ``FacetedSpacecraftModel`` writes its facets only when it
     updates, and ``FacetedSRPEffector`` refuses at reset a facet not yet written.
     When this fails, drop the up-front ``facetElementBodyOutMsgs`` writes.
     """
@@ -224,8 +224,8 @@ def test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset() -> Non
     model = facetedSpacecraftModel.FacetedSpacecraftModel()
     model.setNumTotalFacets(1)
     model.facetElementInMsgs[0].subscribeTo(facet_msg)
-    area_msg = messaging.ProjectedAreaMsg().write(messaging.ProjectedAreaMsgPayload())  # ty: ignore
-    sun = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+    area_msg = messaging.ProjectedAreaMsg().write(messaging.ProjectedAreaMsgPayload())
+    sun = messaging.SpicePlanetStateMsgPayload()
     sun.PositionVector = [1.496e11, 0.0, 0.0]
     sun_msg = messaging.SpicePlanetStateMsg().write(sun)
     srp = facetedSRPEffector.FacetedSRPEffector()
@@ -238,7 +238,7 @@ def test_basilisk_still_leaves_the_body_frame_facets_unwritten_at_reset() -> Non
     sim.AddModelToTask("task", model, 10)
     sim.AddModelToTask("task", vehicle, 0)
     sim.AddModelToTask("task", srp, 0)
-    with pytest.raises(bskLogging.BasiliskError, match="was not written"):  # ty: ignore
+    with pytest.raises(bskLogging.BasiliskError, match="was not written"):
         sim.InitializeSimulation()
 
 

@@ -96,6 +96,31 @@ def test_a_keep_out_zone_keeps_the_boresight_off_the_sun():
     assert closest > 30.0, f"boresight came {closest:.1f} deg from the Sun"
 
 
+def test_the_shortest_path_search_plans_no_longer_path_and_reaches_the_goal():
+    """``shortest`` never plans a longer path than ``distance`` round a zone."""
+    zone = {"body": "sun", "boresights": [{"boresight_B": [1, 0, 0], "fov_deg": 30.0}]}
+
+    def plan(cost: str) -> tuple[float, bool]:
+        doc = document(keep_out=zone, cost=cost)
+        ctx = ScenarioRunner(validate_scenario(doc)).build().context
+        planner = ctx.modules_by_tag["sat_constrainedAttitudeManeuver"]
+        ctx.sim.InitializeSimulation()
+        ctx.sim.ConfigureStopTime(int(25e9))
+        ctx.sim.ExecuteSimulation()
+        path = [
+            [planner.returnPathCoord(node, axis) for axis in range(3)]
+            for node in range(planner.path.N)
+        ]
+        length = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
+        return float(length), planner.useShortestPath
+
+    quick, quick_flag = plan("distance")
+    best, best_flag = plan("shortest")
+    assert (quick_flag, best_flag) == (False, True)
+    assert 0 < best <= quick + 1e-9, f"shortest {best:g}, distance {quick:g}"
+    assert_at_goal(states(keep_out=zone, cost="shortest"))
+
+
 def test_the_slew_waits_for_its_start_time():
     """Before ``at`` the reference holds the starting attitude."""
     frame = states(at=100.0)
@@ -110,21 +135,6 @@ def test_a_zone_body_needs_an_ephemeris():
     zone = {"body": "mars", "boresights": [{"boresight_B": [1, 0, 0], "fov_deg": 10.0}]}
     with pytest.raises(BuildError, match="zone body 'mars' has no ephemeris"):
         ScenarioRunner(validate_scenario(document(keep_out=zone))).build()
-
-
-def test_basilisk_still_leaves_the_slew_constraint_flags_unset() -> None:
-    """``build/slew.py`` clears ``constraints.keepOut`` and ``keepIn`` itself.
-
-    Basilisk 2.12.2's ``ConstrainedAttitudeManeuver`` does not initialize them,
-    so a plan with no zone can see one. When this fails, check whether the
-    installed Basilisk initializes them; if it does, drop the two assignments.
-    """
-    import Basilisk
-
-    assert Basilisk.__version__ == "2.12.2", (
-        f"Basilisk {Basilisk.__version__} is installed; re-check the "
-        "constrainedAttitudeManeuver workaround in build/slew.py"
-    )
 
 
 def test_a_raster_sweeps_and_repeats():

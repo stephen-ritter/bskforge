@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.fswAlgorithms import (
+    arcLineHoldRef,
     etSphericalControl,
     inertialCartFeedback,
     spacecraftReconfig,
@@ -30,6 +31,7 @@ from bskforge.build.fsw import ensure_trans_msg
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.fsw import (
+    ArcApproach,
     ElectrostaticTractorTranslation,
     InertialCartFeedbackTranslation,
     SpacecraftReconfigTranslation,
@@ -41,9 +43,9 @@ def build_inertial_cart_feedback(
 ) -> None:
     """The law and the reference that moves with its target."""
     name = bundle.config.name
-    reference = _OffsetReference(
-        ensure_trans_msg(ctx, ctx.bundles[cfg.target]), cfg.offset_N, ctx.central_mu
-    )
+    target = ensure_trans_msg(ctx, ctx.bundles[cfg.target])
+    path = _approach(ctx, bundle, cfg.approach) if cfg.approach else None
+    reference = _TargetReference(target, cfg.offset_N, ctx.central_mu, path)
     reference.ModelTag = f"{name}_cartReference"
     ctx.add_fsw(reference)
     bundle.held.append(reference)
@@ -58,11 +60,40 @@ def build_inertial_cart_feedback(
     _apply_force(ctx, bundle, law, law.forceOutMsg, cfg.params)
 
 
-class _OffsetReference(sysModel.SysModel):
-    """A ``TransRefMsg`` at a fixed inertial offset from a vehicle."""
+def _approach(ctx: SimContext, bundle: SpacecraftBundle, cfg: ArcApproach) -> Any:
+    """The arc, line and hold about the target, as a ``TransRefMsg``."""
+    path = arcLineHoldRef.ArcLineHoldRef()
+    path.ModelTag = f"{bundle.config.name}_arcLineHoldRef"
+    path.setRadius(cfg.radius_m)
+    path.setBlendEndPosition([0.0, cfg.blend_y_m, 0.0])
+    path.setFinalPosition([0.0, cfg.hold_y_m, 0.0])
+    path.setTCircle(cfg.circle_s)
+    path.setTTransition(cfg.blend_s)
+    path.setTLinear(cfg.line_s)
+    ctx.add_fsw(path)
+    ctx.register_tag(path.ModelTag, path)
+    bundle.held.append(path)
+    ctx.add_scenario_recorder(
+        f"{bundle.config.name}.approach", path.transRefOutMsg, task=FSW_TASK
+    )
+    return path.transRefOutMsg
 
-    def __init__(self, target_msg: Any, offset_N: list[float], mu: float) -> None:
+
+class _TargetReference(sysModel.SysModel):
+    """A ``TransRefMsg`` at an inertial offset, or on a path, from a vehicle."""
+
+    def __init__(
+        self,
+        target_msg: Any,
+        offset_N: list[float],
+        mu: float,
+        path_msg: Any = None,
+    ) -> None:
         super().__init__()
+        self.path = None
+        if path_msg is not None:
+            self.path = messaging.TransRefMsgReader()
+            self.path.subscribeTo(path_msg)
         self.target = messaging.NavTransMsgReader()
         self.target.subscribeTo(target_msg)
         self.offset = np.asarray(offset_N, dtype=float)
@@ -72,14 +103,20 @@ class _OffsetReference(sysModel.SysModel):
     def UpdateState(self, CurrentSimNanos: int) -> None:
         target = self.target()
         r_target = np.array(target.r_BN_N, dtype=float)
-        payload = messaging.TransRefMsgPayload()  # ty: ignore
-        payload.r_RN_N = [float(x) for x in r_target + self.offset]
-        payload.v_RN_N = list(target.v_BN_N)
+        offset, velocity, accel = self.offset, np.zeros(3), np.zeros(3)
+        if self.path is not None:
+            path = self.path()
+            offset = np.array(path.r_RN_N, dtype=float)
+            velocity = np.array(path.v_RN_N, dtype=float)
+            accel = np.array(path.a_RN_N, dtype=float)
         # The reference moves with the target, so it shares its acceleration.
         radius = np.linalg.norm(r_target)
         if radius > 0.0:
-            accel = -self.mu * r_target / radius**3
-            payload.a_RN_N = [float(x) for x in accel]
+            accel = accel - self.mu * r_target / radius**3
+        payload = messaging.TransRefMsgPayload()
+        payload.r_RN_N = [float(x) for x in r_target + offset]
+        payload.v_RN_N = [float(x) for x in np.array(target.v_BN_N) + velocity]
+        payload.a_RN_N = [float(x) for x in accel]
         self.transRefOutMsg.write(payload, CurrentSimNanos, self.moduleID)
 
 

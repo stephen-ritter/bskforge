@@ -248,7 +248,7 @@ def _add_python(ctx: SimContext, bundle: SpacecraftBundle, module: Any) -> None:
 class _PlanetLabel(sysModel.SysModel):
     """Re-publish circles or limb points labelled with the target body.
 
-    Basilisk 2.12.2's image processing labels every finding as Mars (2); the
+    Basilisk 2.13.0's image processing labels every finding as Mars (2); the
     measurement modules take the body's radius from that label.
     """
 

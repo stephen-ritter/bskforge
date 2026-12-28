@@ -26,7 +26,12 @@ from Basilisk.simulation import (
 )
 
 from bskforge.build.context import SimContext, SpacecraftBundle
-from bskforge.build.environment import ATMOSPHERE, ECLIPSE, WIND
+from bskforge.build.environment import (
+    ATMOSPHERE,
+    ECLIPSE,
+    MIDPOINT_PRIORITY,
+    WIND,
+)
 from bskforge.build.registry import apply_params
 from bskforge.errors import BuildError
 from bskforge.schema.effectors import (
@@ -99,7 +104,12 @@ def _build_drag(
         effector.windVelInMsg.subscribeTo(wind_msg)
     apply_params(effector, cfg.params, f"disturbance {effector.ModelTag!r}")
     bundle.sc.addDynamicEffector(effector)
-    ctx.add_dyn(effector)
+    env = bundle.resolved_env
+    if env is not None and env.atmosphere is not None and env.atmosphere.midpoint:
+        # The effector holds the density it last read, so it reads before the step.
+        ctx.add_dyn(effector, priority=MIDPOINT_PRIORITY - 1)
+    else:
+        ctx.add_dyn(effector)
     ctx.register_tag(effector.ModelTag, effector)
 
 
