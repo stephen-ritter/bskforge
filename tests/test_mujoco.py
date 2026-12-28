@@ -330,6 +330,26 @@ def test_wheels_hold_the_bus_to_its_reference_attitude() -> None:
     assert np.abs(torque).max() == pytest.approx(0.2), "rw1 never reaches its limit"
 
 
+def test_a_torque_at_a_site_holds_the_bus_like_the_wheels_do() -> None:
+    """A site frame turned from the body's still gets the body torque."""
+    model = Path(MODEL).with_name("mujoco_wheels.xml").read_text()
+    assert 'site name="hub_frame"' in model, "the model lost its turned site"
+    control = attitude_control()
+    del control["wheels"]
+    control |= {"site": "hub_frame", "sigma_SB": [0.0, 0.0, 0.41421356]}
+    frames = run(wheeled(600.0, attitude_control=control))
+    error = np.linalg.norm(vectors(frames["sat.attitude_error"], "sigma_BR"), axis=1)
+    assert error[0] > 0.3, f"initial error {error[0]:.3g}"
+    assert error[-1] < 1e-3, f"final error {error[-1]:.3g}"
+    assert "sat.hub_frame_torque" in frames, sorted(frames)
+
+
+def test_attitude_control_takes_wheels_or_a_site() -> None:
+    control = attitude_control() | {"site": "hub_frame"}
+    with pytest.raises(ConfigError, match="with wheels or at a site; give one"):
+        validate_scenario(wheeled(10.0, attitude_control=control))
+
+
 def test_orbit_control_steers_toward_the_offset_elements() -> None:
     """The deputy's eccentricity climbs toward the bus's plus 0.0005."""
     control = {

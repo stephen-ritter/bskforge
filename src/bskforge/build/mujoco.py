@@ -39,6 +39,7 @@ from Basilisk.simulation import (
     MJSystemMassMatrix,
     arrayMotorTorqueToSingleActuators,
     cannonballDrag,
+    cmdTorqueBodyToTorqueAtSite,
     mujoco,
     orbElemConvert,
     saturationSingleActuator,
@@ -47,6 +48,7 @@ from Basilisk.simulation import (
     svIntegrators,
     twoHingeDamper,
 )
+from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros
 
 from bskforge.build.context import FSW_TASK, SimContext
@@ -345,7 +347,7 @@ def _stochastic(scene: Any, noise: Any, keep: Any) -> Any:
 
 
 def _attitude_control(ctx: SimContext, cfg: MujocoScene, scene: Any) -> None:
-    """Flight software that holds a body's attitude with its wheels."""
+    """Flight software that holds a body's attitude, with wheels or at a site."""
     control = cfg.attitude_control
     assert control is not None
     tag = f"{cfg.name}_{control.body}"
@@ -374,7 +376,30 @@ def _attitude_control(ctx: SimContext, cfg: MujocoScene, scene: Any) -> None:
         f"{cfg.name}.attitude_error", error.attGuidOutMsg, task=FSW_TASK
     )
 
-    wheels = messaging.RWArrayConfigMsgPayload()  # ty: ignore
+    vehicle = messaging.VehicleConfigMsgPayload()
+    vehicle.ISCPntB_B = np.diag(control.inertia).ravel().tolist()
+    vehicle_msg = messaging.VehicleConfigMsg().write(vehicle)
+    ctx.hold(vehicle_msg)
+    feedback = fsw(mrpFeedback.mrpFeedback(), "mrpFeedback")
+    feedback.K, feedback.P, feedback.Ki = control.k, control.p, control.ki
+    feedback.integralLimit = 0.0
+    feedback.guidInMsg.subscribeTo(error.attGuidOutMsg)
+    feedback.vehConfigInMsg.subscribeTo(vehicle_msg)
+    if control.site is not None:
+        site = lookup(cfg, "site", control.site, scene.getSite)
+        torque = fsw(
+            cmdTorqueBodyToTorqueAtSite.CmdTorqueBodyToTorqueAtSite(), "siteTorque"
+        )
+        torque.dcm_SB = rbk.MRP2C(np.asarray(control.sigma_SB, dtype=float))
+        torque.cmdTorqueInMsg.subscribeTo(feedback.cmdTorqueOutMsg)
+        actuator = scene.addTorqueActuator(f"{control.site}_torque", site)
+        actuator.torqueInMsg.subscribeTo(torque.torqueOutMsg)
+        ctx.add_scenario_recorder(
+            f"{cfg.name}.{control.site}_torque", torque.torqueOutMsg, task=FSW_TASK
+        )
+        return
+
+    wheels = messaging.RWArrayConfigMsgPayload()
     wheels.numRW = len(control.wheels)
     axes = [
         np.asarray(w.axis_B, float) / np.linalg.norm(w.axis_B) for w in control.wheels
@@ -383,22 +408,14 @@ def _attitude_control(ctx: SimContext, cfg: MujocoScene, scene: Any) -> None:
     wheels.JsList = [w.js for w in control.wheels]
     wheels.uMax = [w.max_torque for w in control.wheels]
     wheels_msg = messaging.RWArrayConfigMsg().write(wheels)
-    vehicle = messaging.VehicleConfigMsgPayload()  # ty: ignore
-    vehicle.ISCPntB_B = np.diag(control.inertia).ravel().tolist()
-    vehicle_msg = messaging.VehicleConfigMsg().write(vehicle)
-    ctx.hold(wheels_msg, vehicle_msg)
+    ctx.hold(wheels_msg)
 
     speeds = fsw(scalarJointStatesToRWSpeed.ScalarJointStatesToRWSpeed(), "rwSpeeds")
     speeds.setNumJoints(len(joints))
     for index, joint in enumerate(joints):
         speeds.jointStateInMsgs[index].subscribeTo(joint.stateDotOutMsg)
-    feedback = fsw(mrpFeedback.mrpFeedback(), "mrpFeedback")
-    feedback.K, feedback.P, feedback.Ki = control.k, control.p, control.ki
-    feedback.integralLimit = 0.0
-    feedback.guidInMsg.subscribeTo(error.attGuidOutMsg)
     feedback.rwParamsInMsg.subscribeTo(wheels_msg)
     feedback.rwSpeedsInMsg.subscribeTo(speeds.rwSpeedOutMsg)
-    feedback.vehConfigInMsg.subscribeTo(vehicle_msg)
     allocation = fsw(rwMotorTorque.rwMotorTorque(), "rwMotorTorque")
     allocation.rwParamsInMsg.subscribeTo(wheels_msg)
     allocation.vehControlInMsg.subscribeTo(feedback.cmdTorqueOutMsg)
@@ -518,7 +535,7 @@ class _InitialState(sysModel.SysModel):
         self.bodies = [
             (
                 lookup(cfg, "body", b.name, scene.getBody),
-                *orbit_state(b.orbit, ctx.central_mu),
+                *orbit_state(ctx, b.orbit),
                 list(b.sigma_BN),
                 list(b.omega_BN_B),
             )

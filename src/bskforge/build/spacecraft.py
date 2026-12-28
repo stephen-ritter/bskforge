@@ -17,6 +17,7 @@ from Basilisk.simulation import extForceTorque, spacecraft, svIntegrators
 from Basilisk.utilities import macros, orbitalMotion, simHelpers
 
 from bskforge.build.context import SimContext, SpacecraftBundle
+from bskforge.build.omm import omm_state
 from bskforge.build.registry import apply_params
 from bskforge.schema.orbit import OrbitConfig
 from bskforge.schema.spacecraft import SpacecraftSection
@@ -36,7 +37,7 @@ def build_vehicle(ctx: SimContext, sc_cfg: SpacecraftSection) -> SpacecraftBundl
     sc.hub.r_BcB_B = [[v] for v in hub.r_BcB_B]
     apply_params(sc, hub.params, f"spacecraft {sc_cfg.name!r} hub")
 
-    _set_orbit_state(sc, sc_cfg, ctx.central_mu)
+    _set_orbit_state(ctx, sc, sc_cfg)
     _set_attitude_state(sc, sc_cfg)
 
     ctx.grav_factory.addBodiesTo(sc)
@@ -52,7 +53,7 @@ def build_vehicle(ctx: SimContext, sc_cfg: SpacecraftSection) -> SpacecraftBundl
 
     veh_config_msg = messaging.VehicleConfigMsg()
     veh_config_msg.write(
-        messaging.VehicleConfigMsgPayload(  # ty: ignore
+        messaging.VehicleConfigMsgPayload(
             ISCPntB_B=flat_inertia, massSC=sc_cfg.hub.mass
         )
     )
@@ -84,21 +85,21 @@ def _integrator(sc: Any, name: str | None) -> Any:
     return integrator
 
 
-def _set_orbit_state(sc: Any, sc_cfg: SpacecraftSection, central_mu: float) -> None:
+def _set_orbit_state(ctx: SimContext, sc: Any, sc_cfg: SpacecraftSection) -> None:
     """Apply translational initial state from ``[spacecraft.orbit]``."""
     if sc_cfg.orbit is None:
         return
-    r_N, v_N = orbit_state(sc_cfg.orbit, central_mu)
+    r_N, v_N = orbit_state(ctx, sc_cfg.orbit)
     sc.hub.r_CN_NInit = [[c] for c in r_N]
     sc.hub.v_CN_NInit = [[c] for c in v_N]
 
 
-def orbit_state(
-    orbit: OrbitConfig, central_mu: float
-) -> tuple[list[float], list[float]]:
+def orbit_state(ctx: SimContext, orbit: OrbitConfig) -> tuple[list[float], list[float]]:
     """Inertial position and velocity of an ``orbit`` table about the central body."""
     if orbit.type == "rv":
         return list(orbit.rv.position), list(orbit.rv.velocity)
+    if orbit.type == "omm":
+        return omm_state(ctx, orbit)
     elems = orbit.elements
     oe = orbitalMotion.ClassicElements()
     oe.a = elems.a
@@ -107,7 +108,7 @@ def orbit_state(
     oe.Omega = elems.raan * macros.D2R
     oe.omega = elems.omega * macros.D2R
     oe.f = elems.trueAnomaly * macros.D2R
-    r_N, v_N = orbitalMotion.elem2rv(central_mu, oe)
+    r_N, v_N = orbitalMotion.elem2rv(ctx.central_mu, oe)
     return [float(c) for c in r_N], [float(c) for c in v_N]
 
 

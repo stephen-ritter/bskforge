@@ -108,6 +108,12 @@ def build_vehicle_access(ctx: SimContext) -> None:
             if cfg.min_illumination is not None:
                 module.min_illumination_factor = cfg.min_illumination
                 module.eclipseInMsg.subscribeTo(ensure_eclipse_msg(ctx, bundle))
+            if cfg.max_view_angle_deg is not None:
+                module.theta_view = radians(cfg.max_view_angle_deg)
+            if cfg.avoid_glare:
+                module.useGlareConstraint = True
+                module.glareThreshold = cfg.glare_threshold
+                module.sunInMsg.subscribeTo(ctx.ensure_sun_msg())
             for other in cfg.vehicles:
                 module.addSpacecraftToModel(ctx.bundles[other].sc.scStateOutMsg)
             apply_params(module, cfg.params, f"vehicle_access {module.ModelTag!r}")

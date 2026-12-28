@@ -307,7 +307,8 @@ class ConstrainedSlewGuidance(PassthroughModel):
         omega_BN_B_goal: Body rate at the end of the slew [rad/s].
         avg_rate_deg_s: Average rate along the path [deg/s].
         grid: Grid points per MRP axis.
-        cost: ``distance`` (shortest path) or ``effort`` (least torque).
+        cost: ``distance`` (fast search for a short path), ``shortest`` (the
+            grid's shortest path, a longer search) or ``effort`` (least torque).
         spline: ``interpolate`` through the path or ``approximate`` it.
     """
 
@@ -317,7 +318,7 @@ class ConstrainedSlewGuidance(PassthroughModel):
     omega_BN_B_goal: Vec3 = [0.0, 0.0, 0.0]
     avg_rate_deg_s: float = Field(1.0, gt=0)
     grid: int = Field(7, ge=3, le=15)
-    cost: Literal["distance", "effort"] = "distance"
+    cost: Literal["distance", "shortest", "effort"] = "distance"
     spline: Literal["interpolate", "approximate"] = "interpolate"
     keep_out: SlewZone | None = None
     keep_in: SlewZone | None = None
@@ -825,6 +826,31 @@ class SmallBodyWaypointTranslation(PassthroughModel):
         return self
 
 
+class ArcApproach(ScenarioModel):
+    """A half circle around the target, then a straight approach and a hold.
+
+    ``arcLineHoldRef`` starts at ``radius_m`` on the target's inertial +y side
+    and circles in the plane tilted 45 deg about y to its -y side, blends to
+    ``blend_y_m`` on the y axis, slows to ``hold_y_m`` and stays there. Positions
+    are relative to the target, in the inertial frame, from the start of the run.
+
+    Attributes:
+        radius_m: Radius of the arc.
+        blend_y_m: Where on the y axis the blend ends.
+        hold_y_m: Where on the y axis the vehicle holds.
+        circle_s: Seconds on the arc.
+        blend_s: Seconds from the arc to ``blend_y_m``.
+        line_s: Seconds from ``blend_y_m`` to ``hold_y_m``.
+    """
+
+    radius_m: float = Field(gt=0)
+    blend_y_m: float
+    hold_y_m: float
+    circle_s: float = Field(ge=0)
+    blend_s: float = Field(gt=0)
+    line_s: float = Field(gt=0)
+
+
 class InertialCartFeedbackTranslation(PassthroughModel):
     """Track a point fixed to another vehicle: ``type = "inertialCartFeedback"``.
 
@@ -836,6 +862,8 @@ class InertialCartFeedbackTranslation(PassthroughModel):
     Attributes:
         target: Vehicle the reference moves with.
         offset_N: Reference position relative to the target, inertial [m].
+        approach: Path about the target that the reference flies, in place of
+            ``offset_N``.
         k: Position gain [N/m].
         p: Velocity gain [N*s/m].
     """
@@ -843,8 +871,17 @@ class InertialCartFeedbackTranslation(PassthroughModel):
     type: Literal["inertialCartFeedback"] = "inertialCartFeedback"
     target: str
     offset_N: Vec3 = [0.0, 0.0, 0.0]
+    approach: ArcApproach | None = None
     k: float = Field(1.0, gt=0)
     p: float = Field(30.0, gt=0)
+
+    @model_validator(mode="after")
+    def _one_reference(self) -> InertialCartFeedbackTranslation:
+        if self.approach is not None and "offset_N" in self.model_fields_set:
+            raise ValueError(
+                "inertialCartFeedback takes offset_N or approach, not both"
+            )
+        return self
 
 
 class ElectrostaticTractorTranslation(PassthroughModel):

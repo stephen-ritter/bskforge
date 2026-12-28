@@ -210,9 +210,9 @@ class HoldController(sysModel.SysModel):
         applied = messaging.CmdForceInertialMsgPayload(
             forceRequestInertial=[float(v) for v in self._applied]
         )
-        forces = messaging.THRArrayCmdForceMsgPayload()  # ty: ignore
+        forces = messaging.THRArrayCmdForceMsgPayload()
         forces.thrForce = [float(v) for v in self._forces]
-        on_times = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        on_times = messaging.THRArrayOnTimeCmdMsgPayload()
         on_times.OnTimeRequest = [0.0] * MAX_PULSES
         self.commanded_msg.write(commanded, CurrentSimNanos, self.moduleID)
         self.applied_msg.write(applied, CurrentSimNanos, self.moduleID)

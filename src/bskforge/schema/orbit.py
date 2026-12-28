@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from bskforge.schema.base import ScenarioModel, Vec3
 
@@ -62,5 +62,31 @@ class RVOrbit(ScenarioModel):
     rv: RVState = Field(default_factory=RVState)
 
 
-OrbitConfig = Annotated[ElementsOrbit | RVOrbit, Field(discriminator="type")]
+class OmmOrbit(ScenarioModel):
+    """Orbit read from an Orbit Mean-Elements Message: ``type = "omm"``.
+
+    ``ommHandling`` reads the CelesTrak XML, JSON, CSV or KVN encodings and turns
+    the record's SGP4 mean elements into the J2000 state at the record's epoch.
+    ``[world].epoch`` must be that epoch, and Earth the central body.
+
+    Attributes:
+        file: OMM file; a relative path is from the scenario file.
+        norad_id: Catalog number of the record to fly.
+        object_name: ``OBJECT_NAME`` of the record to fly. A file with one record
+            needs neither.
+    """
+
+    type: Literal["omm"] = "omm"
+    file: str = Field(min_length=1)
+    norad_id: str | None = None
+    object_name: str | None = None
+
+    @model_validator(mode="after")
+    def _one_selector(self) -> OmmOrbit:
+        if self.norad_id is not None and self.object_name is not None:
+            raise ValueError("an omm orbit takes norad_id or object_name, not both")
+        return self
+
+
+OrbitConfig = Annotated[ElementsOrbit | RVOrbit | OmmOrbit, Field(discriminator="type")]
 """Discriminated orbit-initialization union."""

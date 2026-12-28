@@ -144,7 +144,7 @@ def build_small_body_nav(
         out = nav.smallBodyNavOutMsg
     else:
         body_msg = view.bodyOutMsg
-        nav = _ukf(cfg, view.transOutMsg, body_msg)
+        nav = _ukf(ctx, bundle, cfg, view.transOutMsg, body_msg)
         out = nav.smallBodyNavUKFOutMsg
     nav.ModelTag = f"{name}_{cfg.type}"
     apply_params(nav, cfg.params, f"small_body_nav {nav.ModelTag!r}")
@@ -185,9 +185,7 @@ def _ekf(
     thrusters = bundle.thruster.effector.thrusterOutMsgs if bundle.thruster else []
     if not thrusters:
         # It warns every step without a thruster to read; this one never fires.
-        idle = messaging.THROutputMsg().write(
-            messaging.THROutputMsgPayload()  # ty: ignore
-        )
+        idle = messaging.THROutputMsg().write(messaging.THROutputMsgPayload())
         bundle.held.append(idle)
         thrusters = [idle]
     for msg in thrusters:
@@ -195,8 +193,15 @@ def _ekf(
     return nav
 
 
-def _ukf(cfg: SmallBodyNavConfig, trans_msg: Any, body_msg: Any) -> Any:
+def _ukf(
+    ctx: SimContext,
+    bundle: SpacecraftBundle,
+    cfg: SmallBodyNavConfig,
+    trans_msg: Any,
+    body_msg: Any,
+) -> Any:
     nav = smallBodyNavUKF.SmallBodyNavUKF()
+    nav.mu_ast = _body_mu(ctx, cfg.body, bundle.config.name)
     noise = cfg.process_noise or UKF_PROCESS_NOISE
     nav.P_proc = np.diag(np.repeat(noise, 3)).tolist()
     nav.R_meas = (cfg.position_sigma_m**2 * np.identity(3)).tolist()
@@ -271,10 +276,8 @@ def build_small_body_waypoints(
     if nav is not None and hasattr(nav, "navTransOutMsg"):
         law.navTransInMsg.subscribeTo(nav.navTransOutMsg)
         law.navAttInMsg.subscribeTo(bundle.fsw["small_body_meas"].attOutMsg)
-        # Basilisk 2.12.2's EKF leaves its body ephemeris output at the origin;
-        # the law reads only the body's position and velocity.
         view = bundle.fsw["small_body_view"]
-        law.asteroidEphemerisInMsg.subscribeTo(view.bodyOutMsg)
+        law.asteroidEphemerisInMsg.subscribeTo(nav.asteroidEphemerisOutMsg)
         nav.cmdForceBodyInMsg.subscribeTo(law.forceOutMsg)
     else:
         truth = _simple_nav(ctx, bundle, "waypointNav", [0.0] * 6)

@@ -223,8 +223,7 @@ def test_optical_navigation_refuses_an_inconsistent_scenario(change, message) ->
 def test_basilisk_still_diverges_the_heading_filter() -> None:
     """``headingSuKF`` is not exposed: it leaves the heading on its first update.
 
-    Basilisk 2.12.2 overflows a buffer in its covariance update (fixed upstream
-    in #1597). When this fails, the filter can be offered as a heading estimate.
+    When this fails, the filter can be offered as a heading estimate.
     """
     from Basilisk.architecture import messaging
     from Basilisk.fswAlgorithms import headingSuKF
@@ -264,7 +263,7 @@ def test_basilisk_still_diverges_the_heading_filter() -> None:
 def test_basilisk_still_mirrors_the_pixel_line_filter_prediction() -> None:
     """``pixelLineBiasUKF`` is not exposed: it predicts the circle mirrored.
 
-    Started where ``pixelLineConverter`` places the vehicle, Basilisk 2.12.2's
+    Started where ``pixelLineConverter`` places the vehicle, Basilisk 2.13.0's
     filter puts the whole 100 px centre offset, doubled, into its bias. When this
     fails, the filter can be offered beside ``relativeODuKF``.
     """
@@ -320,7 +319,7 @@ def test_basilisk_still_mirrors_the_pixel_line_filter_prediction() -> None:
 def test_basilisk_still_labels_every_circle_as_mars(tmp_path) -> None:
     """``_PlanetLabel`` (``build/opnav.py``) relabels findings with the target body.
 
-    Basilisk 2.12.2's ``houghCircles``, ``limbFinding`` and ``centerRadiusCNN``
+    Basilisk 2.13.0's ``houghCircles``, ``limbFinding`` and ``centerRadiusCNN``
     label every finding as Mars (2). When this fails, drop ``_PlanetLabel``.
     """
     from Basilisk.architecture import messaging

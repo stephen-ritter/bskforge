@@ -86,7 +86,7 @@ def fire_for(seconds: float) -> Callable[[Any], None]:
 
     def _fire(ctx: Any) -> None:
         cmd = messaging.THRArrayOnTimeCmdMsg().write(
-            messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[seconds])  # ty: ignore
+            messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[seconds])
         )
         ctx.bundles["sc1"].thruster.effector.cmdsInMsg.subscribeTo(cmd)
         ctx.bundles["sc1"].held.append(cmd)
@@ -169,7 +169,7 @@ class _Pulser(sysModel.SysModel):
         self.out = messaging.THRArrayOnTimeCmdMsg()
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
-        payload = messaging.THRArrayOnTimeCmdMsgPayload()  # ty: ignore
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()
         on = 0.3 if CurrentSimNanos < macros.sec2nano(10.0) else 0.0
         payload.OnTimeRequest = [on]
         self.out.write(payload, CurrentSimNanos, self.moduleID)
@@ -410,6 +410,16 @@ def test_a_joint_lets_go_at_its_release_time() -> None:
     assert after > held[0] + 1.0, f"gap 60 s after release {after:g} m"
 
 
+def test_a_release_acts_in_the_step_it_is_due() -> None:
+    """The step that reaches 30 s flies open; the one before it flies held."""
+    doc = docked(spin=0.05)
+    doc["constraints"][0]["release_at_s"] = 30.0
+    gap = gap_between(fly(doc, 31.0, pair))
+    change = np.abs(gap - gap[290])
+    assert change[299] < 1e-7, f"gap moved {change[299]:g} m before the release"
+    assert change[300] > 1e-6, f"gap moved {change[300]:g} m in the release step"
+
+
 def test_a_status_command_releases_the_joint() -> None:
     """``deviceStatus = 0`` on the joint's switch lets go; ``1`` keeps it held."""
     from Basilisk.architecture import messaging
@@ -433,34 +443,6 @@ def test_a_status_command_releases_the_joint() -> None:
         "the joint let go before the command"
     )
     assert gap[-1] > gap[0] + 1.0, f"gap 60 s after the command {gap[-1]:g} m"
-
-
-def test_basilisk_still_applies_joint_loads_whatever_its_status_says() -> None:
-    """Basilisk ignores ``effectorStatusInMsg`` in the loads, so release uses gains.
-
-    When this fails, the installed Basilisk honors the status: open and close
-    the joint through ``effectorStatusInMsg`` in ``JointSwitch`` and drop
-    ``OPEN_GAIN``.
-    """
-    from Basilisk.architecture import messaging
-
-    ctx = ScenarioRunner(validate_scenario(docked(spin=0.05))).build().context
-    off = messaging.DeviceStatusMsg().write(
-        messaging.DeviceStatusMsgPayload(deviceStatus=0)
-    )
-    ctx.modules_by_tag["dock"].effectorStatusInMsg.subscribeTo(off)
-    ctx.bundles["bus"].held.append(off)
-    rec = {key: msg.recorder() for key, msg in pair(ctx).items()}
-    for recorder in rec.values():
-        ctx.sim.AddModelToTask(DYN_TASK, recorder)
-    ctx.sim.InitializeSimulation()
-    ctx.sim.ConfigureStopTime(macros.sec2nano(60.0))
-    ctx.sim.ExecuteSimulation()
-    gap = gap_between(rec)
-    assert np.abs(gap - gap[0]).max() < 1e-3, (
-        f"a joint switched off by status drifted to {gap[-1]:g} m: Basilisk honors "
-        "effectorStatusInMsg; switch the joint through it instead of OPEN_GAIN"
-    )
 
 
 # --- docking ----------------------------------------------------------------

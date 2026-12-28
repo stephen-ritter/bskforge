@@ -238,6 +238,15 @@ class TestRun:
                 },
             ),
             (
+                "ground_telescope.toml",
+                {
+                    "gs_site.target.optical",
+                    "gs_site.other.optical",
+                    "gs_site.telescope_azimuth",
+                    "gs_site.telescope_elevation",
+                },
+            ),
+            (
                 "monte_carlo.toml",
                 {"sc1.state"},
             ),
@@ -1957,7 +1966,7 @@ class TestVisualization:
 
 
 class TestFuelTank:
-    """A declared tank drains natively as the set fires (bsk 2.12)."""
+    """A declared tank drains as the set fires."""
 
     @staticmethod
     def _config(fuel_mass: float | None) -> dict:

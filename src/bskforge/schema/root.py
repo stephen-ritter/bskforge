@@ -714,6 +714,16 @@ class ScenarioConfig(ScenarioModel):
                     "not [[ground_station]] names"
                 )
             self._check_station_links(sc, station_by_name)
+        for station in self.ground_station:
+            target = station.telescope.target if station.telescope else None
+            if target is not None and not any(
+                sc.name == target and station.name in sc.ground_stations
+                for sc in self.spacecraft
+            ):
+                raise ValueError(
+                    f"ground station {station.name!r}: telescope target {target!r} "
+                    "is not a spacecraft that lists the station in ground_stations"
+                )
 
     def _check_comm_links(self, names: list[str]) -> None:
         # Parsing rejects the removed "downlink" type, so every link is a crosslink.

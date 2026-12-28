@@ -31,6 +31,12 @@ class VisualizationSection(ScenarioModel):
         save_file: Recording path. A ``.bin`` name is used as is; any other
             name becomes ``<dir>/_VizFiles/<stem>_UnityViz.bin``.
         no_display: Run without a display window.
+        startup_timeout_s: Seconds to wait for the renderer to connect and take
+            the first scene; unset keeps Basilisk's 30.
+        frame_timeout_s: Seconds to wait for each image with ``no_display``;
+            unset keeps Basilisk's 30.
+        save_camera_images: Have Vizard save each instrument camera's images
+            itself, every ``render_rate``.
     """
 
     enabled: bool = False
@@ -38,6 +44,9 @@ class VisualizationSection(ScenarioModel):
     broadcast_stream: bool = False
     save_file: str | None = None
     no_display: bool = False
+    startup_timeout_s: float | None = Field(None, gt=0)
+    frame_timeout_s: float | None = Field(None, gt=0)
+    save_camera_images: bool = False
 
 
 class CameraSection(ScenarioModel):

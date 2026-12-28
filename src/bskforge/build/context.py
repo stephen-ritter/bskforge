@@ -288,7 +288,7 @@ class SimContext:
             fixed = self.config.world.sun
             if fixed is None:
                 return None
-            payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
+            payload = messaging.SpicePlanetStateMsgPayload(
                 PositionVector=list(fixed.position)
             )
             msg = messaging.SpicePlanetStateMsg()
@@ -338,7 +338,7 @@ class SimContext:
             return cached
         # Modules such as eclipse resolve the body by its SPICE name.
         name = sys.intern(key)
-        payload = messaging.SpicePlanetStateMsgPayload(  # ty: ignore
+        payload = messaging.SpicePlanetStateMsgPayload(
             PositionVector=[0.0, 0.0, 0.0],
             PlanetName=name,
             J20002Pfix=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],

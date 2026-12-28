@@ -32,7 +32,12 @@ from Basilisk.simulation import (
     tabularAtmosphere,
     zeroWindModel,
 )
-from Basilisk.utilities import macros, simHelpers, simSetPlanetEnvironment
+from Basilisk.utilities import (
+    macros,
+    orbitalMotion,
+    simHelpers,
+    simSetPlanetEnvironment,
+)
 from Basilisk.utilities.readAtmTable import readAtmTable
 from Basilisk.utilities.supportDataTools.dataFetcher import (
     DataFile,
@@ -61,12 +66,20 @@ DIPOLE_PRESET_PLANETS = (
     "neptune",
 )
 ATMO_PRESET_PLANETS = ("earth",)
+POLAR_RADII_M = {
+    "earth": orbitalMotion.RP_EARTH * 1e3,
+    "mars": orbitalMotion.RP_MARS * 1e3,
+}
 
 #: Kinds whose modules are shared per-configuration and per-planet.
 MAGNETIC_FIELD = "magnetic_field"
 ATMOSPHERE = "atmosphere"
 WIND = "wind"
 ECLIPSE = "eclipse"
+
+#: Dynamics-task order of a midpoint atmosphere: ahead of the vehicles (-1), whose
+#: last states it advances half a step. Its drag effectors follow it directly.
+MIDPOINT_PRIORITY = 5
 
 
 def albedo_key(css: str) -> str:
@@ -110,7 +123,7 @@ def build_environment(ctx: SimContext) -> None:
         if env.atmosphere is not None:
             _attach_atmosphere(ctx, bundle, env.atmosphere)
             if env.atmosphere.wind == "corotating":
-                _attach_wind(ctx, bundle)
+                _attach_wind(ctx, bundle, env.atmosphere.midpoint)
         if env.eclipse is not None:
             _attach_eclipse(ctx, bundle, env.eclipse)
         if env.solar_flux is not None:
@@ -192,6 +205,13 @@ def atmosphere_msg(ctx: SimContext, cfg: AtmosphereConfig, state_msg: Any) -> An
             epoch = ctx.config.world.epoch
             if epoch:
                 module.epochInMsg.subscribeTo(_epoch_msg(ctx, epoch))
+            elif cfg.solar_time == "apparent":
+                raise BuildError(
+                    'atmosphere: solar_time = "apparent" depends on the date; set '
+                    "[world].epoch"
+                )
+            module.setUseApparentSolarTime(cfg.solar_time == "apparent")
+            module.setUseApHistory(cfg.ap_history)
         elif cfg.type == "tabular":
             module = _tabular_atmosphere(ctx, cfg, planet)
         else:
@@ -205,13 +225,36 @@ def atmosphere_msg(ctx: SimContext, cfg: AtmosphereConfig, state_msg: Any) -> An
                     "set profile parameters in params (baseDensity, "
                     "scaleHeight, planetRadius)"
                 )
+        if cfg.oblate:
+            module.setPlanetPolarRadius(_polar_radius(planet))
+            module.planetPosInMsg.subscribeTo(ctx.rotating_planet_msg())
         apply_params(module, cfg.params, f"atmosphere {module.ModelTag!r}")
-        ctx.add_dyn(module)
+        _add_air(ctx, module, cfg.midpoint)
         ctx.register_tag(module.ModelTag, module)
         ctx.env_modules[key] = module
     index = len(module.scStateInMsgs)
     module.addSpacecraftToModel(state_msg)
     return module.envOutMsgs[index]
+
+
+def _add_air(ctx: SimContext, module: Any, midpoint: bool) -> None:
+    """Schedule a density or wind module after the vehicles, or midpoint ahead."""
+    if midpoint:
+        module.setExtrapolateScStateToStepMidpoint(True)
+        ctx.add_dyn(module, priority=MIDPOINT_PRIORITY)
+    else:
+        ctx.add_dyn(module)
+
+
+def _polar_radius(planet: str) -> float:
+    """The planet's polar radius [m]; Basilisk's presets are spheres."""
+    polar = POLAR_RADII_M.get(planet)
+    if polar is None:
+        raise BuildError(
+            f"atmosphere: no polar radius for {planet!r}; oblate works for "
+            + ", ".join(sorted(POLAR_RADII_M))
+        )
+    return polar
 
 
 def _tabular_atmosphere(ctx: SimContext, cfg: AtmosphereConfig, planet: str) -> Any:
@@ -263,10 +306,10 @@ def _space_weather(ctx: SimContext, path_str: str) -> Any:
 # --- wind --------------------------------------------------------------------
 
 
-def _attach_wind(ctx: SimContext, bundle: SpacecraftBundle) -> None:
+def _attach_wind(ctx: SimContext, bundle: SpacecraftBundle, midpoint: bool) -> None:
     """Attach this vehicle to the central body's co-rotating air model."""
     planet = ctx.config.world.central_body.lower()
-    key = (WIND, planet)
+    key = (WIND, f"{planet}:{midpoint}")
     module = ctx.env_modules.get(key)
     if module is None:
         module = zeroWindModel.ZeroWindModel()
@@ -276,7 +319,7 @@ def _attach_wind(ctx: SimContext, bundle: SpacecraftBundle) -> None:
             module.setUseSpiceOmegaFlag(True)
         else:
             module.setPlanetOmega_N(list(_spin_N(ctx, planet)))
-        ctx.add_dyn(module)
+        _add_air(ctx, module, midpoint)
         ctx.register_tag(module.ModelTag, module)
         ctx.env_modules[key] = module
     index = len(module.scStateInMsgs)
@@ -323,7 +366,7 @@ def _sw_payload(ctx: SimContext, value: float) -> Any:
     """Create a static solar-weather data message, held on the context."""
     from Basilisk.architecture import messaging
 
-    payload = messaging.SwDataMsgPayload()  # ty: ignore
+    payload = messaging.SwDataMsgPayload()
     payload.dataValue = float(value)
     msg = messaging.SwDataMsg()
     msg.write(payload)

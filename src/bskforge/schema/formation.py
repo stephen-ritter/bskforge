@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, model_validator
 
 from bskforge.schema.base import ScenarioModel, duplicates
@@ -25,13 +27,20 @@ class FormationConfig(ScenarioModel):
         name: Formation name; prefixes the recorded streams.
         members: Spacecraft names belonging to the formation.
         relative_to: Hill-frame chief; defaults to the first member.
-        barycenter: Record the equinoctial-averaged barycenter state.
+        barycenter: Record the barycenter state.
+        averaging: What the barycenter averages by mass: ``cartesian`` states,
+            ``classical`` elements, or ``equinoctial_prograde`` or
+            ``equinoctial_retrograde`` elements, which stay defined on circular
+            and equatorial orbits.
     """
 
     name: str
     members: list[str] = Field(min_length=2)
     relative_to: str | None = None
     barycenter: bool = True
+    averaging: Literal[
+        "cartesian", "classical", "equinoctial_prograde", "equinoctial_retrograde"
+    ] = "cartesian"
 
     @model_validator(mode="after")
     def _members_unique(self) -> FormationConfig:

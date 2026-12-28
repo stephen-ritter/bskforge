@@ -4,6 +4,7 @@
     <body name="bus">
       <freejoint/>
       <inertial pos="0 0 0" mass="750" diaginertia="900 800 600"/>
+      <site name="hub_frame" quat="0.70710678 0 0 0.70710678"/>
       <body name="rw1">
         <joint name="rw1_spin" type="hinge" axis="1 0 0"/>
         <inertial pos="0 0 0" mass="5" diaginertia="0.159 0.0795 0.0795"/>

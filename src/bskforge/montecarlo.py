@@ -65,9 +65,9 @@ class _SimulationFactory:
         sim = ctx.sim
         sim.ConfigureStopTime(macros.sec2nano(self.config.simulation.duration))
         #: retention hooks resolve message logs through ``msgRecList``
-        sim.msgRecList = {}  # ty: ignore
-        sim.bskforge_bundles = ctx.bundles  # ty: ignore
-        sim.bskforge_mu = ctx.central_mu  # ty: ignore
+        sim.msgRecList = {}
+        sim.bskforge_bundles = ctx.bundles
+        sim.bskforge_mu = ctx.central_mu
         return sim
 
 
@@ -80,8 +80,8 @@ def _execute_simulation(sim: SimulationBaseClass.SimBaseClass) -> None:
 def _retain_final_state(sim: SimulationBaseClass.SimBaseClass) -> dict:
     """Retention hook: final classical elements and attitude per SC."""
     out: dict[str, np.ndarray] = {}
-    mu = sim.bskforge_mu  # ty: ignore
-    for name, bundle in sim.bskforge_bundles.items():  # ty: ignore
+    mu = sim.bskforge_mu
+    for name, bundle in sim.bskforge_bundles.items():
         spec = next((r for r in bundle.recorders if r.key == f"{name}.state"), None)
         if spec is None:
             continue
@@ -245,6 +245,7 @@ def run_monte_carlo(
     controller.setExecutionFunction(_execute_simulation)
     controller.setExecutionCount(n_runs)
     controller.setThreadCount(section.threads)
+    controller.setMaxTasksPerChild(section.runs_per_worker)
     controller.setShouldDisperseSeeds(True)
     controller.setShouldArchiveParameters(True)
     controller.setArchiveDir(str(archive))

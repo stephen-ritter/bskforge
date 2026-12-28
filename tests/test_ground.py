@@ -148,6 +148,14 @@ class TestBuildFootprint:
         assert "gs_site" in built.context.modules_by_tag
         assert built.context.ground_access_msgs == {}
 
+    def test_a_scenario_with_an_unreferenced_station_runs(self):
+        data = scenario(
+            [dict(equatorial_vehicle("sc1", 0.0), ground_stations=["site"])],
+            [station(), station("spare")],
+        )
+        frames = ScenarioRunner(configured(data)).run().frames
+        assert "gs_site.sc1.access" in frames, sorted(frames)
+
     def test_shared_station_one_module_two_access_messages(self):
         data = scenario(
             [

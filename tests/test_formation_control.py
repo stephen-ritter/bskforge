@@ -204,7 +204,7 @@ def _anomaly(mean: float, e: float) -> float:
 def _elements(frame: Any, row: int) -> np.ndarray:
     """Classic elements at ``row``, mean anomaly last."""
     o = om.rv2elem(MU, column(frame, "r_BN_N")[row], column(frame, "v_BN_N")[row])
-    f, e = float(o.f), float(o.e)  # ty: ignore
+    f, e = float(o.f), float(o.e)
     mean = om.E2M(om.f2E(f, e), e)
     return np.array([o.a, e, o.i, o.Omega, o.omega, mean])
 

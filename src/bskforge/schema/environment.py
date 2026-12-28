@@ -61,6 +61,15 @@ class AtmosphereConfig(PassthroughModel):
         temperature_K: Temperature at each altitude [K].
         wind: ``"corotating"`` gives drag the air velocity of an atmosphere
             turning with the central body; ``"none"`` leaves the air still.
+        midpoint: Give drag the density and wind halfway through each dynamics
+            step instead of at its start, for steps up to about 2 s. The position
+            is advanced in a straight line, so longer steps lose accuracy.
+        oblate: Measure altitude, and MSIS's latitude, from the central body's
+            ellipsoid instead of a sphere of its equatorial radius (Earth, Mars).
+        solar_time: Local solar time MSIS uses; ``"apparent"`` adds the equation
+            of time and needs ``[world].epoch``.
+        ap_history: Give MSIS the 3-hourly Ap history of ``space_weather_file``
+            instead of the daily mean.
     """
 
     type: Literal["exponential", "msis", "tabular"] = "exponential"
@@ -74,6 +83,10 @@ class AtmosphereConfig(PassthroughModel):
     density: list[float] | None = None
     temperature_K: list[float] | None = None
     wind: Literal["none", "corotating"] = "none"
+    midpoint: bool = False
+    oblate: bool = False
+    solar_time: Literal["mean", "apparent"] = "mean"
+    ap_history: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> AtmosphereConfig:
@@ -104,6 +117,12 @@ class AtmosphereConfig(PassthroughModel):
                     )
                 if any(b <= a for a, b in pairwise(altitudes)):
                     raise ValueError("altitude_m must rise")
+        if self.solar_time != "mean" and self.type != "msis":
+            raise ValueError("solar_time belongs to type msis")
+        if self.ap_history and self.space_weather_file is None:
+            raise ValueError(
+                "ap_history reads the 3-hourly Ap of a space_weather_file; name one"
+            )
         if self.space_weather_file is not None:
             if self.type != "msis":
                 raise ValueError("space_weather_file feeds type msis")

@@ -72,11 +72,14 @@ class MonteCarloSection(ScenarioModel):
 
     Attributes:
         threads: Parallel worker processes; 1 runs inline.
+        runs_per_worker: Runs a worker process flies before a fresh one replaces
+            it; 1 gives every run its own process.
         archive_dir: Per-run archive directory; defaults to the logging
             directory with a ``montecarlo`` suffix.
     """
 
     runs: int = Field(ge=1)
     threads: int = Field(1, ge=1)
+    runs_per_worker: int = Field(8, ge=1)
     archive_dir: str | None = None
     dispersions: list[DispersionConfig] = Field(default_factory=list)

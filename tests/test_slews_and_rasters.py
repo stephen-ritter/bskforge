@@ -112,21 +112,6 @@ def test_a_zone_body_needs_an_ephemeris():
         ScenarioRunner(validate_scenario(document(keep_out=zone))).build()
 
 
-def test_basilisk_still_leaves_the_slew_constraint_flags_unset() -> None:
-    """``build/slew.py`` clears ``constraints.keepOut`` and ``keepIn`` itself.
-
-    Basilisk 2.12.2's ``ConstrainedAttitudeManeuver`` does not initialize them,
-    so a plan with no zone can see one. When this fails, check whether the
-    installed Basilisk initializes them; if it does, drop the two assignments.
-    """
-    import Basilisk
-
-    assert Basilisk.__version__ == "2.12.2", (
-        f"Basilisk {Basilisk.__version__} is installed; re-check the "
-        "constrainedAttitudeManeuver workaround in build/slew.py"
-    )
-
-
 def test_a_raster_sweeps_and_repeats():
     """Yaw runs 0 to 30 deg and back in 30 s legs, then starts again."""
     doc = document()

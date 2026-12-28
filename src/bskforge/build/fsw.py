@@ -353,8 +353,8 @@ def _build_inertial_ukf(
     else:
         # the module requires every port connected; zero messages disable them
         dummies += [messaging.RWArrayConfigMsg(), messaging.RWSpeedMsg()]
-        dummies[1].write(messaging.RWArrayConfigMsgPayload())  # ty: ignore
-        dummies[2].write(messaging.RWSpeedMsgPayload())  # ty: ignore
+        dummies[1].write(messaging.RWArrayConfigMsgPayload())
+        dummies[2].write(messaging.RWSpeedMsgPayload())
         ukf.rwParamsInMsg.subscribeTo(dummies[1])
         ukf.rwSpeedsInMsg.subscribeTo(dummies[2])
     ukf.gyrBuffInMsg.subscribeTo(dummies[0])
@@ -512,7 +512,7 @@ class _StSensorToAttBridge(sysModel.SysModel):
         """Write a zero attitude so downstream readers are initialized."""
         for _, att_msg, _ in self.pairs:
             att_msg.write(
-                messaging.STAttMsgPayload(),  # ty: ignore
+                messaging.STAttMsgPayload(),
                 CurrentSimNanos,
                 self.moduleID,
             )
@@ -525,7 +525,7 @@ class _StSensorToAttBridge(sysModel.SysModel):
             if not any(quat):
                 continue  # sensor has not written yet; keep the reset value
             c_bn = mount.T @ rbk.EP2C(np.asarray(quat))
-            payload = messaging.STAttMsgPayload()  # ty: ignore
+            payload = messaging.STAttMsgPayload()
             payload.timeTag = sensed.timeTag
             payload.MRP_BdyInrtl = [float(component) for component in rbk.C2MRP(c_bn)]
             att_msg.write(payload, CurrentSimNanos, self.moduleID)
@@ -664,7 +664,7 @@ def _ephem_from(ctx: SimContext, source: Any, key: str) -> Any:
         ctx.add_dyn(bridge)
         ctx.register_tag(bridge.ModelTag, bridge)
     else:
-        out.subscribeTo(source)  # ty: ignore
+        out.subscribeTo(source)
     body = ctx.config.world.central_body.lower() if key == "central" else key
     errors = next(
         (e for e in ctx.config.world.ephemeris_errors if e.body.lower() == body), None
@@ -718,7 +718,7 @@ def body_position_msg(ctx: SimContext, name: str) -> Any:
     if lowered == ctx.config.world.central_body.lower():
         origin = ctx.__dict__.get("_central_origin_msg")
         if origin is None:
-            payload = messaging.SpicePlanetStateMsgPayload()  # ty: ignore
+            payload = messaging.SpicePlanetStateMsgPayload()
             payload.PlanetName = lowered
             origin = messaging.SpicePlanetStateMsg().write(payload)
             ctx.__dict__["_central_origin_msg"] = origin
@@ -1517,7 +1517,7 @@ def _build_cmg_steering(
     servo.attInMsg.subscribeTo(nav_msg)
     servo.speedsInMsg.subscribeTo(cmg.effector.speedOutMsg)
     # the dynamics read the torques before the FSW first writes them
-    servo.cmdsOutMsg.write(messaging.VSCMGArrayTorqueMsgPayload())  # ty: ignore
+    servo.cmdsOutMsg.write(messaging.VSCMGArrayTorqueMsgPayload())
     cmg.effector.cmdsInMsg.subscribeTo(servo.cmdsOutMsg)
     cmg.cmd_src_msg = servo.cmdsOutMsg
     for module in (steering, servo):
@@ -1870,12 +1870,12 @@ def _build_thrust_rw_desat(
             f"spacecraft {bundle.config.name!r}: thrustRWDesat needs a thruster "
             "set nothing else commands"
         )
-    constellation = messaging.RWConstellationMsgPayload()  # ty: ignore
+    constellation = messaging.RWConstellationMsgPayload()
     wheels = list(rw.factory.rwList.values())
     constellation.numRW = len(wheels)
     elements = []
     for wheel in wheels:
-        element = messaging.RWConfigElementMsgPayload()  # ty: ignore
+        element = messaging.RWConfigElementMsgPayload()
         element.gsHat_B = [float(x) for x in np.ravel(wheel.gsHat_B)]
         element.Js = float(wheel.Js)
         element.uMax = float(wheel.u_max)
@@ -1914,13 +1914,13 @@ def _build_desaturation(
         )
     wheels = bundle.config.reaction_wheels()
     num_wheels = len(wheels.wheels) if wheels else 0
-    speeds = messaging.RWSpeedMsgPayload()  # ty: ignore
+    speeds = messaging.RWSpeedMsgPayload()
     speeds.wheelSpeeds = list(desaturation.desired_speeds or [0.0] * num_wheels)
     bias_msg = messaging.RWSpeedMsg().write(speeds)
-    constellation = messaging.RWConstellationMsgPayload()  # ty: ignore
+    constellation = messaging.RWConstellationMsgPayload()
     constellation.numRW = num_wheels
     constellation.reactionWheels = [
-        messaging.RWConfigElementMsgPayload(  # ty: ignore
+        messaging.RWConfigElementMsgPayload(
             gsHat_B=list(wheel.direction_B),
             Js=wheels.inertia if wheels else 0.0,
             uMax=wheel.max_torque if wheel.max_torque is not None else 1e10,

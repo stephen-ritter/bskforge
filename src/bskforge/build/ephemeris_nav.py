@@ -42,7 +42,7 @@ def build_ephemeris_nav(
     span = cfg.span_s or ctx.config.simulation.duration
     edges = np.linspace(0.0, span, cfg.records + 1)
     clock = messaging.TDBVehicleClockCorrelationMsg().write(
-        messaging.TDBVehicleClockCorrelationMsgPayload()  # ty: ignore
+        messaging.TDBVehicleClockCorrelationMsgPayload()
     )
     bundle.held.append(clock)
     if cfg.model == "chebyshev":

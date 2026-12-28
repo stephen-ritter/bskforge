@@ -165,6 +165,10 @@ Planetary atmosphere: [environment.atmosphere].
 | `density` | array[float] / `null` | `None` |  |  |
 | `temperature_K` | array[float] / `null` | `None` |  |  |
 | `wind` | `none` / `corotating` | `'none'` |  |  |
+| `midpoint` | bool | `False` |  |  |
+| `oblate` | bool | `False` |  |  |
+| `solar_time` | `mean` / `apparent` | `'mean'` |  |  |
+| `ap_history` | bool | `False` |  |  |
 
 ### `[environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -233,7 +237,7 @@ Maxwellian plasma and photoemission for potential = "dynamic" vehicles.
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ |  |
 | `hub` | `HubConfig` |  |  |  |
-| `orbit` | `type` ∈ {`elements`, `rv`} | `None` |  |  |
+| `orbit` | `type` ∈ {`elements`, `omm`, `rv`} | `None` |  |  |
 | `attitude` | `AttitudeConfig` / `null` | `None` |  |  |
 | `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `starTracker`}] |  |  |  |
 | `css_constellations` | array[table] |  |  |  |
@@ -430,6 +434,7 @@ Reaction-wheel set: type = "reactionWheels".
 | `inertia` | float | `0.01` |  | Spin inertia Js [kg*m^2] |
 | `voltage` | `WheelVoltageConfig` / `null` | `None` |  |  |
 | `encoder` | `WheelEncoderConfig` / `null` | `None` |  |  |
+| `own_mass` | bool | `False` |  |  |
 | `recorder` | `RecorderConfig` |  |  |  |
 
 ### `[[spacecraft.effectors.wheels]]`
@@ -444,6 +449,8 @@ A single reaction wheel device.
 | `max_torque` | float / `null` | `None` |  | Motor torque limit [Nm] |
 | `jitter_model` | `none` / `constant` / `speedDependent` | `'none'` |  |  |
 | `initial_speed` | float | `0.0` |  | Initial wheel speed [rpm] |
+| `mass` | float / `null` | `None` |  | Wheel mass [kg] |
+| `position_B` | array[float] / `null` | `None` |  |  |
 
 ### `[spacecraft.effectors.voltage]`
 Wheel motors driven through a voltage.
@@ -1321,7 +1328,7 @@ A planned slew around keep-out and keep-in zones: type = "constrainedSlew".
 | `omega_BN_B_goal` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `avg_rate_deg_s` | float | `1.0` |  |  |
 | `grid` | int | `7` |  |  |
-| `cost` | `distance` / `effort` | `'distance'` |  |  |
+| `cost` | `distance` / `shortest` / `effort` | `'distance'` |  |  |
 | `spline` | `interpolate` / `approximate` | `'interpolate'` |  |  |
 | `keep_out` | `SlewZone` / `null` | `None` |  |  |
 | `keep_in` | `SlewZone` / `null` | `None` |  |  |
@@ -1615,6 +1622,10 @@ Planetary atmosphere: [environment.atmosphere].
 | `density` | array[float] / `null` | `None` |  |  |
 | `temperature_K` | array[float] / `null` | `None` |  |  |
 | `wind` | `none` / `corotating` | `'none'` |  |  |
+| `midpoint` | bool | `False` |  |  |
+| `oblate` | bool | `False` |  |  |
+| `solar_time` | `mean` / `apparent` | `'mean'` |  |  |
+| `ap_history` | bool | `False` |  |  |
 
 ### `[spacecraft.environment.eclipse]`
 Planet shadow model: [environment.eclipse].
@@ -1816,6 +1827,7 @@ A transfer to a point by a set time: type = "lambert".
 | `target_N` | array[float] |  | ✅ |  |
 | `revolutions` | int | `0` |  |  |
 | `solver` | `izzo` / `gooding` | `'izzo'` |  |  |
+| `direction` | `prograde` / `retrograde` | `'prograde'` |  |  |
 | `max_miss_m` | float | `1000.0` |  |  |
 | `min_radius_m` | float / `null` | `None` |  |  |
 | `position_sigma_m` | float | `1.0` |  |  |
@@ -2042,6 +2054,9 @@ Line of sight to other vehicles: [[spacecraft.vehicle_access]].
 | `max_range` | float / `null` | `None` |  | Max range [m] |
 | `sun_half_angle_deg` | float / `null` | `None` |  |  |
 | `min_illumination` | float / `null` | `None` |  |  |
+| `max_view_angle_deg` | float / `null` | `None` |  |  |
+| `avoid_glare` | bool | `False` |  |  |
+| `glare_threshold` | float | `0.95` |  |  |
 
 ### `[[spacecraft.link]]`
 One [[spacecraft.link]]: this spacecraft's link to a ground station.
@@ -2104,6 +2119,8 @@ One ground station: [[ground_station]].
 | `elevation` | float | `0.0` |  | Elevation [m] |
 | `min_elevation` | float | `0.0` |  | Min access elevation [deg] |
 | `antenna` | `AntennaConfig` / `null` | `None` |  |  |
+| `optical` | `OpticalConfig` / `null` | `None` |  |  |
+| `telescope` | `TelescopeConfig` / `null` | `None` |  |  |
 
 ### `[ground_station.antenna]`
 One RF antenna end of a link (simpleAntenna.SimpleAntenna).
@@ -2120,6 +2137,27 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `position_B` | array[float] | `[0.0, 0.0, 1.0]` |  |  |
 | `orientation_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `ambient_temperature_K` | float / `null` | `None` |  | T_Ambient [K] |
+
+### `[ground_station.optical]`
+When a station can see a vehicle in sunlight: [ground_station.optical].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `max_sun_elevation_deg` | float | `-12.0` |  |  |
+| `min_sun_separation_deg` | float | `30.0` |  |  |
+| `min_illumination` | float | `0.99` |  |  |
+
+### `[ground_station.telescope]`
+A mount that tracks one vehicle: [ground_station.telescope].
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `target` | str |  | ✅ |  |
+| `max_rate_deg_s` | array[float] | `[5.0, 5.0]` |  |  |
+| `gain` | array[float] | `[0.5, 0.5]` |  |  |
+| `initial_deg` | array[float] | `[0.0, 0.0]` |  |  |
+| `azimuth_limits_deg` | array[float] | `[-180.0, 180.0]` |  |  |
+| `elevation_limits_deg` | array[float] | `[0.0, 90.0]` |  |  |
 
 ## `[[strip]]`
 An imaging strip: [[strip]].
@@ -2206,6 +2244,7 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `members` | array[str] |  | ✅ |  |
 | `relative_to` | str / `null` | `None` |  |  |
 | `barycenter` | bool | `True` |  |  |
+| `averaging` | `cartesian` / `classical` / `equinoctial_prograde` / `equinoctial_retrograde` | `'cartesian'` |  |  |
 
 ## `[[constraints]]`
 [[constraints]]: a stiff joint holding two spacecraft together.
@@ -2257,6 +2296,9 @@ One RF antenna end of a link (simpleAntenna.SimpleAntenna).
 | `broadcast_stream` | bool | `False` |  |  |
 | `save_file` | str / `null` | `None` |  |  |
 | `no_display` | bool | `False` |  |  |
+| `startup_timeout_s` | float / `null` | `None` |  |  |
+| `frame_timeout_s` | float / `null` | `None` |  |  |
+| `save_camera_images` | bool | `False` |  |  |
 
 ## `[[camera]]`
 [[camera]]: a camera whose images the renderer produces.
@@ -2310,6 +2352,7 @@ One data downlink from a vehicle: [[downlinks]].
 | --- | --- | --- | --- | --- |
 | `runs` | int |  | ✅ |  |
 | `threads` | int | `1` |  |  |
+| `runs_per_worker` | int | `8` |  |  |
 | `archive_dir` | str / `null` | `None` |  |  |
 | `dispersions` | array[`type` ∈ {`mass`, `omega_BN_B`, `orbit_elements`, `sigma_BN`}] |  |  |  |
 
@@ -2402,7 +2445,7 @@ Initial state of a free body: [[mujoco.bodies]].
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
 | `name` | str |  | ✅ |  |
-| `orbit` | `type` ∈ {`elements`, `rv`} |  | ✅ |  |
+| `orbit` | `type` ∈ {`elements`, `omm`, `rv`} |  | ✅ |  |
 | `sigma_BN` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `omega_BN_B` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 
@@ -2441,6 +2484,16 @@ Direct inertial position/velocity initial state.
 | --- | --- | --- | --- | --- |
 | `position` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 | `velocity` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
+
+### `[mujoco.bodies.orbit]` — `omm`
+Orbit read from an Orbit Mean-Elements Message: type = "omm".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `type` | str | `'omm'` |  |  |
+| `file` | str |  | ✅ |  |
+| `norad_id` | str / `null` | `None` |  |  |
+| `object_name` | str / `null` | `None` |  |  |
 
 ### `[[mujoco.joints]]`
 Initial state of a hinge or slide joint: [[mujoco.joints]].
@@ -2521,7 +2574,7 @@ Damp a two-hinge gimbal with twoHingeDamper: [[mujoco.dampers]].
 | `damping` | float |  | ✅ |  |
 
 ### `[mujoco.attitude_control]`
-Hold a body's attitude with its wheels: [mujoco.attitude_control].
+Hold a body's attitude: [mujoco.attitude_control].
 
 | field | type | default | required | description |
 | --- | --- | --- | --- | --- |
@@ -2531,7 +2584,9 @@ Hold a body's attitude with its wheels: [mujoco.attitude_control].
 | `k` | float | `3.5` |  |  |
 | `p` | float | `30.0` |  |  |
 | `ki` | float | `-1.0` |  |  |
-| `wheels` | array[table] |  | ✅ |  |
+| `wheels` | array[table] |  |  |  |
+| `site` | str / `null` | `None` |  |  |
+| `sigma_SB` | array[float] | `[0.0, 0.0, 0.0]` |  |  |
 
 ### `[[mujoco.attitude_control.wheels]]`
 A reaction wheel of the model: a body spun by a hinge joint.
