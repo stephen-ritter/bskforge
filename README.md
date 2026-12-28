@@ -306,6 +306,14 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   An open, armed joint with a `[constraints.capture]` table closes once the
   ports are within its distance, angle, speed and rate tolerances. The
   `<name>.status` stream reads `1` while the joint holds.
+- `<name>.load` records the joint's force on the child (`Fc_N`, inertial, N)
+  and its torques on the parent (`L1_B1`) and child (`L2_B2`), each in that
+  vehicle's body frame (N m), at the end of a step. `<name>.peak_load` holds
+  the greatest of each since the joint last closed, counting the instant of
+  capture, which decays too fast for `<name>.load` to show. Both are the loads
+  of the joint's spring and damper, so a capture peak follows `alpha`, `beta`
+  and the gap left at capture; it is not a contact force. The switch carries
+  them as `loadOutMsg` and `peakLoadOutMsg`.
 
 ## Docking
 

@@ -88,8 +88,18 @@ def _build_joint(ctx: SimContext, joint: ConstraintConfig) -> None:
     effector.effectorStatusInMsg.subscribeTo(switch.statusOutMsg)
     ctx.add_dyn(switch, priority=100)
     ctx.register_tag(switch.ModelTag, switch)
+    peak = JointPeak(switch)
+    peak.ModelTag = f"{joint.name}_peak"
+    # The effector publishes its load first: equal priorities run in this order.
+    ctx.add_dyn(peak)
     ctx.add_scenario_recorder(f"{joint.name}.status", switch.statusOutMsg)
-    ctx.bundles[joint.parent].held.extend([effector, switch])
+    ctx.add_scenario_recorder(f"{joint.name}.load", switch.loadOutMsg)
+    ctx.add_scenario_recorder(f"{joint.name}.peak_load", switch.peakLoadOutMsg)
+    ctx.bundles[joint.parent].held.extend([effector, switch, peak])
+
+
+#: Force on the child, and torque on the parent and on the child.
+LOAD_FIELDS = ("Fc_N", "L1_B1", "L2_B2")
 
 
 class JointSwitch(sysModel.SysModel):
@@ -101,6 +111,8 @@ class JointSwitch(sysModel.SysModel):
         statusInMsg: ``0`` releases the joint and disarms capture; ``1`` arms
             capture. Each acts when the value changes.
         statusOutMsg: ``1`` while the joint holds, ``0`` while it is open.
+        loadOutMsg: The effector's force and torques at the end of each step.
+        peakLoadOutMsg: The greatest of each since the joint last closed.
         docked: Whether the joint holds.
         armed: Whether an open joint closes on capture.
         measures: Port distance [m], attitude error [deg], port speed [m/s] and
@@ -122,6 +134,9 @@ class JointSwitch(sysModel.SysModel):
         )
         self.statusInMsg = messaging.DeviceStatusMsgReader()
         self.statusOutMsg = messaging.DeviceStatusMsg()
+        self.loadOutMsg = effector.constraintElements
+        self.peakLoadOutMsg = messaging.ConstDynEffectorMsg()
+        self._peak: dict[str, list[float]] = {}
         self.docked = joint.docked
         self.armed = joint.capture is not None
         self.measures: dict[str, float] = {}
@@ -135,6 +150,8 @@ class JointSwitch(sysModel.SysModel):
 
     def Reset(self, CurrentSimNanos: int) -> None:
         """Publish the starting state."""
+        self._peak = {name: [0.0, 0.0, 0.0] for name in LOAD_FIELDS}
+        self._write_peak(CurrentSimNanos)
         self._write(CurrentSimNanos)
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
@@ -145,12 +162,43 @@ class JointSwitch(sysModel.SysModel):
         if due:
             self.release_at_ns = None
             self._release(time_s)
+        captured = False
         if CurrentSimNanos > 0:
             self.measures = self._measure()
             if not self.docked and self.armed and self._captured():
-                self.docked = True
+                self.docked = captured = True
                 self.events.append((time_s, "capture"))
         self._write(CurrentSimNanos)
+        if captured:
+            self._peak = self._closing_load(time_s)
+            self._write_peak(CurrentSimNanos)
+
+    def _closing_load(self, time_s: float) -> dict[str, list[float]]:
+        """Load on the two vehicles as the joint closes, before they move under it."""
+        # Each call evaluates one vehicle's side and hands the turn to the other.
+        self.effector.computeForceTorque(time_s, 0.0)
+        torque_parent = _column(self.effector.torqueExternalPntB_B)
+        self.effector.computeForceTorque(time_s, 0.0)
+        return {
+            "Fc_N": _column(self.effector.forceExternal_N).tolist(),
+            "L1_B1": torque_parent.tolist(),
+            "L2_B2": _column(self.effector.torqueExternalPntB_B).tolist(),
+        }
+
+    def track_peak(self, CurrentSimNanos: int) -> None:
+        """Keep each load that exceeds the greatest since the joint closed."""
+        if not self.docked:
+            return
+        load = self.loadOutMsg.read()
+        for name, held in self._peak.items():
+            value = list(getattr(load, name))
+            if np.dot(value, value) > np.dot(held, held):
+                self._peak[name] = value
+        self._write_peak(CurrentSimNanos)
+
+    def _write_peak(self, CurrentSimNanos: int) -> None:
+        payload = messaging.ConstDynEffectorMsgPayload(**self._peak)
+        self.peakLoadOutMsg.write(payload, CurrentSimNanos, self.moduleID)
 
     def _read_command(self, time_s: float) -> None:
         if not (self.statusInMsg.isLinked() and self.statusInMsg.isWritten()):
@@ -205,6 +253,19 @@ class JointSwitch(sysModel.SysModel):
         self.statusOutMsg.write(payload, CurrentSimNanos, self.moduleID)
         # The effector updates after the vehicles integrate, a step too late.
         self.effector.readInputMessage()
+
+
+class JointPeak(sysModel.SysModel):
+    """Update a switch's ``peakLoadOutMsg`` once the effector has published its load."""
+
+    def __init__(self, switch: JointSwitch) -> None:
+        """Track the load of ``switch``'s joint."""
+        super().__init__()
+        self.switch = switch
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Take the step's load into the peak."""
+        self.switch.track_peak(CurrentSimNanos)
 
 
 def _groups(joints: list[ConstraintConfig], order: list[str]) -> list[list[str]]:

@@ -656,3 +656,63 @@ def test_the_docking_example_records_the_capture_in_its_status_stream() -> None:
     assert not docked.empty, "the example never docked"
     assert 850.0 < docked.iloc[0] < 950.0, f"docked at {docked.iloc[0]:g} s"
     assert status["deviceStatus"].iloc[-1] == 1, "the joint let go"
+
+
+def joint_loads(doc: dict, seconds: float) -> tuple[Any, Any, Any]:
+    """Run ``doc``; return the joint's switch and its load and peak recorders."""
+    from bskforge.build.context import RECORDER_PRIORITY
+
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    switch = ctx.modules_by_tag["dock_switch"]
+    load, peak = switch.loadOutMsg.recorder(), switch.peakLoadOutMsg.recorder()
+    for recorder in (load, peak):
+        ctx.sim.AddModelToTask(DYN_TASK, recorder, ModelPriority=RECORDER_PRIORITY)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(macros.sec2nano(seconds))
+    ctx.sim.ExecuteSimulation()
+    return switch, load, peak
+
+
+def test_a_joint_reports_the_force_that_holds_a_spinning_stack() -> None:
+    """The load on the child is its mass times the acceleration it is carried at."""
+    doc = docked(spin=0.05)
+    switch, load, _ = joint_loads(doc, 60.0)
+    parent, child = switch.parent_msg.read(), switch.child_msg.read()
+    masses = [craft["hub"]["mass"] for craft in doc["spacecraft"]]
+    apart = np.subtract(child.r_CN_N, parent.r_CN_N)
+    rate = np.linalg.norm(parent.omega_BN_B)
+    arm = np.linalg.norm(apart) * masses[0] / sum(masses)
+    expected = masses[1] * rate**2 * arm
+    force = load.Fc_N[-1]
+    assert np.linalg.norm(force) == pytest.approx(expected, rel=0.01)
+    assert np.dot(force, apart) < 0.0, f"the joint pushes the child away: {force}"
+
+
+def test_the_peak_load_counts_the_instant_of_capture() -> None:
+    """The peak is the spring and damper force on the gap the joint closed over."""
+    doc = rendezvous()
+    switch, load, peak = joint_loads(doc, 950.0)
+    captured = int(np.argmax(load.times() >= round(switch.events[0][0] * 1e9)))
+    gap = np.linalg.norm(load.psi_N[captured - 1])
+    spring = switch.joint.alpha**2 * gap
+    damper = 2.0 * switch.joint.beta * 0.05
+    held = np.linalg.norm(peak.Fc_N, axis=1)
+    steps = np.linalg.norm(load.Fc_N, axis=1)
+    assert held[:captured].max() == 0.0, "an open joint reports a peak"
+    assert held[-1] == pytest.approx(spring, abs=damper)
+    assert held[-1] > steps.max(), f"peak {held[-1]:g} N, step loads {steps.max():g} N"
+    assert steps[-1] < 0.01 * held[-1], f"load {steps[-1]:g} N long after capture"
+
+
+def test_the_peak_load_starts_over_at_the_next_capture() -> None:
+    """The peak outlasts a release and is replaced when the joint closes."""
+    switch = flown_switch(rendezvous(), [(1000.0, 1), (1400.0, 0)])
+    assert switch.loadOutMsg.read().Fc_N == [0.0, 0.0, 0.0], "an open joint pulls"
+    first = switch.peakLoadOutMsg.read().Fc_N
+    assert np.linalg.norm(first) > 0.0, "the release cleared the peak"
+    switch = flown_switch(
+        rendezvous(), [(1000.0, 1), (1400.0, 0), (1500.0, None), (2200.0, 1)]
+    )
+    assert len(switch.events) == 3, f"events {switch.events}"
+    second = switch.peakLoadOutMsg.read().Fc_N
+    assert second != first, "the second capture kept the first one's peak"

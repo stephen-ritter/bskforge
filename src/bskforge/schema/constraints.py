@@ -49,7 +49,8 @@ class ConstraintConfig(PassthroughModel):
     The ``<name>_switch`` module drives the joint. A ``DeviceStatusMsg`` on its
     ``statusInMsg`` acts when its value changes: ``0`` releases the joint and
     disarms capture, ``1`` arms capture. Its ``statusOutMsg`` reads ``1``
-    while the joint holds.
+    while the joint holds, ``loadOutMsg`` carries the joint's force and torques
+    and ``peakLoadOutMsg`` the greatest of each since the joint last closed.
 
     Attributes:
         name: Constraint ModelTag; unique within the scenario.
