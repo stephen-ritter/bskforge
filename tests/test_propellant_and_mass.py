@@ -200,6 +200,79 @@ def test_pulses_from_flight_software_deliver_their_on_time() -> None:
     )
 
 
+@pytest.mark.parametrize("on_s", [0.02, 0.05, 0.13, 5.0 / 6.0, 1.0])
+def test_a_pulse_delivers_its_impulse_wherever_in_a_step_it_ends(on_s: float) -> None:
+    """At 0.1 s steps the hub gains F*t/m and the tank loses F*t/(Isp*g0)."""
+    doc = {
+        "simulation": {"dt": {"dynamics": 0.1}},
+        "spacecraft": [craft(effectors=[thrusters({"fuel_mass": 60.0})])],
+    }
+
+    def fuel_and_speed(seconds: float) -> tuple[float, float]:
+        rec = fly(
+            doc,
+            3.0,
+            lambda ctx: {
+                "state": ctx.bundles["sc1"].sc.scStateOutMsg,
+                "tank": ctx.bundles["sc1"].thruster.tank.fuelTankOutMsg,
+            },
+            fire=fire_for(seconds),
+        )
+        speed = rec["state"].v_BN_N[-1][2] - rec["state"].v_BN_N[0][2]
+        return 60.0 - rec["tank"].fuelMass[-1], speed
+
+    fuel, speed = fuel_and_speed(on_s)
+    impulse = 22.0 * on_s
+    assert fuel == pytest.approx(impulse / (220.0 * 9.80665), rel=1e-4), f"{fuel:g} kg"
+    assert speed == pytest.approx(impulse / 560.0, rel=1e-3), f"{speed:g} m/s"
+
+
+def test_a_docked_pair_gets_a_short_pulses_whole_impulse() -> None:
+    """The joined vehicles' variable-step integrator does not change the impulse."""
+    doc = docked()
+    doc["spacecraft"][0]["attitude"] = {"initial": {"sigma_BN": [0.0, 0.0, 0.0]}}
+    doc["spacecraft"][0]["effectors"] = [thrusters()]
+    name = doc["spacecraft"][0]["name"]
+
+    def speed(seconds: float) -> np.ndarray:
+        def fire(ctx: Any) -> None:
+            cmd = messaging.THRArrayOnTimeCmdMsg().write(
+                messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[seconds])
+            )
+            ctx.bundles[name].thruster.effector.cmdsInMsg.subscribeTo(cmd)
+            ctx.bundles[name].held.append(cmd)
+
+        rec = fly(doc, 3.0, pair, fire=fire)
+        masses = [sc["hub"]["mass"] for sc in doc["spacecraft"]]
+        ends = [rec[key].v_CN_N[-1] for key in ("bus", "module")]
+        return sum(m * v for m, v in zip(masses, ends, strict=True))
+
+    gained = np.linalg.norm(speed(0.05) - speed(0.0))
+    assert gained == pytest.approx(22.0 * 0.05, rel=1e-2), f"{gained:g} N s"
+
+
+def test_blowdown_thrust_falls_as_the_tank_drains() -> None:
+    """A full 60 kg tank gives 11 N of the 22 N thruster on this curve."""
+    effector = thrusters({"fuel_mass": 60.0})
+    effector["thrusters"][0]["params"]["thrBlowDownCoeff"] = [22.0 / 60.0, -11.0]
+    doc = {"spacecraft": [craft(effectors=[effector])]}
+    rec = fly(
+        doc,
+        5.0,
+        lambda ctx: {"thrust": ctx.bundles["sc1"].thruster.effector.thrusterOutMsgs[0]},
+        fire=fire_for(10.0),
+    )
+    factor = rec["thrust"].thrustBlowDownFactor
+    assert factor[-1] == pytest.approx(0.5, abs=0.01), f"factor {factor[-1]:g}"
+
+
+def test_first_order_thrust_refuses_blowdown() -> None:
+    effector = thrusters(dynamics="firstOrder")
+    effector["thrusters"][0]["params"]["thrBlowDownCoeff"] = [1.0]
+    with pytest.raises(ConfigError, match="blowdown params need"):
+        validate_scenario({"spacecraft": [craft(effectors=[effector])]})
+
+
 def test_an_instant_thruster_set_refuses_a_cutoff_frequency() -> None:
     """A rise rate only means something to a firstOrder set."""
     effector = thrusters()

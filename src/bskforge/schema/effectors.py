@@ -258,7 +258,10 @@ class ThrustersConfig(PassthroughModel):
     Attributes:
         thrusters: Individual thruster devices of this set.
         fuel_tank: Optional propellant tank; without one the set never runs dry.
-        dynamics: ``"instant"`` switches thrust on and off with the command;
+        dynamics: ``"instant"`` switches thrust on and off with the command, and
+            each pulse delivers its impulse whatever the dynamics step. A device
+            with blowdown ``params`` makes the set sample thrust within the step
+            instead, so a pulse there should last whole steps;
             ``"firstOrder"`` makes it rise and decay at each device's
             ``cutoff_frequency``.
     """
@@ -268,6 +271,11 @@ class ThrustersConfig(PassthroughModel):
     fuel_tank: FuelTankConfig | None = None
     dynamics: Literal["instant", "firstOrder"] = "instant"
 
+    def blowdown(self) -> bool:
+        """Whether a device's thrust or specific impulse falls as the tank drains."""
+        keys = {"thrBlowDownCoeff", "ispBlowDownCoeff"}
+        return any(keys & device.params.keys() for device in self.thrusters)
+
     @model_validator(mode="after")
     def _require_thrusters(self) -> ThrustersConfig:
         if not self.thrusters:
@@ -275,6 +283,8 @@ class ThrustersConfig(PassthroughModel):
                 "a thrusters effector needs at least one "
                 "[[spacecraft.effectors.thrusters.thrusters]] entry"
             )
+        if self.dynamics == "firstOrder" and self.blowdown():
+            raise ValueError('blowdown params need dynamics = "instant"')
         if self.dynamics == "instant":
             named = [
                 d.name or str(i)
