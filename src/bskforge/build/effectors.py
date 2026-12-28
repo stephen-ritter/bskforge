@@ -52,6 +52,9 @@ from bskforge.schema.effectors import (
     WheelConfig,
 )
 
+#: Thrust rise and decay rate of an ``instant`` set [rad/s]: on or off in 1 us.
+INSTANT_CUTOFF_RAD_S = 1.0e6
+
 #: Jitter model label -> Basilisk RWModel enum.
 #: Runs after the default-priority FSW stack.
 VOLTAGE_PRIORITY = -20
@@ -204,7 +207,13 @@ def _wheel_label(wheel: WheelConfig, index: int) -> str:
 def build_thrusters(
     ctx: SimContext, bundle: SpacecraftBundle, cfg: ThrustersConfig
 ) -> None:
-    """Attach a thruster dynamic effector built from ``simIncludeThruster``."""
+    """Attach a thruster effector built from ``simIncludeThruster``.
+
+    ``thrusterStateEffector`` averages thrust over each step, so a pulse delivers
+    its impulse wherever in a step it ends. Only ``thrusterDynamicEffector`` models
+    blowdown, and it samples thrust at the integrator's stages.
+    """
+    blowdown = cfg.blowdown()
     factory = simIncludeThruster.thrusterFactory()
     for index, device in enumerate(cfg.thrusters):
         kwargs: dict[str, Any] = dict(device.params)
@@ -214,6 +223,8 @@ def build_thrusters(
             kwargs["MinOnTime"] = device.min_on_time
         if device.cutoff_frequency is not None:
             kwargs["cutoffFrequency"] = device.cutoff_frequency
+        elif cfg.dynamics == "instant":
+            kwargs["cutoffFrequency"] = INSTANT_CUTOFF_RAD_S
         factory.create(
             device.model,
             list(device.position_B),
@@ -221,10 +232,10 @@ def build_thrusters(
             label=(device.name or f"TH{index}")[:5],
             **kwargs,
         )
-    if cfg.dynamics == "firstOrder":
-        effector = thrusterStateEffector.ThrusterStateEffector()
-    else:
+    if blowdown:
         effector = thrusterDynamicEffector.ThrusterDynamicEffector()
+    else:
+        effector = thrusterStateEffector.ThrusterStateEffector()
     mounts = [device.mount for device in cfg.thrusters]
     if any(mounts):
         _add_mounted(bundle, factory, effector, mounts)

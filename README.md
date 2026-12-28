@@ -246,8 +246,12 @@ See [`examples/articulated_bodies.toml`](examples/articulated_bodies.toml).
   mass along one axis (`linearSpringMassDamper`) or a `pendulum` about the tank
   center (`sphericalPendulum`). Each mass adds to `fuel_mass`; modules are
   tagged `<vehicle>_slosh<n>`.
-- `dynamics = "firstOrder"` on a thruster set uses `thrusterStateEffector`:
-  thrust rises and decays at each device's `cutoff_frequency` [rad/s].
+- A thruster set flies on `thrusterStateEffector`, which averages thrust over each
+  dynamics step, so every pulse delivers its whole impulse and burns the fuel for
+  it, however short. With `dynamics = "firstOrder"` thrust rises and decays at each
+  device's `cutoff_frequency` [rad/s]. A device with `thrBlowDownCoeff` or
+  `ispBlowDownCoeff` in its `params` puts the set on `thrusterDynamicEffector`,
+  which samples thrust within the step: pulses there should last whole steps.
 - A thruster with `mount = "<body>"` rides the second stage of that
   `spinningBodyTwoDOF` body; its `position_B` and `direction_B` are in the
   stage's frame, and so is its entry in the set's FSW configuration.
