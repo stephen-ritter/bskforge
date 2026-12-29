@@ -1,6 +1,6 @@
-# Docking: a chaser starts 30 m behind a station, flies to a point 10 m off the
-# station's +x port, lines its attitude up with the station's, closes at 2 cm/s from
-# t = 400 s, and the joint captures it as the ports meet (about t = 900 s).
+# Docking on thrusters: a chaser starts 30 m behind a station, coasts to a point 10 m
+# off the station's +x port, lines its attitude up with the station's, closes at 2 cm/s
+# from t = 400 s, and the joint captures it as the ports meet (about t = 900 s).
 
 [simulation]
 name = "docking"
@@ -59,6 +59,128 @@ velocity = [0.0, 7546.05, 0.0]
 [spacecraft.attitude.initial]
 sigma_BN = [0.05, -0.03, 0.02]
 
+# Wheels turn the chaser; four quads of 2 N thrusters push it.
+[[spacecraft.effectors]]
+type = "reactionWheels"
+inertia = 0.05
+
+[[spacecraft.effectors.wheels]]
+direction_B = [1.0, 0.0, 0.0]
+max_speed = 628.0
+max_torque = 0.5
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 1.0, 0.0]
+max_speed = 628.0
+max_torque = 0.5
+
+[[spacecraft.effectors.wheels]]
+direction_B = [0.0, 0.0, 1.0]
+max_speed = 628.0
+max_torque = 0.5
+
+[[spacecraft.effectors]]
+type = "thrusters"
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.5, 0.0]
+direction_B = [1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.5, 0.0]
+direction_B = [-1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.5, 0.0]
+direction_B = [0.0, 0.0, 1.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.5, 0.0]
+direction_B = [0.0, 0.0, -1.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, -0.5, 0.0]
+direction_B = [1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, -0.5, 0.0]
+direction_B = [-1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, -0.5, 0.0]
+direction_B = [0.0, 0.0, 1.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, -0.5, 0.0]
+direction_B = [0.0, 0.0, -1.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, 0.5]
+direction_B = [1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, 0.5]
+direction_B = [-1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, 0.5]
+direction_B = [0.0, 1.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, 0.5]
+direction_B = [0.0, -1.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, -0.5]
+direction_B = [1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, -0.5]
+direction_B = [-1.0, 0.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, -0.5]
+direction_B = [0.0, 1.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[[spacecraft.effectors.thrusters]]
+position_B = [0.0, 0.0, -0.5]
+direction_B = [0.0, -1.0, 0.0]
+max_thrust = 2.0
+min_on_time = 0.02
+
+[spacecraft.effectors.fuel_tank]
+fuel_mass = 5.0
+
 [spacecraft.fsw.estimator]
 type = "simpleNav"
 
@@ -72,9 +194,13 @@ type = "mrpFeedback"
 k = 2.0
 p = 40.0
 
+[spacecraft.fsw.allocation]
+type = "rwMotorTorque"
+
 [spacecraft.fsw.translation]
 type = "dock"
 constraint = "dock"
+authority = "pulses"
 standoff_m = 10.0
 approach_at_s = 400.0
 closing_speed = 0.02

@@ -328,6 +328,18 @@ standoff and waits until capture is re-armed. `guidance = { type =
 "dockAlign" }` holds the docked attitude: the parent's, turned by the
 joint's `sigma_child_parent`.
 
+The ideal force follows a straight line whatever it costs. `authority =
+"pulses"` flies the approach the way a vehicle does: every `period` seconds it
+fires the declared thrusters for the velocity change that reaches the next aim
+point, from the Clohessy-Wiltshire equations, and coasts on its orbit until the
+next pulse. It goes to the standoff in one coast at `transfer_speed`, corrected
+on the way, stops, stays within `hold_m`, and closes at `closing_speed` with the
+thrusters quiet over the last stretch. A chaser that passes the port uncaptured
+backs out and tries again. Pulses need thrusters with `max_thrust` and
+`min_on_time` that push along every body axis, wheels or another torque source
+for attitude, and drain the set's `fuel_tank` if it has one; the on-times are
+recorded as `<vehicle>.dock_pulses`.
+
 See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).

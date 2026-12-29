@@ -644,6 +644,137 @@ def test_a_docking_the_scenario_cannot_fly_is_refused(
         validate_scenario(doc)
 
 
+def pulsed_rendezvous(**translation: Any) -> dict:
+    """The rendezvous flown on sixteen 2 N thrusters in four quads about the hub."""
+    doc = rendezvous()
+    chaser = doc["spacecraft"][1]
+    thrusters = []
+    for place, axes in (
+        ([0.0, 0.5, 0.0], (0, 2)),
+        ([0.0, -0.5, 0.0], (0, 2)),
+        ([0.0, 0.0, 0.5], (0, 1)),
+        ([0.0, 0.0, -0.5], (0, 1)),
+    ):
+        for axis in axes:
+            for side in (1.0, -1.0):
+                direction = [0.0, 0.0, 0.0]
+                direction[axis] = side
+                thrusters.append(
+                    {
+                        "position_B": place,
+                        "direction_B": direction,
+                        "max_thrust": 2.0,
+                        "min_on_time": 0.02,
+                    }
+                )
+    chaser["effectors"] = [
+        {
+            "type": "reactionWheels",
+            "inertia": 0.05,
+            "wheels": [
+                {"direction_B": axis, "max_speed": 628.0, "max_torque": 0.5}
+                for axis in np.eye(3).tolist()
+            ],
+        },
+        {"type": "thrusters", "thrusters": thrusters, "fuel_tank": {"fuel_mass": 5.0}},
+    ]
+    chaser["fsw"]["allocation"] = {"type": "rwMotorTorque"}
+    chaser["fsw"]["translation"].update(
+        {"authority": "pulses", "closing_speed": 0.04, **translation}
+    )
+    return doc
+
+
+def flown_on_pulses(doc: dict, seconds: float) -> tuple[Any, Any, Any]:
+    """Run ``doc``; return its joint's switch, the on-times and the chaser's bundle."""
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    chaser = ctx.bundles["chaser"]
+    fired = chaser.thruster.cmd_src_msg.recorder()
+    ctx.sim.AddModelToTask("fswTask", fired, ModelPriority=-1000)
+    ctx.sim.InitializeSimulation()
+    ctx.sim.ConfigureStopTime(macros.sec2nano(seconds))
+    ctx.sim.ExecuteSimulation()
+    return ctx.modules_by_tag["dock_switch"], fired, chaser
+
+
+def test_a_chaser_docks_on_its_thrusters() -> None:
+    """Captured at the closing speed's time on short pulses, with fuel spent."""
+    switch, fired, chaser = flown_on_pulses(pulsed_rendezvous(), 800.0)
+    assert [kind for _, kind in switch.events] == ["capture"], switch.events
+    assert 620.0 < switch.events[0][0] < 700.0, switch.events
+    written = np.unique(fired.timesWritten(), return_index=True)[1]
+    pulses = np.asarray(fired.OnTimeRequest)[written]
+    assert (pulses[pulses > 0.0] >= 0.02).all(), "a pulse is under the minimum on-time"
+    burning = pulses.max(axis=1).sum()
+    assert burning < 0.1 * 800.0, f"the set fired for {burning:.0f} s of 800"
+    left = chaser.thruster.tank.fuelTankOutMsg.read().fuelMass
+    assert 4.5 < left < 5.0, f"{left:.3f} kg left of 5"
+
+
+def test_a_pulse_lands_where_the_orbit_equations_say() -> None:
+    """A coast from the transfer's velocity reaches its aim point on a curved path."""
+    from bskforge.build.docking_pulses import coast_matrices
+
+    rate, t = 1.078e-3, 300.0
+    start, aim = np.array([0.0, -60.0, 0.0]), np.array([0.0, -10.0, 0.0])
+    by_place, by_speed = coast_matrices(rate, t)
+    velocity = np.linalg.solve(by_speed, aim - by_place @ start)
+    assert np.allclose(by_place @ start + by_speed @ velocity, aim)
+    half_place, half_speed = coast_matrices(rate, t / 2)
+    middle = half_place @ start + half_speed @ velocity
+    assert abs(middle[0]) > 2.0, f"the path runs straight: {middle}"
+
+
+def test_on_times_split_a_force_with_no_moment() -> None:
+    """Two offset thrusters share a push; a share under the floor is not fired."""
+    from bskforge.build.docking_pulses import on_times
+
+    force = np.array([[2.0, 2.0, -2.0], [0.0] * 3, [0.0] * 3])
+    moment = np.array([[0.0] * 3, [0.0] * 3, [-1.0, 1.0, 0.0]])
+    wrenches, floors = np.vstack((force, moment)), np.full(3, 0.02)
+    push = np.array([4.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    assert np.allclose(on_times(wrenches, push, floors), [1.0, 1.0, 0.0])
+    assert not on_times(wrenches, push * 0.01, floors).any()
+
+
+def test_a_chaser_that_passes_the_port_backs_out_to_try_again() -> None:
+    """With a capture tolerance it cannot meet, the chaser returns to its standoff."""
+    doc = pulsed_rendezvous(standoff_m=5.0)
+    doc["constraints"][0]["capture"] = {"distance_m": 1e-6}
+    ctx = ScenarioRunner(validate_scenario(doc)).build().context
+    pulses = ctx.modules_by_tag["chaser_dockPulses"]
+    ctx.sim.InitializeSimulation()
+    phases = []
+    for seconds in range(10, 1000, 10):
+        ctx.sim.ConfigureStopTime(macros.sec2nano(seconds))
+        ctx.sim.ExecuteSimulation()
+        if not phases or phases[-1] != pulses.phase:
+            phases.append(pulses.phase)
+    assert phases[:5] == ["transfer", "hold", "close", "transfer", "hold"], phases
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda c: c["effectors"].pop(1), "declare a thrusters effector"),
+        (lambda c: c["effectors"][1]["thrusters"].__delitem__(slice(1, 16)), "push"),
+        (
+            lambda c: c["effectors"][1]["thrusters"][0].pop("min_on_time"),
+            "min_on_time",
+        ),
+        (lambda c: c["fsw"]["translation"].update(period=0.7), "whole number"),
+    ],
+)
+def test_a_pulsed_docking_the_set_cannot_fly_is_refused(
+    change: Callable[[dict], None], message: str
+) -> None:
+    """Pulses need sized thrusters that push every way, on the FSW's steps."""
+    doc = pulsed_rendezvous()
+    change(doc["spacecraft"][1])
+    with pytest.raises(ConfigError, match=message):
+        validate_scenario(doc)
+
+
 def test_the_docking_example_records_the_capture_in_its_status_stream() -> None:
     """``dock.status`` reads 0 on approach and 1 from the capture on."""
     from pathlib import Path

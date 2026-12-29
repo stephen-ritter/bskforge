@@ -86,6 +86,33 @@ def guide_dock_align(
     return ref, ref.attRefOutMsg, "ref"
 
 
+def port_geometry(
+    joint: ConstraintConfig, cfg: DockTranslation
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the parent's port, the child's, the held [B2B1] and the way out."""
+    p1 = np.asarray(joint.parent_point_B, dtype=float) + np.asarray(
+        joint.offset_B, dtype=float
+    )
+    axis = np.asarray(
+        cfg.approach_axis_B
+        if cfg.approach_axis_B is not None
+        else joint.parent_point_B,
+        dtype=float,
+    )
+    norm = float(np.linalg.norm(axis))
+    if norm == 0.0:
+        raise BuildError(
+            f"dock on constraint {joint.name!r}: set approach_axis_B; the parent "
+            "port is at the body origin, so it gives no direction"
+        )
+    return (
+        p1,
+        np.asarray(joint.child_point_B, dtype=float),
+        rbk.MRP2C(np.asarray(joint.sigma_child_parent, dtype=float)),
+        axis / norm,
+    )
+
+
 class DockApproach(sysModel.SysModel):
     """Move the Hill-frame reference from the standoff to the port.
 
@@ -115,24 +142,7 @@ class DockApproach(sysModel.SysModel):
         self.parent_msg = parent_msg
         self.child_msg = child_msg
         self.cfg = cfg
-        self.p1 = np.asarray(joint.parent_point_B, dtype=float) + np.asarray(
-            joint.offset_B, dtype=float
-        )
-        self.p2 = np.asarray(joint.child_point_B, dtype=float)
-        self.dcm_b2b1 = rbk.MRP2C(np.asarray(joint.sigma_child_parent, dtype=float))
-        axis = np.asarray(
-            cfg.approach_axis_B
-            if cfg.approach_axis_B is not None
-            else joint.parent_point_B,
-            dtype=float,
-        )
-        norm = float(np.linalg.norm(axis))
-        if norm == 0.0:
-            raise BuildError(
-                f"dock on constraint {joint.name!r}: set approach_axis_B; the parent "
-                "port is at the body origin, so it gives no direction"
-            )
-        self.axis_b1 = axis / norm
+        self.p1, self.p2, self.dcm_b2b1, self.axis_b1 = port_geometry(joint, cfg)
         self.forceOutMsg = messaging.CmdForceInertialMsg()
         self.standoff = cfg.standoff_m
         self._start_s: float | None = None

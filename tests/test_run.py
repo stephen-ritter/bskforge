@@ -297,7 +297,7 @@ class TestRun:
                 {
                     "station.state",
                     "chaser.state",
-                    "chaser.dock_force",
+                    "chaser.dock_pulses",
                     "dock.status",
                     "dock.load",
                     "dock.peak_load",
