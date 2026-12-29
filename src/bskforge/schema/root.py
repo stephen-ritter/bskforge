@@ -24,6 +24,7 @@ from bskforge.schema.comm import (
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.coverage import StripEntry
 from bskforge.schema.downlink import DownlinkConfig
+from bskforge.schema.effectors import ThrusterDevice
 from bskforge.schema.environment import EnvironmentSection
 from bskforge.schema.formation import FormationConfig
 from bskforge.schema.fsw import (
@@ -513,7 +514,10 @@ class ScenarioConfig(ScenarioModel):
                 translation is None
                 or translation.type == "spacecraftReconfig"
                 or (
-                    translation.type == "hillFrameRelative"
+                    (
+                        translation.type == "hillFrameRelative"
+                        or translation.type == "dock"
+                    )
                     and translation.authority == "pulses"
                 )
             ):
@@ -618,6 +622,27 @@ class ScenarioConfig(ScenarioModel):
             raise ValueError(
                 f"spacecraft {sc.name!r}: dock needs constraint {name!r} to have "
                 "[constraints.capture]"
+            )
+        dock = fsw.translation
+        if dock is None or dock.type != "dock" or dock.authority != "pulses":
+            return
+        devices = [
+            device
+            for effector in sc.effectors
+            if effector.type == "thrusters"
+            for device in effector.thrusters
+        ]
+        if not devices:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock fires pulses; declare a thrusters "
+                "effector"
+            )
+        _check_pulses(sc, fsw, "dock", devices)
+        steps = dock.period / self.simulation.dt.fsw
+        if round(steps) < 1 or abs(steps - round(steps)) > 1e-9:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock period {dock.period:g} s is not a "
+                f"whole number of FSW steps ({self.simulation.dt.fsw:g} s)"
             )
 
     def _check_guidance(
@@ -892,7 +917,10 @@ class ScenarioConfig(ScenarioModel):
                 )
                 or (
                     translation is not None
-                    and translation.type == "hillFrameRelative"
+                    and (
+                        translation.type == "hillFrameRelative"
+                        or translation.type == "dock"
+                    )
                     and translation.authority == "pulses"
                 )
             )
@@ -955,39 +983,8 @@ class ScenarioConfig(ScenarioModel):
                 f"spacecraft {sc.name!r}: hillFrameRelative consumes propellant; "
                 "declare the set's [spacecraft.effectors.fuel_tank]"
             )
-        if hold.authority != "pulses":
-            return
-        if fsw.allocation is not None and fsw.allocation.type == "thrusterTorque":
-            raise ValueError(
-                f"spacecraft {sc.name!r}: a thrusterTorque allocation and "
-                "hillFrameRelative both command the same pulse set; allocate "
-                "attitude to the wheels"
-            )
-        dumping = fsw.momentum_management
-        if dumping is not None and dumping.type in THRUSTER_DUMPS:
-            raise ValueError(
-                f"spacecraft {sc.name!r}: {dumping.type} owns the pulse "
-                "commands that hillFrameRelative needs"
-            )
-        unsized = [
-            device.name or f"THR{index}"
-            for index, device in enumerate(tanked.thrusters)
-            if device.max_thrust is None or device.min_on_time is None
-        ]
-        if unsized:
-            raise ValueError(
-                f"spacecraft {sc.name!r}: thrusters {unsized} need max_thrust and "
-                "min_on_time under pulses authority"
-            )
-        for axis, label in enumerate("XYZ"):
-            components = [device.direction_B[axis] for device in tanked.thrusters]
-            if max(components) <= 0.0 or min(components) >= 0.0:
-                side = "+" if max(components) <= 0.0 else "-"
-                raise ValueError(
-                    f"spacecraft {sc.name!r}: the thruster set cannot push "
-                    f"along {side}{label}_B, so no combination of its pulses "
-                    "reaches the hold point on that axis"
-                )
+        if hold.authority == "pulses":
+            _check_pulses(sc, fsw, "hillFrameRelative", tanked.thrusters)
 
     def _check_station_links(
         self, sc: SpacecraftSection, station_by_name: dict[str, GroundStationEntry]
@@ -1125,3 +1122,40 @@ def _check_platform(sc: SpacecraftSection, fsw: FswSection) -> None:
             f"{prefix} cm_estimation reads the attitude error of a single "
             "reference guidance; declare [spacecraft.fsw.guidance]"
         )
+
+
+def _check_pulses(
+    sc: SpacecraftSection, fsw: FswSection, kind: str, thrusters: list[ThrusterDevice]
+) -> None:
+    """Refuse a set ``kind`` cannot fly on: shared, unsized or one-sided."""
+    if fsw.allocation is not None and fsw.allocation.type == "thrusterTorque":
+        raise ValueError(
+            f"spacecraft {sc.name!r}: a thrusterTorque allocation and "
+            f"{kind} both command the same pulse set; allocate "
+            "attitude to the wheels"
+        )
+    dumping = fsw.momentum_management
+    if dumping is not None and dumping.type in THRUSTER_DUMPS:
+        raise ValueError(
+            f"spacecraft {sc.name!r}: {dumping.type} owns the pulse "
+            f"commands that {kind} needs"
+        )
+    unsized = [
+        device.name or f"THR{index}"
+        for index, device in enumerate(thrusters)
+        if device.max_thrust is None or device.min_on_time is None
+    ]
+    if unsized:
+        raise ValueError(
+            f"spacecraft {sc.name!r}: thrusters {unsized} need max_thrust and "
+            "min_on_time under pulses authority"
+        )
+    for axis, label in enumerate("XYZ"):
+        components = [device.direction_B[axis] for device in thrusters]
+        if max(components) <= 0.0 or min(components) >= 0.0:
+            side = "+" if max(components) <= 0.0 else "-"
+            raise ValueError(
+                f"spacecraft {sc.name!r}: the thruster set cannot push "
+                f"along {side}{label}_B, so no combination of its pulses "
+                "holds the vehicle on that axis"
+            )

@@ -25,6 +25,7 @@ from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import build_dock, joint_named
+from bskforge.build.docking_pulses import build_dock_pulses
 from bskforge.build.forces import apply_inertial_force
 from bskforge.build.formation_control import (
     build_electrostatic_tractor,
@@ -236,6 +237,9 @@ def build_translations(ctx: SimContext) -> None:
         if cfg.type == "dock":
             joint = joint_named(ctx, cfg.constraint)
             converter = _hill_converter(ctx, bundle.config.name, joint.parent)
+            if cfg.authority == "pulses":
+                build_dock_pulses(ctx, bundle, cfg, *_set_geometry(bundle))
+                continue
             build_dock(ctx, bundle, cfg, converter.hillStateOutMsg)
             continue
         if cfg.type == "meanOEFeedback":

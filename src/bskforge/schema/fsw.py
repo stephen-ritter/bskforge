@@ -728,6 +728,13 @@ class DockTranslation(PassthroughModel):
     capture is disarmed, and closes again once re-armed. Pair it with
     ``dockAlign`` guidance.
 
+    ``authority = "pulses"`` flies the approach on the declared thrusters: every
+    ``period`` seconds it fires the velocity change that puts the vehicle where
+    it should be next, from the Clohessy-Wiltshire equations, and coasts on its
+    orbit between. It reaches the standoff at ``transfer_speed``, stays within
+    ``hold_m`` of it, and backs out to try again if it passes the port
+    uncaptured.
+
     Attributes:
         constraint: The ``[[constraints]]`` joint to dock with; the vehicle
             is its child.
@@ -740,6 +747,13 @@ class DockTranslation(PassthroughModel):
         p: Rate gain; damping ratio is ``p / (2 * sqrt(k))``.
         max_force: Force ceiling.
         mu: Central-body gravitational parameter; taken from the world when unset.
+        authority: ``"ideal"`` applies the control force directly; ``"pulses"``
+            fires the declared thrusters and drains the tank. ``k``, ``p``,
+            ``max_force`` and ``mu`` shape the ideal force only;
+            ``transfer_speed``, ``period`` and ``hold_m`` the pulses only.
+        transfer_speed: Average speed to the standoff and of a retreat to it.
+        period: Seconds between firing decisions.
+        hold_m: Drift from the aim point that calls for a pulse.
     """
 
     type: Literal["dock"] = "dock"
@@ -752,6 +766,10 @@ class DockTranslation(PassthroughModel):
     p: float = Field(0.13, gt=0, description="rate gain [1/s]")
     max_force: float | None = Field(None, gt=0, description="force ceiling [N]")
     mu: float | None = Field(None, gt=0, description="central-body mu [m^3/s^2]")
+    authority: Literal["ideal", "pulses"] = "ideal"
+    transfer_speed: float = Field(0.1, gt=0, description="Speed to the standoff [m/s]")
+    period: float = Field(10.0, gt=0, description="Firing decision interval [s]")
+    hold_m: float = Field(0.3, gt=0, description="Drift allowed at the standoff [m]")
 
 
 class MeanOeFeedbackTranslation(PassthroughModel):
