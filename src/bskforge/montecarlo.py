@@ -13,6 +13,7 @@ is a :class:`_SimulationFactory` instance that carries its own scenario.
 
 from __future__ import annotations
 
+import gc
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -239,6 +240,9 @@ def run_monte_carlo(
     }
     elements = _nominal_elements(nominal.context.sim, mu)
     del nominal
+    # Free dropped simulations before the campaign forks: a child process has none of
+    # their threads, and freeing one there waits on them forever.
+    gc.collect()
 
     controller = Controller()
     controller.setSimulationFunction(_SimulationFactory(config))
