@@ -185,7 +185,12 @@ efficiency = 0.28
 [spacecraft.power.loads]
 housekeeping_w = 12.0
 wheels = true                         # each RW gains a power node
+modules = ["scanner"]                 # [[spacecraft.modules]] that draw power
 ```
+
+`modules` lists the vehicle's own modules that are Basilisk power nodes: each needs a
+`PowerNodeUsageMsg` `nodePowerOutMsg`, negative while it draws. One that reads
+`nodeStatusInMsg` can be switched off by whatever writes that message.
 
 Without `[spacecraft.power]` no power modules are built. The power models only
 observe: nothing caps torque, disables a sensor or stops the simulation when

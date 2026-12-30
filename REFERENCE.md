@@ -1878,7 +1878,7 @@ A set velocity change at a set time: type = "impulse".
 | --- | --- | --- | --- | --- |
 | `battery` | `BatteryConfig` | `{"params": {}, "capacity_ws": 36000.0, "initial_fraction": 0.8}` |  |  |
 | `array` | `ArrayConfig` | `{"params": {}, "nHat_B": [0.0, 0.0, 1.0], "area_m2": 4.0, "efficiency": 0.28}` |  |  |
-| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5, "devices": [], "antennas": false, "antenna_base_w": 0.0}` |  |  |
+| `loads` | `LoadsConfig` | `{"housekeeping_w": 12.0, "wheels": true, "wheel_base_w": 5.0, "wheel_efficiency": 0.5, "devices": [], "antennas": false, "antenna_base_w": 0.0, "modules": []}` |  |  |
 | `monitor` | `PowerMonitorConfig` / `null` | `None` |  |  |
 
 ### `[spacecraft.power.battery]`
@@ -1912,6 +1912,7 @@ Electrical loads: [spacecraft.power.loads].
 | `devices` | array[table] |  |  |  |
 | `antennas` | bool | `False` |  |  |
 | `antenna_base_w` | float | `0.0` |  | per-antenna base [W] |
+| `modules` | array[str] |  |  | modules that draw |
 
 ### `[[spacecraft.power.loads.devices]]`
 One named constant load: [[spacecraft.power.loads.devices]].

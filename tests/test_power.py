@@ -10,7 +10,7 @@
 import numpy as np
 import pytest
 
-from bskforge.errors import ConfigError
+from bskforge.errors import BuildError, ConfigError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
 from bskforge.schema.root import ScenarioConfig
@@ -238,6 +238,60 @@ class TestDeviceLoads:
                     }
                 }
             )
+
+
+def with_module(module: str, **space) -> dict:
+    """A vehicle whose battery feeds one module named ``scanner``."""
+    return {
+        "power": {"loads": {"housekeeping_w": 0.0, "modules": ["scanner"]}},
+        "modules": [{"module": module, "name": "scanner", **space}],
+    }
+
+
+SINK = "Basilisk.simulation.simplePowerSink.SimplePowerSink"
+
+
+class TestModuleLoads:
+    """[spacecraft.power.loads] modules puts the vehicle's modules on its battery."""
+
+    def test_a_module_that_draws_drains_the_battery_until_told_it_is_off(self):
+        from Basilisk.architecture import messaging
+
+        config = power_scenario(with_module(SINK, settings={"nodePowerOut": -20.0}))
+        ctx = ScenarioRunner(config).build().context
+        ctx.modules_by_tag["sc1_array"].panelEfficiency = 0.0
+        told = messaging.DeviceStatusMsg()
+        told.write(messaging.DeviceStatusMsgPayload(deviceStatus=1))
+        ctx.modules_by_tag["sc1_scanner"].nodeStatusInMsg.subscribeTo(told)
+        ctx.sim.InitializeSimulation()
+        ctx.sim.ConfigureStopTime(int(100e9))
+        ctx.sim.ExecuteSimulation()
+        level, net = battery_state(ctx)
+        assert net == pytest.approx(-20.0)
+        told.write(messaging.DeviceStatusMsgPayload(deviceStatus=0))
+        ctx.sim.ConfigureStopTime(int(200e9))
+        ctx.sim.ExecuteSimulation()
+        after, net = battery_state(ctx)
+        assert net == 0.0
+        assert after == pytest.approx(level, abs=1e-3)
+
+    def test_the_monitor_counts_the_module_too(self):
+        space = with_module(SINK, settings={"nodePowerOut": -20.0})
+        space["power"]["monitor"] = {}
+        ctx = fly(power_scenario(space), 10.0)
+        monitor = ctx.modules_by_tag["sc1_powerMonitor"].batPowerOutMsg.read()
+        assert monitor.currentNetPower == pytest.approx(battery_state(ctx)[1])
+
+    def test_a_load_that_names_no_module_is_refused(self):
+        space = with_module(SINK)
+        space["power"]["loads"]["modules"] = ["scaner"]
+        with pytest.raises(ConfigError, match="scanner"):
+            power_scenario(space)
+
+    def test_a_module_that_reports_no_draw_is_refused(self):
+        config = power_scenario(with_module("Basilisk.simulation.simpleNav.SimpleNav"))
+        with pytest.raises(BuildError, match="nodePowerOutMsg"):
+            ScenarioRunner(config).build()
 
 
 class TestReadOnly:

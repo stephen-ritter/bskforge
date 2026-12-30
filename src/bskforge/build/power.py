@@ -9,8 +9,8 @@
 
 Builds one ``SimpleBattery``, one ``SimpleSolarPanel``, a housekeeping
 ``SimplePowerSink``, one ``ReactionWheelPower`` per wheel and one
-``SimplePowerSink`` per declared device. Power only reads vehicle state; it never
-limits commands. No section builds no modules.
+``SimplePowerSink`` per declared device; modules that draw power join them. Power
+only reads vehicle state; it never limits commands. No section builds no modules.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from Basilisk.architecture import messaging
 from Basilisk.simulation import (
     ReactionWheelPower,
     antennaPower,
@@ -30,10 +31,13 @@ from Basilisk.simulation import (
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.environment import ensure_eclipse_msg
 from bskforge.build.registry import apply_params
+from bskforge.errors import BuildError
 
 # Nodes run before storage so the battery integrates this tick's power.
 _NODE_PRIORITY = 40
 _STORAGE_PRIORITY = 60
+# The message a power node reports its draw in, from C++ and from C.
+_USAGE = (messaging.PowerNodeUsageMsg, messaging.PowerNodeUsageMsg_C)
 
 
 def build_power(ctx: SimContext) -> None:
@@ -46,6 +50,34 @@ def build_power(ctx: SimContext) -> None:
         _build_battery(ctx, bundle, nodes)
         if section.monitor is not None:
             _build_monitor(ctx, bundle, nodes)
+
+
+def connect_module_loads(ctx: SimContext) -> None:
+    """Join each vehicle's drawing modules to its battery and monitor.
+
+    Raises:
+        BuildError: A listed module has no ``nodePowerOutMsg``.
+    """
+    for bundle in ctx.bundles.values():
+        cfg = bundle.config.power
+        if cfg is None:
+            continue
+        name = bundle.config.name
+        stores = [ctx.modules_by_tag[f"{name}_battery"]]
+        if cfg.monitor is not None:
+            stores.append(ctx.modules_by_tag[f"{name}_{cfg.monitor.name}"])
+        for load in cfg.loads.modules:
+            draw = getattr(
+                ctx.modules_by_tag[f"{name}_{load}"], "nodePowerOutMsg", None
+            )
+            # Basilisk crashes the process on a missing message.
+            if not isinstance(draw, _USAGE):
+                raise BuildError(
+                    f"spacecraft {name!r}: power load {load!r} needs a "
+                    "PowerNodeUsageMsg nodePowerOutMsg"
+                )
+            for store in stores:
+                store.addPowerNodeToModel(draw)
 
 
 def _build_nodes(ctx: SimContext, bundle: SpacecraftBundle) -> list[Any]:
@@ -149,4 +181,4 @@ def _unit(vector: list[float]) -> list[float]:
     return [component / norm for component in vector]
 
 
-__all__ = ["build_power"]
+__all__ = ["build_power", "connect_module_loads"]
