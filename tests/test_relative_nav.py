@@ -14,9 +14,10 @@ from typing import Any
 
 import numpy as np
 import pytest
+from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import macros, orbitalMotion
 
-from bskforge.errors import ConfigError
+from bskforge.errors import BuildError, ConfigError
 from bskforge.loader import validate_scenario
 from bskforge.runner import ScenarioRunner
 from tests.test_propellant_and_mass import pulsed_rendezvous
@@ -39,6 +40,45 @@ def on_sensor(sensor: dict[str, Any] | None = None, **translation: Any) -> dict:
     doc["spacecraft"][0]["attitude"] = {"initial": turned}
     doc["spacecraft"][1]["attitude"] = {"initial": {"sigma_BN": [0.05, -0.03, -0.4]}}
     doc["spacecraft"][1]["sensors"] = [{**LIDAR, **(sensor or {})}]
+    return doc
+
+
+class OtherSensor(sysModel.SysModel):
+    """A sensor from outside bskforge, 2 cm off the truth and usable after 10 s."""
+
+    def __init__(self) -> None:
+        """Make the ports."""
+        super().__init__()
+        self.ownInMsg = messaging.SCStatesMsgReader()
+        self.targetInMsg = messaging.SCStatesMsgReader()
+        self.relOutMsg = messaging.HillRelStateMsg()
+        self.statusOutMsg = messaging.DeviceStatusMsg()
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Report nothing."""
+        self.relOutMsg.write(messaging.HillRelStateMsgPayload(), CurrentSimNanos)
+        self.statusOutMsg.write(messaging.DeviceStatusMsgPayload(), CurrentSimNanos)
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Report the chaser's place."""
+        own, target = self.ownInMsg(), self.targetInMsg()
+        places = (target.r_BN_N, target.v_BN_N, own.r_BN_N, own.v_BN_N)
+        rho, rho_dot = orbitalMotion.rv2hill(*(np.asarray(p) for p in places))
+        estimate = messaging.HillRelStateMsgPayload()
+        estimate.r_DC_H = (np.ravel(rho) + np.array([0.02, 0.0, 0.0])).tolist()
+        estimate.v_DC_H = np.ravel(rho_dot).tolist()
+        self.relOutMsg.write(estimate, CurrentSimNanos)
+        status = messaging.DeviceStatusMsgPayload()
+        status.deviceStatus = int(CurrentSimNanos >= 10e9)
+        self.statusOutMsg.write(status, CurrentSimNanos)
+
+
+def on_module(module: str) -> dict:
+    """The pulsed rendezvous steered on a module of the chaser."""
+    doc = on_sensor()
+    chaser = doc["spacecraft"][1]
+    del chaser["sensors"]
+    chaser["modules"] = [{"module": module, "name": "lidar", "task": "fsw"}]
     return doc
 
 
@@ -93,6 +133,28 @@ def test_a_chaser_docks_on_its_sensor() -> None:
     assert [kind for _, kind in flight.switch.events] == ["capture"], (
         flight.switch.events
     )
+
+
+def test_a_chaser_docks_on_a_module_that_reports_as_a_sensor_does() -> None:
+    """It fires nothing before the module's estimate is usable, then docks on it."""
+    doc = on_module("tests.test_relative_nav.OtherSensor")
+    doc["spacecraft"][1]["modules"][0]["inputs"] = {
+        "ownInMsg": "chaser.scStateOutMsg",
+        "targetInMsg": "station.scStateOutMsg",
+    }
+    flight = Flight(doc)
+    flight.to(9.0)
+    assert not any(flight.pulses.onTimeOutMsg.read().OnTimeRequest), "it fired early"
+    flight.to(800.0)
+    assert [kind for _, kind in flight.switch.events] == ["capture"]
+
+
+def test_a_module_that_reports_no_estimate_is_refused() -> None:
+    """A dock sensor without a sensor's messages stops the build and says so."""
+    with pytest.raises(BuildError, match="needs a HillRelStateMsg relOutMsg"):
+        ScenarioRunner(
+            validate_scenario(on_module("Basilisk.simulation.simpleNav.SimpleNav"))
+        ).build()
 
 
 def test_a_short_outage_is_carried_and_a_long_one_sends_the_chaser_back() -> None:

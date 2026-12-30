@@ -1171,15 +1171,17 @@ def _check_pulses(
 def _check_dock_sensor(
     sc: SpacecraftSection, sensor: str, authority: str, parent: str
 ) -> None:
-    """Refuse a dock sensor that is not ``relativeNav`` on ``parent``."""
+    """Refuse a dock sensor that is no module and not ``relativeNav`` on ``parent``."""
     if authority != "pulses":
         raise ValueError(
             f"spacecraft {sc.name!r}: dock steers on a sensor under "
             'authority = "pulses" only'
         )
     known = {s.name: s.target for s in sc.sensors if s.type == "relativeNav"}
-    if known.get(sensor) != parent:
+    modules = [module.name for module in sc.modules]
+    if sensor not in modules and known.get(sensor) != parent:
         raise ValueError(
             f"spacecraft {sc.name!r}: dock sensor {sensor!r} is not a relativeNav "
-            f"sensor on {parent!r}{did_you_mean(sensor, list(known))}"
+            f"sensor on {parent!r} or one of its [[spacecraft.modules]]"
+            f"{did_you_mean(sensor, [*known, *modules])}"
         )

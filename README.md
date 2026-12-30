@@ -349,6 +349,12 @@ first pulse. The filter carries an outage of `max_coast_s`; a longer one sends t
 chaser back to its standoff, where it waits for the sensor. The estimate is
 recorded under the sensor's name.
 
+`sensor` also takes the name of one of the chaser's `[[spacecraft.modules]]`, so a
+sensor from outside bskforge steers the approach. It needs two messages: `relOutMsg`, a
+`HillRelStateMsg` with the chaser in the station's Hill frame, all zero while it has no
+estimate, and `statusOutMsg`, a `DeviceStatusMsg` that is on while the estimate is fit to
+steer on.
+
 See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).

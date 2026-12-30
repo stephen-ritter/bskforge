@@ -22,6 +22,7 @@ from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import _state, joint_named, port_geometry
+from bskforge.errors import BuildError
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.fsw import DockTranslation
 
@@ -94,7 +95,13 @@ def on_times(
 class DockPulses(sysModel.SysModel):
     """Fly the chaser to its standoff, hold it there and take it to the port.
 
+    With ``relInMsg`` and ``relStatusInMsg`` connected it steers on that estimate in
+    place of the vehicles' true states.
+
     Attributes:
+        relInMsg: The chaser in the parent's Hill frame, as a sensor has it; all zero
+            while it has none.
+        relStatusInMsg: On while that estimate is fit to steer on.
         onTimeOutMsg: On-time per thruster, written when it changes.
         phase: ``"transfer"``, ``"hold"`` or ``"close"``.
         stuck_off: Indices of thrusters that fire nothing whatever is commanded.
@@ -112,12 +119,8 @@ class DockPulses(sysModel.SysModel):
         step_s: float,
         wrenches: np.ndarray,
         floors: np.ndarray,
-        navigator: Any = None,
     ) -> None:
-        """Hold the joint's switch, the vehicles' states and the thruster set.
-
-        ``navigator`` is the ``RelativeNavigator`` to steer on in place of the states.
-        """
+        """Hold the joint's switch, the vehicles' states and the thruster set."""
         super().__init__()
         self.switch = switch
         self.parent_msg = parent_msg
@@ -127,7 +130,8 @@ class DockPulses(sysModel.SysModel):
         self.step_s = step_s
         self.wrenches = wrenches
         self.floors = floors
-        self.navigator = navigator
+        self.relInMsg = messaging.HillRelStateMsgReader()
+        self.relStatusInMsg = messaging.DeviceStatusMsgReader()
         self.p1, self.p2, self.dcm_b2b1, self.axis_b1 = port_geometry(joint, cfg)
         self.onTimeOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.stuck_off: set[int] = set()
@@ -165,9 +169,9 @@ class DockPulses(sysModel.SysModel):
                 self._fire(np.zeros(len(self.floors)), CurrentSimNanos)
             self._forget()
             return
-        if self.navigator is not None and self.navigator.state is None:
+        if not self._look():
+            self.phase, self._arrive_s = "transfer", None
             return
-        self._look()
         if self.phase == "transfer" and self._arrive_s is None and not self._sees():
             # Nothing to steer on yet, or not well enough.
             return
@@ -186,15 +190,20 @@ class DockPulses(sysModel.SysModel):
 
     def _sees(self) -> bool:
         """Whether there is an estimate fit to steer on."""
-        return self.navigator is None or self.navigator.usable
+        if not self.relStatusInMsg.isLinked():
+            return True
+        return bool(self.relStatusInMsg().deviceStatus)
 
-    def _look(self) -> None:
-        """Read both vehicles, in the parent's Hill frame."""
+    def _look(self) -> bool:
+        """Read both vehicles, in the parent's Hill frame; false with no estimate."""
         r1, v1, self._dcm_b1n, omega_b1 = _state(self.parent_msg)
         r2, v2, self._dcm_b2n, _ = _state(self.child_msg)
-        if self.navigator is not None:
-            self._rho = self.navigator.state[:3]
-            self._rho_dot = self.navigator.state[3:]
+        if self.relInMsg.isLinked():
+            estimate = self.relInMsg()
+            self._rho = np.array(estimate.r_DC_H)
+            self._rho_dot = np.array(estimate.v_DC_H)
+            if not self._rho.any():
+                return False
         else:
             rho, rho_dot = orbitalMotion.rv2hill(r1, v1, r2, v2)
             self._rho, self._rho_dot = np.ravel(rho), np.ravel(rho_dot)
@@ -207,6 +216,7 @@ class DockPulses(sysModel.SysModel):
         self._turn_h = self._dcm_hn @ (self._dcm_b1n.T @ omega_b1) - np.array(
             [0.0, 0.0, self._rate]
         )
+        return True
 
     def _place(self, out_m: float, ahead_s: float) -> np.ndarray:
         """The chaser's place in the docked attitude, ``out_m`` out, ``ahead_s`` on."""
@@ -354,7 +364,6 @@ def build_dock_pulses(
         ctx.config.simulation.dt.fsw,
         (np.hstack((directions, moments)) * thrusts[:, None]).T,
         np.array([float(d.min_on_time or 0.0) for d in declared.thrusters]),
-        None if cfg.sensor is None else ctx.modules_by_tag[f"{name}_{cfg.sensor}"],
     )
     pulses.ModelTag = f"{name}_dockPulses"
     ctx.add_fsw(pulses, priority=-10)
@@ -364,3 +373,25 @@ def build_dock_pulses(
     thruster.effector.cmdsInMsg.subscribeTo(pulses.onTimeOutMsg)
     thruster.cmd_src_msg = pulses.onTimeOutMsg
     ctx.add_scenario_recorder(f"{name}.dock_pulses", pulses.onTimeOutMsg, task=FSW_TASK)
+
+
+def connect_dock_sensors(ctx: SimContext) -> None:
+    """Point each approach that steers on a sensor at its messages.
+
+    Raises:
+        BuildError: The sensor lacks ``relOutMsg`` or ``statusOutMsg``.
+    """
+    for sc in ctx.config.spacecraft:
+        dock = None if sc.fsw is None else sc.fsw.translation
+        if dock is None or dock.type != "dock" or dock.sensor is None:
+            continue
+        sensor = ctx.modules_by_tag[f"{sc.name}_{dock.sensor}"]
+        pulses = ctx.modules_by_tag[f"{sc.name}_dockPulses"]
+        try:
+            pulses.relInMsg.subscribeTo(sensor.relOutMsg)
+            pulses.relStatusInMsg.subscribeTo(sensor.statusOutMsg)
+        except AttributeError as exc:
+            raise BuildError(
+                f"spacecraft {sc.name!r}: dock sensor {dock.sensor!r} needs a "
+                "HillRelStateMsg relOutMsg and a DeviceStatusMsg statusOutMsg"
+            ) from exc
