@@ -1911,6 +1911,35 @@ class TestMonteCarlo:
             result_b.summary["sc1.a"].to_numpy(),
         )
 
+    def test_no_dropped_simulation_reaches_the_forked_workers(
+        self, tmp_path, monkeypatch
+    ):
+        """Every simulation dropped before a campaign is freed before it forks."""
+        import gc
+
+        from Basilisk.architecture.sim_model import SimModel
+        from Basilisk.utilities.MonteCarlo.Controller import Controller
+
+        def simulations():
+            return sum(isinstance(item, SimModel) for item in gc.get_objects())
+
+        uncollected = []
+        real = Controller.executeSimulations
+
+        def execute(controller):
+            held = simulations()
+            gc.collect()
+            uncollected.append(held - simulations())
+            return real(controller)
+
+        monkeypatch.setattr(Controller, "executeSimulations", execute)
+        gc.disable()
+        try:
+            run_monte_carlo(validate_scenario(self._campaign_config(tmp_path)))
+        finally:
+            gc.enable()
+        assert uncollected == [0], f"dropped simulations at the fork: {uncollected}"
+
     def test_creation_hook_carries_its_own_scenario(self, tmp_path):
         import pickle
 
