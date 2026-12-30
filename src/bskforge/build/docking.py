@@ -7,8 +7,8 @@
 
 """Docking: the child's attitude reference and its approach to the parent's port.
 
-Both read the two vehicles' states and the joint geometry of a
-``[[constraints]]`` entry; the approach stops while the joint holds.
+Both read the two vehicles' states, or a sensor's estimate of them, and the joint
+geometry of a ``[[constraints]]`` entry; the approach stops while the joint holds.
 """
 
 from __future__ import annotations
@@ -47,13 +47,76 @@ def _state(msg: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     )
 
 
+class ParentAttitude:
+    """The parent's attitude and body rate, true or as a sensor has them.
+
+    With the messages connected, the last usable estimate turns on at its own rate,
+    and the planned attitude stands in before the first.
+
+    Attributes:
+        attInMsg: The sensor's estimate of the parent's attitude and body rate.
+        statusInMsg: On while that estimate is fit to use.
+    """
+
+    def __init__(self, parent_msg: Any, child_msg: Any) -> None:
+        """Read the parent's state, or a sensor and the child's own state."""
+        self.parent_msg = parent_msg
+        self.child_msg = child_msg
+        self.attInMsg = messaging.NavAttMsgReader()
+        self.statusInMsg = messaging.DeviceStatusMsgReader()
+        self.dcm_ph = np.eye(3)
+        self._held: tuple[float, np.ndarray, np.ndarray] | None = None
+
+    def follow(self, sensor: Any, planned_sigma_PH: list[float]) -> None:
+        """Take the attitude from ``sensor``, and the planned one until it has it."""
+        self.attInMsg.subscribeTo(sensor.attOutMsg)
+        self.statusInMsg.subscribeTo(sensor.attStatusOutMsg)
+        self.dcm_ph = rbk.MRP2C(np.asarray(planned_sigma_PH, dtype=float))
+
+    @property
+    def usable(self) -> bool:
+        """Whether the attitude is the true one or a usable estimate."""
+        return not self.statusInMsg.isLinked() or bool(self.statusInMsg().deviceStatus)
+
+    def at(self, seconds: float) -> tuple[np.ndarray, np.ndarray]:
+        """Return the parent's [BN] and body rate [rad/s] at ``seconds``."""
+        if not self.statusInMsg.isLinked():
+            _, _, dcm_b1n, omega_b1 = _state(self.parent_msg)
+            return dcm_b1n, omega_b1
+        if self.usable:
+            seen = self.attInMsg()
+            self._held = (
+                float(seen.timeTag),
+                rbk.MRP2C(np.asarray(seen.sigma_BN, dtype=float)),
+                np.asarray(seen.omega_BN_B, dtype=float),
+            )
+        if self._held is None:
+            return self._planned()
+        since, dcm_b1n, omega_b1 = self._held
+        turn = omega_b1 * (seconds - since)
+        if float(np.linalg.norm(turn)) < 1e-12:
+            return dcm_b1n, omega_b1
+        return rbk.PRV2C(turn) @ dcm_b1n, omega_b1
+
+    def _planned(self) -> tuple[np.ndarray, np.ndarray]:
+        """The planned attitude, in the Hill frame of the child's own orbit."""
+        r, v, _, _ = _state(self.child_msg)
+        momentum = np.cross(r, v)
+        radial = r / np.linalg.norm(r)
+        normal = momentum / np.linalg.norm(momentum)
+        dcm_hn = np.array([radial, np.cross(normal, radial), normal])
+        rate = float(np.linalg.norm(momentum)) / float(r @ r)
+        return self.dcm_ph @ dcm_hn, self.dcm_ph @ np.array([0.0, 0.0, rate])
+
+
 class DockAlignment(sysModel.SysModel):
     """Publish the docked attitude: the parent's, turned by the held one."""
 
-    def __init__(self, parent_msg: Any, joint: ConstraintConfig) -> None:
-        """Read the parent's state; hold ``joint``'s relative attitude."""
+    def __init__(self, parent: ParentAttitude, joint: ConstraintConfig) -> None:
+        """Read the parent's attitude; hold ``joint``'s relative attitude."""
         super().__init__()
-        self.parent_msg = parent_msg
+        self.parent = parent
+        self.joint = joint.name
         self.dcm_b2b1 = rbk.MRP2C(np.asarray(joint.sigma_child_parent, dtype=float))
         self.attRefOutMsg = messaging.AttRefMsg()
 
@@ -63,7 +126,7 @@ class DockAlignment(sysModel.SysModel):
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
         """Write the docked attitude and the parent's rate."""
-        _, _, dcm_b1n, omega_b1 = _state(self.parent_msg)
+        dcm_b1n, omega_b1 = self.parent.at(CurrentSimNanos * 1e-9)
         payload = messaging.AttRefMsgPayload()
         payload.sigma_RN = [float(c) for c in rbk.C2MRP(self.dcm_b2b1 @ dcm_b1n)]
         payload.omega_RN_N = [float(c) for c in dcm_b1n.T @ omega_b1]
@@ -81,7 +144,8 @@ def guide_dock_align(
 ) -> tuple[Any, Any, str]:
     """Build the ``dockAlign`` guidance module."""
     joint = joint_named(ctx, guid.constraint)
-    ref = DockAlignment(ctx.bundles[joint.parent].sc.scStateOutMsg, joint)
+    states = [ctx.bundles[joint.parent].sc.scStateOutMsg, bundle.sc.scStateOutMsg]
+    ref = DockAlignment(ParentAttitude(*states), joint)
     ref.ModelTag = f"{prefix}_dockAlign"
     return ref, ref.attRefOutMsg, "ref"
 

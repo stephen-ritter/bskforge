@@ -21,7 +21,13 @@ from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
-from bskforge.build.docking import _state, joint_named, port_geometry
+from bskforge.build.docking import (
+    DockAlignment,
+    ParentAttitude,
+    _state,
+    joint_named,
+    port_geometry,
+)
 from bskforge.errors import BuildError
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.fsw import DockTranslation
@@ -102,6 +108,7 @@ class DockPulses(sysModel.SysModel):
         relInMsg: The chaser in the parent's Hill frame, as a sensor has it; all zero
             while it has none.
         relStatusInMsg: On while that estimate is fit to steer on.
+        parent: Where the parent points, true or as a sensor has it.
         onTimeOutMsg: On-time per thruster, written when it changes.
         phase: ``"transfer"``, ``"hold"`` or ``"close"``.
         stuck_off: Indices of thrusters that fire nothing whatever is commanded.
@@ -125,6 +132,7 @@ class DockPulses(sysModel.SysModel):
         self.switch = switch
         self.parent_msg = parent_msg
         self.child_msg = child_msg
+        self.parent = ParentAttitude(parent_msg, child_msg)
         self.mass_msg = mass_msg
         self.cfg = cfg
         self.step_s = step_s
@@ -169,7 +177,7 @@ class DockPulses(sysModel.SysModel):
                 self._fire(np.zeros(len(self.floors)), CurrentSimNanos)
             self._forget()
             return
-        if not self._look():
+        if not self._look(now):
             self.phase, self._arrive_s = "transfer", None
             return
         if self.phase == "transfer" and self._arrive_s is None and not self._sees():
@@ -194,9 +202,10 @@ class DockPulses(sysModel.SysModel):
             return True
         return bool(self.relStatusInMsg().deviceStatus)
 
-    def _look(self) -> bool:
+    def _look(self, now: float) -> bool:
         """Read both vehicles, in the parent's Hill frame; false with no estimate."""
-        r1, v1, self._dcm_b1n, omega_b1 = _state(self.parent_msg)
+        r1, v1, _, _ = _state(self.parent_msg)
+        self._dcm_b1n, omega_b1 = self.parent.at(now)
         r2, v2, self._dcm_b2n, _ = _state(self.child_msg)
         if self.relInMsg.isLinked():
             estimate = self.relInMsg()
@@ -245,12 +254,14 @@ class DockPulses(sysModel.SysModel):
         out, aside = self._out()
         if self.phase == "close" and (
             not self._sees()
+            or not self.parent.usable
             or not self.switch.armed
             or out < -PASSED_M
             or aside > max(cfg.hold_m, out)
         ):
             self.phase, self._arrive_s, self._next_s = "transfer", None, now
-        ready = self._sees() and self.switch.armed and now >= cfg.approach_at_s
+        sees = self._sees() and self.parent.usable
+        ready = sees and self.switch.armed and now >= cfg.approach_at_s
         lined_up = aside <= cfg.hold_m and 0.0 < out <= cfg.standoff_m
         if self.phase == "transfer" and self._arrive_s is None and ready and lined_up:
             self.phase, self._next_s = "close", now
@@ -379,7 +390,7 @@ def connect_dock_sensors(ctx: SimContext) -> None:
     """Point each approach that steers on a sensor at its messages.
 
     Raises:
-        BuildError: The sensor lacks ``relOutMsg`` or ``statusOutMsg``.
+        BuildError: The sensor lacks a message the approach needs.
     """
     for sc in ctx.config.spacecraft:
         dock = None if sc.fsw is None else sc.fsw.translation
@@ -394,4 +405,21 @@ def connect_dock_sensors(ctx: SimContext) -> None:
             raise BuildError(
                 f"spacecraft {sc.name!r}: dock sensor {dock.sensor!r} needs a "
                 "HillRelStateMsg relOutMsg and a DeviceStatusMsg statusOutMsg"
+            ) from exc
+        if not dock.sensor_attitude:
+            continue
+        aligned = [
+            module
+            for tag, module in ctx.modules_by_tag.items()
+            if isinstance(module, DockAlignment)
+            and tag.startswith(f"{sc.name}_")
+            and module.joint == dock.constraint
+        ]
+        try:
+            for reader in (pulses, *aligned):
+                reader.parent.follow(sensor, dock.planned_sigma_PH)
+        except AttributeError as exc:
+            raise BuildError(
+                f"spacecraft {sc.name!r}: dock sensor_attitude needs {dock.sensor!r} "
+                "to have a NavAttMsg attOutMsg and a DeviceStatusMsg attStatusOutMsg"
             ) from exc
