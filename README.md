@@ -340,6 +340,15 @@ backs out and tries again. Pulses need thrusters with `max_thrust` and
 for attitude, and drain the set's `fuel_tank` if it has one; the on-times are
 recorded as `<vehicle>.dock_pulses`.
 
+By default the approach knows both vehicles' states exactly. `sensor` names a
+`relativeNav` sensor of the chaser to steer on instead: a ranging sensor on the
+station with range and bearing noise, a field of view and a longest range, and a
+Kalman filter on the Clohessy-Wiltshire equations that gives position and velocity
+in the station's Hill frame. The chaser waits for a settled estimate before its
+first pulse. The filter carries an outage of `max_coast_s`; a longer one sends the
+chaser back to its standoff, where it waits for the sensor. The estimate is
+recorded under the sensor's name.
+
 See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).

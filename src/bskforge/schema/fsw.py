@@ -733,7 +733,10 @@ class DockTranslation(PassthroughModel):
     it should be next, from the Clohessy-Wiltshire equations, and coasts on its
     orbit between. It reaches the standoff at ``transfer_speed``, stays within
     ``hold_m`` of it, and backs out to try again if it passes the port
-    uncaptured.
+    uncaptured. With ``sensor`` it steers on that ``relativeNav`` sensor's
+    estimate: it waits for one before its first pulse, and one that is lost for
+    longer than the sensor carries it sends the vehicle back to its standoff,
+    where it waits for the sensor.
 
     Attributes:
         constraint: The ``[[constraints]]`` joint to dock with; the vehicle
@@ -754,6 +757,8 @@ class DockTranslation(PassthroughModel):
         transfer_speed: Average speed to the standoff and of a retreat to it.
         period: Seconds between firing decisions.
         hold_m: Drift from the aim point that calls for a pulse.
+        sensor: ``relativeNav`` sensor on the joint's parent to steer on; the
+            vehicles' true states when unset. Pulses only.
     """
 
     type: Literal["dock"] = "dock"
@@ -770,6 +775,7 @@ class DockTranslation(PassthroughModel):
     transfer_speed: float = Field(0.1, gt=0, description="Speed to the standoff [m/s]")
     period: float = Field(10.0, gt=0, description="Firing decision interval [s]")
     hold_m: float = Field(0.3, gt=0, description="Drift allowed at the standoff [m]")
+    sensor: str | None = None
 
 
 class MeanOeFeedbackTranslation(PassthroughModel):

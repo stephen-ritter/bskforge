@@ -97,6 +97,8 @@ class DockPulses(sysModel.SysModel):
     Attributes:
         onTimeOutMsg: On-time per thruster, written when it changes.
         phase: ``"transfer"``, ``"hold"`` or ``"close"``.
+        stuck_off: Indices of thrusters that fire nothing whatever is commanded.
+        stuck_on: Indices of thrusters that fire every step.
     """
 
     def __init__(
@@ -110,8 +112,12 @@ class DockPulses(sysModel.SysModel):
         step_s: float,
         wrenches: np.ndarray,
         floors: np.ndarray,
+        navigator: Any = None,
     ) -> None:
-        """Hold the joint's switch, the vehicles' states and the thruster set."""
+        """Hold the joint's switch, the vehicles' states and the thruster set.
+
+        ``navigator`` is the ``RelativeNavigator`` to steer on in place of the states.
+        """
         super().__init__()
         self.switch = switch
         self.parent_msg = parent_msg
@@ -121,8 +127,11 @@ class DockPulses(sysModel.SysModel):
         self.step_s = step_s
         self.wrenches = wrenches
         self.floors = floors
+        self.navigator = navigator
         self.p1, self.p2, self.dcm_b2b1, self.axis_b1 = port_geometry(joint, cfg)
         self.onTimeOutMsg = messaging.THRArrayOnTimeCmdMsg()
+        self.stuck_off: set[int] = set()
+        self.stuck_on: set[int] = set()
         self._forget()
 
     def Reset(self, CurrentSimNanos: int) -> None:
@@ -138,8 +147,17 @@ class DockPulses(sysModel.SysModel):
         self._firing = False
         self._quiet_s = 0.0
         self._written_ns = -1
+        self._ordered = np.zeros(len(self.floors))
+        self._ordered_ns = 0
 
     def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Decide on a pulse when one is due, then keep a stuck thruster firing."""
+        self._steer(CurrentSimNanos)
+        if self.stuck_on and self._written_ns != CurrentSimNanos:
+            left = self._ordered - (CurrentSimNanos - self._ordered_ns) * 1e-9
+            self._write(np.clip(left, 0.0, None), CurrentSimNanos)
+
+    def _steer(self, CurrentSimNanos: int) -> None:
         """Decide on a pulse when one is due; between them, leave the set alone."""
         now = CurrentSimNanos * 1e-9
         if self.switch.docked:
@@ -147,7 +165,12 @@ class DockPulses(sysModel.SysModel):
                 self._fire(np.zeros(len(self.floors)), CurrentSimNanos)
             self._forget()
             return
+        if self.navigator is not None and self.navigator.state is None:
+            return
         self._look()
+        if self.phase == "transfer" and self._arrive_s is None and not self._sees():
+            # Nothing to steer on yet, or not well enough.
+            return
         self._change_phase(now)
         if self._firing and now + 1e-6 >= self._quiet_s:
             self._fire(np.zeros(len(self.floors)), CurrentSimNanos)
@@ -161,12 +184,20 @@ class DockPulses(sysModel.SysModel):
         if dv is not None:
             self._pulse(dv, CurrentSimNanos)
 
+    def _sees(self) -> bool:
+        """Whether there is an estimate fit to steer on."""
+        return self.navigator is None or self.navigator.usable
+
     def _look(self) -> None:
         """Read both vehicles, in the parent's Hill frame."""
         r1, v1, self._dcm_b1n, omega_b1 = _state(self.parent_msg)
         r2, v2, self._dcm_b2n, _ = _state(self.child_msg)
-        rho, rho_dot = orbitalMotion.rv2hill(r1, v1, r2, v2)
-        self._rho, self._rho_dot = np.ravel(rho), np.ravel(rho_dot)
+        if self.navigator is not None:
+            self._rho = self.navigator.state[:3]
+            self._rho_dot = self.navigator.state[3:]
+        else:
+            rho, rho_dot = orbitalMotion.rv2hill(r1, v1, r2, v2)
+            self._rho, self._rho_dot = np.ravel(rho), np.ravel(rho_dot)
         radius = float(np.linalg.norm(r1))
         momentum = np.cross(r1, v1)
         self._rate = float(np.linalg.norm(momentum)) / radius**2
@@ -203,10 +234,13 @@ class DockPulses(sysModel.SysModel):
         cfg = self.cfg
         out, aside = self._out()
         if self.phase == "close" and (
-            not self.switch.armed or out < -PASSED_M or aside > max(cfg.hold_m, out)
+            not self._sees()
+            or not self.switch.armed
+            or out < -PASSED_M
+            or aside > max(cfg.hold_m, out)
         ):
             self.phase, self._arrive_s, self._next_s = "transfer", None, now
-        ready = self.switch.armed and now >= cfg.approach_at_s
+        ready = self._sees() and self.switch.armed and now >= cfg.approach_at_s
         lined_up = aside <= cfg.hold_m and 0.0 < out <= cfg.standoff_m
         if self.phase == "transfer" and self._arrive_s is None and ready and lined_up:
             self.phase, self._next_s = "close", now
@@ -279,8 +313,16 @@ class DockPulses(sysModel.SysModel):
     def _fire(self, times: np.ndarray, CurrentSimNanos: int) -> None:
         """Write the on-times; the set restarts its pulses on every write."""
         self._firing = bool(times.any())
-        self._written_ns = CurrentSimNanos
+        self._ordered, self._ordered_ns = times, CurrentSimNanos
         self._quiet_s = CurrentSimNanos * 1e-9 + float(times.max())
+        self._write(times, CurrentSimNanos)
+
+    def _write(self, times: np.ndarray, CurrentSimNanos: int) -> None:
+        """Write ``times`` as the set fires them, its stuck thrusters included."""
+        self._written_ns = CurrentSimNanos
+        times = np.array(times)
+        times[list(self.stuck_on)] = 1.5 * self.step_s
+        times[list(self.stuck_off)] = 0.0
         payload = messaging.THRArrayOnTimeCmdMsgPayload()
         payload.OnTimeRequest = [float(v) for v in times] + [0.0] * (
             MAX_THRUSTERS - len(times)
@@ -312,6 +354,7 @@ def build_dock_pulses(
         ctx.config.simulation.dt.fsw,
         (np.hstack((directions, moments)) * thrusts[:, None]).T,
         np.array([float(d.min_on_time or 0.0) for d in declared.thrusters]),
+        None if cfg.sensor is None else ctx.modules_by_tag[f"{name}_{cfg.sensor}"],
     )
     pulses.ModelTag = f"{name}_dockPulses"
     ctx.add_fsw(pulses, priority=-10)
