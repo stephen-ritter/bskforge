@@ -139,6 +139,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     build_mujoco(ctx)
     build_modules(ctx)
     connect_dock_sensors(ctx)
+    power.connect_module_loads(ctx)
     recorders.build_recorders(ctx)
     viz.build_viz(ctx)
     camera.build_cameras(ctx)

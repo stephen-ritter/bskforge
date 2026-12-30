@@ -96,6 +96,9 @@ class LoadsConfig(ScenarioModel):
         antennas: Add an ``antennaPower`` load per vehicle antenna, drawing its
             transmit power while it transmits.
         antenna_base_w: Draw of each antenna on top of its transmit power [W].
+        modules: Names of the vehicle's ``[[spacecraft.modules]]`` that draw power:
+            each has a ``PowerNodeUsageMsg`` ``nodePowerOutMsg``, as every Basilisk
+            power node does, and joins the battery's nodes.
     """
 
     housekeeping_w: float = Field(12.0, ge=0, description="constant bus load [W]")
@@ -105,17 +108,21 @@ class LoadsConfig(ScenarioModel):
     devices: list[DeviceLoadConfig] = Field(default_factory=list)
     antennas: bool = False
     antenna_base_w: float = Field(0.0, ge=0, description="per-antenna base [W]")
+    modules: list[str] = Field(default_factory=list, description="modules that draw")
 
     @model_validator(mode="after")
     def _require_a_load(self) -> LoadsConfig:
         """Reject a loads table that declares no load, or a device name twice."""
-        if self.housekeeping_w == 0.0 and not self.wheels and not self.devices:
+        declared = self.wheels or self.devices or self.modules
+        if self.housekeeping_w == 0.0 and not declared:
             raise ValueError(
                 "loads: housekeeping_w = 0, wheels = false and no devices declares "
                 "no load at all; drop [spacecraft.power.loads] or declare a load"
             )
         if dupes := duplicates(device.name for device in self.devices):
             raise ValueError(f"loads: duplicate device names: {dupes}")
+        if dupes := duplicates(self.modules):
+            raise ValueError(f"loads: modules listed twice: {dupes}")
         return self
 
 

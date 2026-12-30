@@ -144,6 +144,7 @@ class ScenarioConfig(ScenarioModel):
             for sensor in sc.sensors:
                 if sensor.type == "relativeNav":
                     _other_vehicle(sc, "relativeNav target", sensor.target, names)
+            _check_module_loads(sc)
             self._check_fsw(sc, names)
         self._check_formations(names)
         self._check_constraints(names)
@@ -1165,6 +1166,17 @@ def _check_pulses(
                 f"spacecraft {sc.name!r}: the thruster set cannot push "
                 f"along {side}{label}_B, so no combination of its pulses "
                 "holds the vehicle on that axis"
+            )
+
+
+def _check_module_loads(sc: SpacecraftSection) -> None:
+    """Refuse a power load that names no module of the vehicle."""
+    known = [module.name for module in sc.modules]
+    for name in sc.power.loads.modules if sc.power is not None else []:
+        if name not in known:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: power load {name!r} is not one of its "
+                f"[[spacecraft.modules]]{did_you_mean(name, known)}"
             )
 
 
