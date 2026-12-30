@@ -239,7 +239,7 @@ Maxwellian plasma and photoemission for potential = "dynamic" vehicles.
 | `hub` | `HubConfig` |  |  |  |
 | `orbit` | `type` ∈ {`elements`, `omm`, `rv`} | `None` |  |  |
 | `attitude` | `AttitudeConfig` / `null` | `None` |  |  |
-| `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `starTracker`}] |  |  |  |
+| `sensors` | array[`type` ∈ {`camera`, `coarseSunSensor`, `gpsReceiver`, `imuSensor`, `magnetometer`, `relativeNav`, `starTracker`}] |  |  |  |
 | `css_constellations` | array[table] |  |  |  |
 | `effectors` | array[`type` ∈ {`cmgs`, `mtb`, `reactionWheels`, `thrusters`}] |  |  |  |
 | `hinge` | array[table] |  |  |  |
@@ -382,6 +382,25 @@ GNSS receiver: type = "gpsReceiver".
 | `rng_seed` | int | `4673619` |  | Error-process RNG seed |
 | `recorder` | `RecorderConfig` |  |  |  |
 
+### `[[spacecraft.sensors]]` — `relativeNav`
+Ranging sensor on another vehicle, with its filter: type = "relativeNav".
+
+| field | type | default | required | description |
+| --- | --- | --- | --- | --- |
+| `params` | table | `{}` |  |  |
+| `type` | str | `'relativeNav'` |  |  |
+| `name` | str | `'relnav'` |  |  |
+| `target` | str |  | ✅ |  |
+| `boresight_B` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
+| `fov_deg` | float | `25.0` |  | Half-angle FOV [deg] |
+| `max_range_m` | float | `5000.0` |  | Longest range [m] |
+| `range_sigma_m` | float | `0.02` |  | Range noise sigma [m] |
+| `range_sigma_ratio` | float | `0.0005` |  | Range noise per m |
+| `bearing_sigma_deg` | float | `0.02` |  | Bearing noise [deg] |
+| `max_coast_s` | float | `30.0` |  | Longest outage carried [s] |
+| `rng_seed` | int | `5391692` |  | Noise RNG seed |
+| `recorder` | `RecorderConfig` |  |  |  |
+
 ### `[[spacecraft.sensors]]` — `camera`
 Pinhole landmark camera: type = "camera".
 
@@ -407,7 +426,7 @@ A fixed landmark on the camera's target body.
 | `position` | array[float] |  | ✅ |  |
 | `normal` | array[float] | `[1.0, 0.0, 0.0]` |  |  |
 
-### `[[spacecraft.sensors]].recorder` — used by `coarseSunSensor`, `starTracker`, `imuSensor`, `magnetometer`, `gpsReceiver`, `camera`
+### `[[spacecraft.sensors]].recorder` — used by `coarseSunSensor`, `starTracker`, `imuSensor`, `magnetometer`, `gpsReceiver`, `relativeNav`, `camera`
 Recorder settings for a single message stream.
 
 | field | type | default | required | description |

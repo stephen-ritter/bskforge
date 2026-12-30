@@ -5,7 +5,7 @@
 #
 #  See LICENSE for full terms.
 
-"""Sensor build phase: CSS, star tracker, IMU, magnetometer, pinhole camera."""
+"""Sensor build phase: attitude, field, orbit and relative sensors, pinhole camera."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from Basilisk.utilities import macros
 from bskforge.build.context import SimContext, SpacecraftBundle
 from bskforge.build.environment import ECLIPSE, MAGNETIC_FIELD, albedo_key
 from bskforge.build.registry import apply_params
+from bskforge.build.relative_nav import RelativeNavigator
 from bskforge.errors import BuildError
 from bskforge.schema.sensors import (
     CameraConfig,
@@ -35,8 +36,12 @@ from bskforge.schema.sensors import (
     GpsReceiverConfig,
     ImuSensorConfig,
     MagnetometerConfig,
+    RelativeNavConfig,
     StarTrackerConfig,
 )
+
+#: Ahead of every guidance and control module on the FSW task.
+RELATIVE_NAV_PRIORITY = 100
 
 SENSOR_BUILDERS: dict[str, Callable[..., None]] = {}
 
@@ -257,6 +262,24 @@ def _build_gps_receiver(
     nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
     apply_params(nav, cfg.params, f"sensor {nav.ModelTag!r}")
     _finalize(ctx, bundle, nav, cfg)
+
+
+@sensor_builder("relativeNav")
+def _build_relative_nav(
+    ctx: SimContext, bundle: SpacecraftBundle, cfg: RelativeNavConfig
+) -> None:
+    """Build the navigator on the FSW task, ahead of the guidance that reads it."""
+    sensor = RelativeNavigator(
+        bundle.sc.scStateOutMsg,
+        ctx.bundles[cfg.target].sc.scStateOutMsg,
+        cfg,
+        ctx.config.simulation.dt.fsw,
+    )
+    sensor.ModelTag = f"{bundle.config.name}_{cfg.name}"
+    ctx.add_fsw(sensor, priority=RELATIVE_NAV_PRIORITY)
+    ctx.register_tag(sensor.ModelTag, sensor)
+    bundle.held.append(sensor)
+    bundle.sensor_msgs[cfg.name] = (sensor.relOutMsg, cfg.recorder)
 
 
 @sensor_builder("camera")

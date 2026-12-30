@@ -115,6 +115,7 @@ class JointSwitch(sysModel.SysModel):
         peakLoadOutMsg: The greatest of each since the joint last closed.
         docked: Whether the joint holds.
         armed: Whether an open joint closes on capture.
+        jammed: Set to keep an armed joint from closing, as failed latches do.
         measures: Port distance [m], attitude error [deg], port speed [m/s] and
             relative rate [deg/s] at the last step.
         events: ``(time [s], "capture" | "release")`` in order.
@@ -139,6 +140,7 @@ class JointSwitch(sysModel.SysModel):
         self._peak: dict[str, list[float]] = {}
         self.docked = joint.docked
         self.armed = joint.capture is not None
+        self.jammed = False
         self.measures: dict[str, float] = {}
         self.events: list[tuple[float, str]] = []
         self._last_status: int | None = None
@@ -165,7 +167,7 @@ class JointSwitch(sysModel.SysModel):
         captured = False
         if CurrentSimNanos > 0:
             self.measures = self._measure()
-            if not self.docked and self.armed and self._captured():
+            if not self.docked and self.armed and not self.jammed and self._captured():
                 self.docked = captured = True
                 self.events.append((time_s, "capture"))
         self._write(CurrentSimNanos)

@@ -25,6 +25,7 @@ from bskforge.build.coverage import (
 )
 from bskforge.build.data import build_data
 from bskforge.build.disturbances import build_disturbances
+from bskforge.build.docking_pulses import connect_dock_sensors
 from bskforge.build.downlink import build_downlinks
 from bskforge.build.effectors import EFFECTOR_BUILDERS
 from bskforge.build.formation import build_formations
@@ -137,6 +138,7 @@ def build_scenario(config: ScenarioConfig) -> BuiltScenario:
     thermal.build_thermal(ctx)
     build_mujoco(ctx)
     build_modules(ctx)
+    connect_dock_sensors(ctx)
     recorders.build_recorders(ctx)
     viz.build_viz(ctx)
     camera.build_cameras(ctx)

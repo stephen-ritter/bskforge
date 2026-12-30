@@ -141,6 +141,9 @@ class ScenarioConfig(ScenarioModel):
         _refuse_duplicates("module names", [mod.name for mod in self.modules])
         for sc in self.spacecraft:
             _check_thruster_mounts(sc)
+            for sensor in sc.sensors:
+                if sensor.type == "relativeNav":
+                    _other_vehicle(sc, "relativeNav target", sensor.target, names)
             self._check_fsw(sc, names)
         self._check_formations(names)
         self._check_constraints(names)
@@ -624,7 +627,11 @@ class ScenarioConfig(ScenarioModel):
                 "[constraints.capture]"
             )
         dock = fsw.translation
-        if dock is None or dock.type != "dock" or dock.authority != "pulses":
+        if dock is None or dock.type != "dock":
+            return
+        if dock.sensor is not None:
+            _check_dock_sensor(sc, dock.sensor, dock.authority, joint.parent)
+        if dock.authority != "pulses":
             return
         devices = [
             device
@@ -1159,3 +1166,22 @@ def _check_pulses(
                 f"along {side}{label}_B, so no combination of its pulses "
                 "holds the vehicle on that axis"
             )
+
+
+def _check_dock_sensor(
+    sc: SpacecraftSection, sensor: str, authority: str, parent: str
+) -> None:
+    """Refuse a dock sensor that is no module and not ``relativeNav`` on ``parent``."""
+    if authority != "pulses":
+        raise ValueError(
+            f"spacecraft {sc.name!r}: dock steers on a sensor under "
+            'authority = "pulses" only'
+        )
+    known = {s.name: s.target for s in sc.sensors if s.type == "relativeNav"}
+    modules = [module.name for module in sc.modules]
+    if sensor not in modules and known.get(sensor) != parent:
+        raise ValueError(
+            f"spacecraft {sc.name!r}: dock sensor {sensor!r} is not a relativeNav "
+            f"sensor on {parent!r} or one of its [[spacecraft.modules]]"
+            f"{did_you_mean(sensor, [*known, *modules])}"
+        )

@@ -218,6 +218,49 @@ class GpsReceiverConfig(PassthroughModel):
     recorder: RecorderConfig = Field(default_factory=RecorderConfig)
 
 
+class RelativeNavConfig(PassthroughModel):
+    """Ranging sensor on another vehicle, with its filter: ``type = "relativeNav"``.
+
+    Measures range and direction to ``target`` while it is within ``max_range_m`` and
+    ``fov_deg`` of the boresight, as a lidar or a camera with a ranger does. A Kalman
+    filter on the Clohessy-Wiltshire equations estimates the vehicle's position and
+    velocity in the target's Hill frame, written to ``relOutMsg`` each FSW step, and
+    carries the estimate through an outage. ``statusOutMsg`` reads 1 while the
+    estimate is fit to steer on: settled, and at most ``max_coast_s`` past its last
+    measurement. The vehicle's own attitude and the target's orbit are taken as known.
+
+    Attributes:
+        name: Sensor ModelTag; unique within the vehicle.
+        target: Spacecraft it measures.
+        boresight_B: Middle of the field of view, body frame.
+        fov_deg: Half-angle field of view.
+        range_sigma_m: Range noise at any distance.
+        range_sigma_ratio: Range noise per distance, combined with ``range_sigma_m``.
+        bearing_sigma_deg: Direction noise about each axis across the line of sight.
+        rng_seed: Noise seed; the fixed default keeps the noise independent of the
+            vehicle name.
+    """
+
+    type: Literal["relativeNav"] = "relativeNav"
+    name: str = "relnav"
+    target: str
+    boresight_B: Vec3 = [1.0, 0.0, 0.0]
+    fov_deg: float = Field(25.0, gt=0, le=180, description="Half-angle FOV [deg]")
+    max_range_m: float = Field(5000.0, gt=0, description="Longest range [m]")
+    range_sigma_m: float = Field(0.02, gt=0, description="Range noise sigma [m]")
+    range_sigma_ratio: float = Field(5.0e-4, ge=0, description="Range noise per m")
+    bearing_sigma_deg: float = Field(0.02, gt=0, description="Bearing noise [deg]")
+    max_coast_s: float = Field(30.0, ge=0, description="Longest outage carried [s]")
+    rng_seed: int = Field(0x52454C, ge=1, description="Noise RNG seed")
+    recorder: RecorderConfig = Field(default_factory=RecorderConfig)
+
+    @model_validator(mode="after")
+    def _boresight_is_a_direction(self) -> RelativeNavConfig:
+        if not any(self.boresight_B):
+            raise ValueError("relativeNav boresight_B is a direction, not zero")
+        return self
+
+
 class LandmarkConfig(ScenarioModel):
     """A fixed landmark on the camera's target body.
 
@@ -286,6 +329,7 @@ SensorConfig = Annotated[
     | ImuSensorConfig
     | MagnetometerConfig
     | GpsReceiverConfig
+    | RelativeNavConfig
     | CameraConfig,
     Field(discriminator="type"),
 ]

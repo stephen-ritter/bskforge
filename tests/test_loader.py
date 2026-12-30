@@ -213,7 +213,7 @@ class TestGeneratedReference:
         assert "`600.0`" in md  # simulation.duration default
         # tables shared by union variants are hoisted once
         assert md.count("### `[[spacecraft.sensors]].recorder`") == 1
-        assert md.count("### `[[spacecraft.sensors]]` — ") == 6
+        assert md.count("### `[[spacecraft.sensors]]` — ") == 7
 
     def test_enum_choices_render_as_separate_code_spans(self):
         from bskforge.reference import generate_markdown
