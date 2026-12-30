@@ -689,6 +689,7 @@ def flown_on_pulses(doc: dict, seconds: float) -> tuple[Any, Any, Any]:
     """Run ``doc``; return its joint's switch, the on-times and the chaser's bundle."""
     ctx = ScenarioRunner(validate_scenario(doc)).build().context
     chaser = ctx.bundles["chaser"]
+    assert chaser.thruster is not None, "the chaser has no thruster set"
     fired = chaser.thruster.cmd_src_msg.recorder()
     ctx.sim.AddModelToTask("fswTask", fired, ModelPriority=-1000)
     ctx.sim.InitializeSimulation()
