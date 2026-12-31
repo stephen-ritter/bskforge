@@ -223,8 +223,9 @@ class DockAlignGuidance(PassthroughModel):
     """Hold the docked attitude toward a joint's parent: ``type = "dockAlign"``.
 
     The reference is the parent's attitude turned by the joint's
-    ``sigma_child_parent``, turning at the parent's rate, read from the
-    vehicles' states. The vehicle is the joint's child.
+    ``sigma_child_parent``, turning at the parent's rate. Both are read from the
+    parent's state, or from the sensor of a ``dock`` translation on the same joint
+    with ``sensor_attitude``. The vehicle is the joint's child.
 
     Attributes:
         constraint: The ``[[constraints]]`` joint to dock with.
@@ -760,6 +761,12 @@ class DockTranslation(PassthroughModel):
         sensor: What to steer on: a ``relativeNav`` sensor on the joint's parent,
             or one of the vehicle's ``modules`` with that sensor's ``relOutMsg`` and
             ``statusOutMsg``; the vehicles' true states when unset. Pulses only.
+        sensor_attitude: Take the parent's attitude from ``sensor`` too, a module with
+            ``attOutMsg`` and ``attStatusOutMsg``, for the approach and for
+            ``dockAlign`` on the same joint. The approach closes only while it is
+            usable. The true attitude when false.
+        planned_sigma_PH: Attitude the parent is meant to hold in its Hill frame,
+            which stands in until ``sensor`` has a usable one.
     """
 
     type: Literal["dock"] = "dock"
@@ -777,6 +784,15 @@ class DockTranslation(PassthroughModel):
     period: float = Field(10.0, gt=0, description="Firing decision interval [s]")
     hold_m: float = Field(0.3, gt=0, description="Drift allowed at the standoff [m]")
     sensor: str | None = None
+    sensor_attitude: bool = False
+    planned_sigma_PH: Vec3 = [0.0, 0.0, 0.0]
+
+    @model_validator(mode="after")
+    def _attitude_needs_a_sensor(self) -> DockTranslation:
+        """Reject an attitude taken from a sensor that is not named."""
+        if self.sensor_attitude and self.sensor is None:
+            raise ValueError("dock: sensor_attitude needs a sensor")
+        return self
 
 
 class MeanOeFeedbackTranslation(PassthroughModel):

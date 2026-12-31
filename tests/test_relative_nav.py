@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 from Basilisk.architecture import messaging, sysModel
+from Basilisk.utilities import RigidBodyKinematics as rbk
 from Basilisk.utilities import macros, orbitalMotion
 
 from bskforge.errors import BuildError, ConfigError
@@ -147,6 +148,105 @@ def test_a_chaser_docks_on_a_module_that_reports_as_a_sensor_does() -> None:
     assert not any(flight.pulses.onTimeOutMsg.read().OnTimeRequest), "it fired early"
     flight.to(800.0)
     assert [kind for _, kind in flight.switch.events] == ["capture"]
+
+
+class AttitudeSensor(OtherSensor):
+    """That sensor with the station's attitude, usable from 150 s until ``blind_s``."""
+
+    def __init__(self) -> None:
+        """Make the attitude ports."""
+        super().__init__()
+        self.attOutMsg = messaging.NavAttMsg()
+        self.attStatusOutMsg = messaging.DeviceStatusMsg()
+        self.blind_s = 1.0e9
+
+    def Reset(self, CurrentSimNanos: int) -> None:
+        """Report nothing."""
+        super().Reset(CurrentSimNanos)
+        self.attOutMsg.write(messaging.NavAttMsgPayload(), CurrentSimNanos)
+        self.attStatusOutMsg.write(messaging.DeviceStatusMsgPayload(), CurrentSimNanos)
+
+    def UpdateState(self, CurrentSimNanos: int) -> None:
+        """Report where the station is and points."""
+        super().UpdateState(CurrentSimNanos)
+        now, target = CurrentSimNanos * 1e-9, self.targetInMsg()
+        seen = messaging.NavAttMsgPayload()
+        seen.timeTag = now
+        seen.sigma_BN, seen.omega_BN_B = target.sigma_BN, target.omega_BN_B
+        status = messaging.DeviceStatusMsgPayload()
+        status.deviceStatus = int(150.0 <= now < self.blind_s)
+        if status.deviceStatus:
+            self.attOutMsg.write(seen, CurrentSimNanos)
+        self.attStatusOutMsg.write(status, CurrentSimNanos)
+
+
+def on_attitude(planned_deg: float) -> dict:
+    """The rendezvous on that sensor, its plan of the station this far off about z."""
+    doc = on_module("tests.test_relative_nav.AttitudeSensor")
+    chaser = doc["spacecraft"][1]
+    chaser["modules"][0]["inputs"] = {
+        "ownInMsg": "chaser.scStateOutMsg",
+        "targetInMsg": "station.scStateOutMsg",
+    }
+    station = ScenarioRunner(validate_scenario(doc)).build().context.bundles["station"]
+    hub = station.sc.hub
+    r, v = (np.ravel(x) for x in (hub.r_CN_NInit, hub.v_CN_NInit))
+    dcm_hn = rbk.C2MRP(
+        rbk.MRP2C(np.ravel(hub.sigma_BNInit)) @ orbitalMotion.hillFrame(r, v).T
+    )
+    off = rbk.PRV2C(np.array([0.0, 0.0, np.radians(planned_deg)]))
+    chaser["fsw"]["translation"].update(
+        sensor_attitude=True,
+        planned_sigma_PH=rbk.C2MRP(off @ rbk.MRP2C(dcm_hn)).tolist(),
+    )
+    return doc
+
+
+def test_a_chaser_docks_on_an_attitude_its_sensor_measures() -> None:
+    """It points by the plan, 5 degrees off, until the sensor has the attitude."""
+    flight = Flight(on_attitude(5.0))
+    station = flight.ctx.bundles["station"].sc.scStateOutMsg
+
+    def off_deg() -> float:
+        held, _ = flight.pulses.parent.at(flight.ctx.sim.TotalSim.CurrentNanos * 1e-9)
+        true = rbk.MRP2C(np.asarray(station.read().sigma_BN))
+        return float(np.degrees(np.linalg.norm(rbk.C2PRV(held @ true.T))))
+
+    flight.to(140.0)
+    assert off_deg() == pytest.approx(5.0, abs=1.0)
+    flight.to(160.0)
+    assert off_deg() < 0.01
+    flight.to(800.0)
+    assert [kind for _, kind in flight.switch.events] == ["capture"]
+
+
+def test_a_chaser_that_loses_the_attitude_turns_its_last_on_and_backs_out() -> None:
+    """The last attitude is carried at its own rate, and nothing closes on it."""
+    flight = Flight(on_attitude(0.0))
+    flight.nav.blind_s = 450.0
+    flight.to(440.0)
+    assert flight.pulses.phase == "close"
+    flight.to(700.0)
+    held, _ = flight.pulses.parent.at(700.0)
+    station = flight.ctx.bundles["station"].sc.scStateOutMsg.read()
+    turn = rbk.C2PRV(held @ rbk.MRP2C(np.asarray(station.sigma_BN)).T)
+    assert np.degrees(np.linalg.norm(turn)) < 1.0
+    assert flight.pulses.phase != "close" and not flight.switch.events
+
+
+def test_an_attitude_needs_a_sensor_that_measures_one() -> None:
+    """A ranging sensor, no sensor, or a module without the messages is refused."""
+    doc = on_sensor()
+    doc["spacecraft"][1]["fsw"]["translation"]["sensor_attitude"] = True
+    with pytest.raises(ConfigError, match="has no attitude"):
+        validate_scenario(doc)
+    del doc["spacecraft"][1]["fsw"]["translation"]["sensor"]
+    with pytest.raises(ConfigError, match="needs a sensor"):
+        validate_scenario(doc)
+    doc = on_module("tests.test_relative_nav.OtherSensor")
+    doc["spacecraft"][1]["fsw"]["translation"]["sensor_attitude"] = True
+    with pytest.raises(BuildError, match="attOutMsg"):
+        ScenarioRunner(validate_scenario(doc)).build()
 
 
 def test_a_module_that_reports_no_estimate_is_refused() -> None:

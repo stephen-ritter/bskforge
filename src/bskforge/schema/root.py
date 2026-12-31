@@ -632,6 +632,11 @@ class ScenarioConfig(ScenarioModel):
             return
         if dock.sensor is not None:
             _check_dock_sensor(sc, dock.sensor, dock.authority, joint.parent)
+        if dock.sensor_attitude and dock.sensor not in [m.name for m in sc.modules]:
+            raise ValueError(
+                f"spacecraft {sc.name!r}: dock sensor_attitude needs one of its "
+                f"[[spacecraft.modules]] as sensor; {dock.sensor!r} has no attitude"
+            )
         if dock.authority != "pulses":
             return
         devices = [

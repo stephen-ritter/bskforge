@@ -360,6 +360,13 @@ sensor from outside bskforge steers the approach. It needs two messages: `relOut
 estimate, and `statusOutMsg`, a `DeviceStatusMsg` that is on while the estimate is fit to
 steer on.
 
+`sensor_attitude = true` takes the station's attitude from that module too, for the
+approach axis and for `dockAlign` on the same joint. It needs `attOutMsg`, a `NavAttMsg`
+with the station's attitude and body rate, and `attStatusOutMsg`. Until the first usable
+attitude the chaser points by `planned_sigma_PH`, the attitude the station is meant to hold
+in its Hill frame. One that is lost turns on at its last rate, and the chaser backs out.
+The station's orbit, which gives the Hill frame, is the true one.
+
 See [`examples/docking.toml`](examples/docking.toml).
 
 See [`examples/propellant_and_mass.toml`](examples/propellant_and_mass.toml).
