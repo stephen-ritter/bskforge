@@ -76,6 +76,12 @@ from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.docking import guide_dock_align
 from bskforge.build.environment import MAGNETIC_FIELD
 from bskforge.build.ephemeris_nav import build_ephemeris_nav
+from bskforge.build.navigation import (
+    NAVIGATION_ERRORS_PRIORITY,
+    NAVIGATION_PRIORITY,
+    NavigatedState,
+    NavigationWithErrors,
+)
 from bskforge.build.opnav import (
     camera_config_msg,
     opnav_measurement_msg,
@@ -105,6 +111,7 @@ from bskforge.schema.fsw import (
     MomentumManagementConfig,
     MrpRotationReference,
     MtbMomentumManagementMM,
+    NavigationErrors,
     OpNavPointGuidance,
     PointingDeadbandConfig,
     RasterLeg,
@@ -290,6 +297,8 @@ def _build_estimator(
         nav.ModelTag = f"{bundle.config.name}_nav"
         nav.scStateInMsg.subscribeTo(bundle.sc.scStateOutMsg)
         apply_params(nav, est.params, f"estimator {nav.ModelTag!r}")
+        if est.errors is not None:
+            return _build_navigation_errors(ctx, bundle, nav, est.errors)
         ctx.add_fsw(nav)
         ctx.register_tag(nav.ModelTag, nav)
         bundle.fsw["estimator"] = nav
@@ -303,6 +312,30 @@ def _build_estimator(
         _configure_sunline_filter(module, est)
         return _build_css_estimator(ctx, bundle, est, module)
     raise BuildError(f"unsupported estimator type {est.type!r}")
+
+
+def _build_navigation_errors(
+    ctx: SimContext, bundle: SpacecraftBundle, nav: Any, errors: NavigationErrors
+) -> Any:
+    """Put ``errors`` on ``nav``, under its name, and return the attitude message."""
+    name = bundle.config.name
+    navigation = NavigationWithErrors(nav, errors)
+    navigation.ModelTag = nav.ModelTag
+    nav.ModelTag = f"{name}_navTruth"
+    ctx.add_fsw(nav, priority=NAVIGATION_PRIORITY)
+    ctx.add_fsw(navigation, priority=NAVIGATION_ERRORS_PRIORITY)
+    for module in (nav, navigation):
+        ctx.register_tag(module.ModelTag, module)
+    bundle.fsw["estimator"] = navigation
+    for sensor in bundle.config.sensors:
+        if sensor.type == "relativeNav":
+            tag = f"{name}_{sensor.name}"
+            ctx.modules_by_tag[tag].navigation = NavigatedState(navigation)
+    ctx.add_scenario_recorder(f"{name}.nav_att", navigation.attOutMsg, task=FSW_TASK)
+    ctx.add_scenario_recorder(
+        f"{name}.nav_trans", navigation.transOutMsg, task=FSW_TASK
+    )
+    return navigation.attOutMsg
 
 
 def _build_inertial_ukf(

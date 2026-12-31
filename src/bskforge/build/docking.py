@@ -23,6 +23,7 @@ from Basilisk.utilities import orbitalMotion
 
 from bskforge.build.context import FSW_TASK, SimContext, SpacecraftBundle
 from bskforge.build.forces import apply_inertial_force
+from bskforge.build.navigation import own_state
 from bskforge.errors import BuildError
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.fsw import DockAlignGuidance, DockTranslation
@@ -144,7 +145,7 @@ def guide_dock_align(
 ) -> tuple[Any, Any, str]:
     """Build the ``dockAlign`` guidance module."""
     joint = joint_named(ctx, guid.constraint)
-    states = [ctx.bundles[joint.parent].sc.scStateOutMsg, bundle.sc.scStateOutMsg]
+    states = [ctx.bundles[joint.parent].sc.scStateOutMsg, own_state(bundle)]
     ref = DockAlignment(ParentAttitude(*states), joint)
     ref.ModelTag = f"{prefix}_dockAlign"
     return ref, ref.attRefOutMsg, "ref"
