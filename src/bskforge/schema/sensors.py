@@ -227,7 +227,8 @@ class RelativeNavConfig(PassthroughModel):
     velocity in the target's Hill frame, written to ``relOutMsg`` each FSW step, and
     carries the estimate through an outage. ``statusOutMsg`` reads 1 while the
     estimate is fit to steer on: settled, and at most ``max_coast_s`` past its last
-    measurement. The vehicle's own attitude and the target's orbit are taken as known.
+    measurement. The vehicle's own attitude and the target's orbit are taken as known;
+    under ``[spacecraft.fsw.estimator.errors]`` both come from the vehicle's navigation.
 
     Attributes:
         name: Sensor ModelTag; unique within the vehicle.

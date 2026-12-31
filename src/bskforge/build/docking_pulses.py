@@ -28,6 +28,7 @@ from bskforge.build.docking import (
     joint_named,
     port_geometry,
 )
+from bskforge.build.navigation import NavigatedState, orbit_from, own_state
 from bskforge.errors import BuildError
 from bskforge.schema.constraints import ConstraintConfig
 from bskforge.schema.fsw import DockTranslation
@@ -102,7 +103,8 @@ class DockPulses(sysModel.SysModel):
     """Fly the chaser to its standoff, hold it there and take it to the port.
 
     With ``relInMsg`` and ``relStatusInMsg`` connected it steers on that estimate in
-    place of the vehicles' true states.
+    place of the vehicles' true states. A chaser that reads its own navigation then
+    works the parent's orbit out from that and the estimate.
 
     Attributes:
         relInMsg: The chaser in the parent's Hill frame, as a sensor has it; all zero
@@ -204,7 +206,6 @@ class DockPulses(sysModel.SysModel):
 
     def _look(self, now: float) -> bool:
         """Read both vehicles, in the parent's Hill frame; false with no estimate."""
-        r1, v1, _, _ = _state(self.parent_msg)
         self._dcm_b1n, omega_b1 = self.parent.at(now)
         r2, v2, self._dcm_b2n, _ = _state(self.child_msg)
         if self.relInMsg.isLinked():
@@ -213,7 +214,11 @@ class DockPulses(sysModel.SysModel):
             self._rho_dot = np.array(estimate.v_DC_H)
             if not self._rho.any():
                 return False
+        if self.relInMsg.isLinked() and isinstance(self.child_msg, NavigatedState):
+            r1, v1 = orbit_from(r2, v2, self._rho, self._rho_dot)
         else:
+            r1, v1, _, _ = _state(self.parent_msg)
+        if not self.relInMsg.isLinked():
             rho, rho_dot = orbitalMotion.rv2hill(r1, v1, r2, v2)
             self._rho, self._rho_dot = np.ravel(rho), np.ravel(rho_dot)
         radius = float(np.linalg.norm(r1))
@@ -368,7 +373,7 @@ def build_dock_pulses(
     pulses = DockPulses(
         ctx.modules_by_tag[f"{joint.name}_switch"],
         ctx.bundles[joint.parent].sc.scStateOutMsg,
-        bundle.sc.scStateOutMsg,
+        own_state(bundle),
         bundle.sc.scMassOutMsg,
         joint,
         cfg,

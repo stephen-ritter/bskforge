@@ -21,6 +21,7 @@ import numpy as np
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import RigidBodyKinematics as rbk
 
+from bskforge.build.navigation import NavigatedState, orbit_from
 from bskforge.schema.sensors import RelativeNavConfig
 
 #: Velocity uncertainty of a first measurement [m/s].
@@ -71,6 +72,7 @@ class RelativeNavigator(sysModel.SysModel):
         stuck: Set to repeat the last measurement.
         bias_B: Offset added to each measurement, body frame [m].
         extra_noise_m: Added noise per axis [m].
+        navigation: The vehicle's own navigation; its true state when None.
     """
 
     def __init__(
@@ -90,6 +92,7 @@ class RelativeNavigator(sysModel.SysModel):
         self.stuck = False
         self.bias_B = np.zeros(3)
         self.extra_noise_m = 0.0
+        self.navigation: NavigatedState | None = None
         self._start()
 
     def _start(self) -> None:
@@ -112,21 +115,29 @@ class RelativeNavigator(sysModel.SysModel):
         """Carry the estimate to now, then correct it if there is a measurement."""
         own, target = self.own_msg.read(), self.target_msg.read()
         r2, r1 = np.asarray(own.r_BN_N), np.asarray(target.r_BN_N)
-        dcm_hn, rate = hill_frame(r1, np.asarray(target.v_BN_N))
         dcm_bn = rbk.MRP2C(np.asarray(own.sigma_BN, dtype=float))
-        gained = np.asarray(own.TotalAccumDV_CN_N, dtype=float)
+        if self.navigation is None:
+            dcm_hn, rate = hill_frame(r1, np.asarray(target.v_BN_N))
+            known_bn, dcm_ng = dcm_bn, np.eye(3)
+            gained = np.asarray(own.TotalAccumDV_CN_N, dtype=float)
+        else:
+            known = self.navigation.read()
+            dcm_hn, rate = self._target_frame(known)
+            known_bn = rbk.MRP2C(np.asarray(known.sigma_BN, dtype=float))
+            dcm_ng = known_bn.T
+            gained = np.asarray(known.TotalAccumDVBdy, dtype=float)
         dt = 0.0
         if self._last_ns is not None:
             dt = (CurrentSimNanos - self._last_ns) * 1e-9
         self._last_ns = CurrentSimNanos
         if self.state is not None and dt > 0.0:
-            self._carry(rate, dt, dcm_hn @ (gained - self._last_dv))
+            self._carry(rate, dt, dcm_hn @ dcm_ng @ (gained - self._last_dv))
         self._last_dv = gained
         measured = self._measure(dcm_bn @ (r1 - r2))
         self.tracking = measured is not None
         self._since_s = 0.0 if self.tracking else self._since_s + dt
         if measured is not None:
-            to_h = dcm_hn @ dcm_bn.T
+            to_h = dcm_hn @ known_bn.T
             self._correct(-to_h @ measured, to_h @ self._noise(measured) @ to_h.T)
         self.usable = (
             self.state is not None
@@ -134,6 +145,13 @@ class RelativeNavigator(sysModel.SysModel):
             and float(np.sqrt(self.covariance.diagonal()[3:].max())) <= SETTLED_SPEED
         )
         self._write(CurrentSimNanos)
+
+    def _target_frame(self, known: Any) -> tuple[np.ndarray, float]:
+        """The target's Hill frame and rate, from the vehicle's own navigated orbit."""
+        r, v = np.asarray(known.r_BN_N), np.asarray(known.v_BN_N)
+        if self.state is not None:
+            r, v = orbit_from(r, v, self.state[:3], self.state[3:])
+        return hill_frame(r, v)
 
     def _carry(self, rate: float, dt: float, dv: np.ndarray) -> None:
         """Coast the estimate over ``dt`` with the velocity change it felt halfway."""

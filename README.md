@@ -365,7 +365,31 @@ approach axis and for `dockAlign` on the same joint. It needs `attOutMsg`, a `Na
 with the station's attitude and body rate, and `attStatusOutMsg`. Until the first usable
 attitude the chaser points by `planned_sigma_PH`, the attitude the station is meant to hold
 in its Hill frame. One that is lost turns on at its last rate, and the chaser backs out.
-The station's orbit, which gives the Hill frame, is the true one.
+The station's orbit, which gives the Hill frame, is the true one unless the chaser's own
+navigation has errors.
+
+`[spacecraft.fsw.estimator.errors]` puts errors on the chaser's own navigation, and flight
+software then reads that in place of the chaser's true state: attitude control, the direction
+of the pulses, a `relativeNav` sensor and a module wired to `<vehicle>_nav`. With a `sensor`,
+the station's orbit comes from the chaser's own orbit and the sensor's estimate; without one,
+the approach steers on the chaser's navigated position. The joint captures on the true
+positions. The navigation is recorded as `<vehicle>.nav_att` and `<vehicle>.nav_trans`.
+
+```toml
+[spacecraft.fsw.estimator]
+type = "simpleNav"
+
+[spacecraft.fsw.estimator.errors]
+attitude_offset_deg = [0.1, 0.1, -0.1]
+attitude_drift_deg = 0.05    # sigma per axis, over drift_time_s
+attitude_jitter_deg = 0.02   # sigma per axis, new each step
+position_drift_m = 15.0
+velocity_drift_mps = 0.01
+```
+
+A sensor and its target seen through the same wrong attitude are turned alike, so a constant
+offset mostly cancels when the station's attitude also comes from the sensor. Errors that
+change from step to step reach the estimate as motion the target does not have.
 
 See [`examples/docking.toml`](examples/docking.toml).
 

@@ -498,10 +498,51 @@ class FswMode(ScenarioModel):
 
 
 # --- Estimator -------------------------------------------------------------
+class NavigationErrors(ScenarioModel):
+    """Errors on a vehicle's own navigation: ``[spacecraft.fsw.estimator.errors]``.
+
+    An offset is constant, a drift is a Gauss-Markov error with ``drift_time_s``, and
+    jitter and noise are new each FSW step. Sigmas are per axis.
+
+    Attributes:
+        attitude_offset_deg: Constant attitude error, a body-frame rotation vector.
+        attitude_drift_deg: Sigma of the attitude's drift.
+        attitude_jitter_deg: Sigma of the attitude's jitter.
+        rate_offset_degps: Constant body rate error.
+        rate_noise_degps: Sigma of the body rate's noise.
+        accel_scale: Share by which the measured velocity change is too large.
+        accel_noise_mps: Sigma of the measured velocity change over one second.
+        position_drift_m: Sigma of the position's drift, inertial axes.
+        velocity_drift_mps: Sigma of the velocity's drift, inertial axes.
+        drift_time_s: Correlation time of the drifts.
+        rng_seed: Noise seed; the fixed default keeps the noise independent of the
+            vehicle name.
+    """
+
+    attitude_offset_deg: Vec3 = [0.0, 0.0, 0.0]
+    attitude_drift_deg: float = Field(0.0, ge=0, description="Attitude drift [deg]")
+    attitude_jitter_deg: float = Field(0.0, ge=0, description="Attitude jitter [deg]")
+    rate_offset_degps: Vec3 = [0.0, 0.0, 0.0]
+    rate_noise_degps: float = Field(0.0, ge=0, description="Rate noise [deg/s]")
+    accel_scale: float = Field(0.0, gt=-1, description="Velocity change scale error")
+    accel_noise_mps: float = Field(0.0, ge=0, description="Noise in one second [m/s]")
+    position_drift_m: float = Field(0.0, ge=0, description="Position drift [m]")
+    velocity_drift_mps: float = Field(0.0, ge=0, description="Velocity drift [m/s]")
+    drift_time_s: float = Field(300.0, gt=0, description="Drift correlation time [s]")
+    rng_seed: int = Field(0x4E4156, ge=1, description="Noise RNG seed")
+
+
 class SimpleNavEstimator(PassthroughModel):
-    """Truth-pass-through navigation: ``type = "simpleNav"``."""
+    """The vehicle's true state, with ``errors`` if given: ``type = "simpleNav"``.
+
+    Attributes:
+        errors: Errors on the attitude, rate, position and velocity that flight
+            software reads. With them, a ``dock`` approach and a ``relativeNav`` sensor
+            read this navigation in place of the vehicle's true state.
+    """
 
     type: Literal["simpleNav"] = "simpleNav"
+    errors: NavigationErrors | None = None
 
 
 class InertialUkfEstimator(PassthroughModel):
